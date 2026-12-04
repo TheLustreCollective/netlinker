@@ -45,10 +45,10 @@ one carries a lifetime.
 
 ```toml
 [dependencies]
-netlinker = "0.1"
+netlinker = "0.2"
 
 [build-dependencies]
-netlinker-build = "0.1"
+netlinker-build = "0.2"
 ```
 
 The generated code calls `netlinker`, so give the two crates the same version.
