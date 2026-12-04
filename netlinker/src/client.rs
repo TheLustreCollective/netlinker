@@ -763,6 +763,7 @@ mod tests {
     #[test_case(message(ERROR, 0, 2, &[0, 0]), truncated("kernel status", 4, 2) ; "a short status")]
     #[test_case(message(ERROR, ACK_TLVS, 2, &(-EINVAL).to_ne_bytes()), truncated("kernel status", 20, 4) ; "attributes with no request header")]
     #[test_case(message(ERROR, ACK_TLVS, 2, &[&(-EINVAL).to_ne_bytes()[..], &[0; 4]].concat()), truncated("kernel status", 20, 8) ; "attributes with a short request header")]
+    #[test_case(message(ERROR, ACK_TLVS, 2, &[&(-EINVAL).to_ne_bytes()[..], &u32::MAX.to_ne_bytes(), &[0; 12]].concat()), truncated("kernel status", usize::try_from(u32::MAX).unwrap().saturating_add(4), 20) ; "attributes after a request length past the end")]
     #[test_case(message(DONE, 0, 2, &0_i32.to_ne_bytes()), Error::Unexpected { kind: DONE } ; "the end of a dump")]
     #[tokio::test]
     async fn a_malformed_answer_to_a_do_is_an_error(datagram: Vec<u8>, e: Error) {

@@ -186,11 +186,14 @@ impl Frame<'_> {
     }
 
     fn request_len(&self) -> Result<usize, Error> {
-        self.body
-            .get(STATUS..)
-            .and_then(header)
-            .map(|x| x.len)
-            .ok_or(self.short(STATUS + HEADER))
+        let request = self.body.get(STATUS..).unwrap_or_default();
+
+        let len = header(request).ok_or(self.short(STATUS + HEADER))?.len;
+
+        request
+            .get(..len)
+            .map(<[u8]>::len)
+            .ok_or(self.short(STATUS.saturating_add(len)))
     }
 
     const fn short(&self, need: usize) -> Error {
