@@ -6,8 +6,6 @@ mod error;
 mod family;
 mod replay;
 mod slot;
-#[cfg(test)]
-mod toy;
 mod wire;
 mod write;
 

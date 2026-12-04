@@ -17,14 +17,15 @@ fn tuned() -> Builder {
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
 }
 
-#[test_case(configure().build_server(true), "strict.rs" ; "strict")]
-#[test_case(configure().build_server(true).operations(["stat"]).unknown_attributes(Unknown::Ignore), "lenient.rs" ; "lenient")]
-#[test_case(tuned(), "tuned.rs" ; "tuned")]
-#[test_case(configure().operations(["stat"]).field_type("device.counter", "super::Count"), "decoded.rs" ; "decoded")]
-fn the_committed_output_matches_the_generator(builder: Builder, file: &str) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("gadget");
+#[test_case(configure().build_server(true), "gadget/gadget.yaml", "gadget/strict.rs" ; "strict")]
+#[test_case(configure().build_server(true).operations(["stat"]).unknown_attributes(Unknown::Ignore), "gadget/gadget.yaml", "gadget/lenient.rs" ; "lenient")]
+#[test_case(tuned(), "gadget/gadget.yaml", "gadget/tuned.rs" ; "tuned")]
+#[test_case(configure().operations(["stat"]).field_type("device.counter", "super::Count"), "gadget/gadget.yaml", "gadget/decoded.rs" ; "decoded")]
+#[test_case(configure(), "beacon/beacon.yaml", "beacon/beacon.rs" ; "beacon")]
+fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file: &str) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 
-    let spec: Spec = fs::read_to_string(dir.join("gadget.yaml"))
+    let spec: Spec = fs::read_to_string(dir.join(spec))
         .expect("the fixture spec")
         .parse()
         .expect("a valid fixture spec");

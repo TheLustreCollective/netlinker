@@ -1,14 +1,20 @@
 //! The sample family `gadget` (`gadget/gadget.yaml`), its generated code in
-//! four forms, a sample device record, and payloads to decode with it.
-//! `tests/fresh.rs` keeps the generated files equal to the generator output.
+//! four forms, a sample device record, and payloads to decode with it. A
+//! second family `beacon` (`beacon/beacon.yaml`) lets one client talk to two
+//! families. `tests/fresh.rs` keeps the generated files equal to the generator
+//! output. `datagram` builds raw netlink datagrams by hand, so the tests check
+//! the framing of the runtime against an independent copy of the ABI.
 
 mod count;
+pub mod datagram;
 mod payload;
+mod peers;
 mod port;
 mod sample;
 
 pub use count::Count;
 pub use payload::{attributes, encoded, one, raw};
+pub use peers::{Step, peers, step, steps};
 pub use port::Port;
 pub use sample::device;
 
@@ -26,4 +32,8 @@ pub mod tuned {
 
 pub mod decoded {
     include!("../gadget/decoded.rs");
+}
+
+pub mod beacon {
+    include!("../beacon/beacon.rs");
 }
