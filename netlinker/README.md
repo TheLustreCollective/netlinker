@@ -1,8 +1,8 @@
 # netlinker
 
 The runtime for the generic netlink code that
-[`netlinker-build`](../netlinker-build) generates from YNL specs. It has no
-dependencies, no socket and no async.
+[`netlinker-build`](../netlinker-build) generates from YNL specs. It has one
+dependency (`thiserror`), no socket and no async.
 
 ## The generated code and its traits
 

@@ -1,11 +1,14 @@
-use core::fmt;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Fault {
+    #[error("length {have}, need {need}")]
     Length { need: usize, have: usize },
+    #[error("length {have}, need 4 or 8")]
     Width { have: usize },
+    #[error("not UTF-8")]
     Utf8,
+    #[error("value refused by the target type")]
     Refused,
+    #[error("length {len} does not fit in 16 bits")]
     TooLong { len: usize },
 }
 
@@ -30,95 +33,56 @@ pub fn convert<W, T: TryFrom<W>>(x: W) -> Result<T, Fault> {
     T::try_from(x).map_err(|_| Fault::Refused)
 }
 
-impl fmt::Display for Fault {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Length { need, have } => write!(f, "length {have}, need {need}"),
-            Self::Width { have } => write!(f, "length {have}, need 4 or 8"),
-            Self::Utf8 => f.write_str("not UTF-8"),
-            Self::Refused => f.write_str("value refused by the target type"),
-            Self::TooLong { len } => write!(f, "length {len} does not fit in 16 bits"),
-        }
-    }
-}
-
-impl core::error::Error for Fault {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
+    #[error("{set}: truncated, need {need} bytes, have {have}")]
     Truncated {
         set: &'static str,
         need: usize,
         have: usize,
     },
+    #[error("{set}.{attr}: length {have}, need {need}")]
     Length {
         set: &'static str,
         attr: &'static str,
         need: usize,
         have: usize,
     },
+    #[error("{set}.{attr}: length {have}, need 4 or 8")]
     Width {
         set: &'static str,
         attr: &'static str,
         have: usize,
     },
+    #[error("{set}.{attr}: not UTF-8")]
     Utf8 {
         set: &'static str,
         attr: &'static str,
     },
+    #[error("{set}.{attr}: value refused by the target type")]
     Refused {
         set: &'static str,
         attr: &'static str,
     },
+    #[error("{set}.{attr}: length {len} does not fit in 16 bits")]
     TooLong {
         set: &'static str,
         attr: &'static str,
         len: usize,
     },
-    Unknown {
-        set: &'static str,
-        kind: u16,
-    },
+    #[error("{set}: unknown attribute {kind}")]
+    Unknown { set: &'static str, kind: u16 },
+    #[error("{set}.{attr}: missing")]
     Missing {
         set: &'static str,
         attr: &'static str,
     },
+    #[error("{set}.{attr}: more than once")]
     Duplicate {
         set: &'static str,
         attr: &'static str,
     },
 }
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Truncated { set, need, have } => {
-                write!(f, "{set}: truncated, need {need} bytes, have {have}")
-            }
-            Self::Length {
-                set,
-                attr,
-                need,
-                have,
-            } => write!(f, "{set}.{attr}: length {have}, need {need}"),
-            Self::Width { set, attr, have } => {
-                write!(f, "{set}.{attr}: length {have}, need 4 or 8")
-            }
-            Self::Utf8 { set, attr } => write!(f, "{set}.{attr}: not UTF-8"),
-            Self::Refused { set, attr } => {
-                write!(f, "{set}.{attr}: value refused by the target type")
-            }
-            Self::TooLong { set, attr, len } => {
-                write!(f, "{set}.{attr}: length {len} does not fit in 16 bits")
-            }
-            Self::Unknown { set, kind } => write!(f, "{set}: unknown attribute {kind}"),
-            Self::Missing { set, attr } => write!(f, "{set}.{attr}: missing"),
-            Self::Duplicate { set, attr } => write!(f, "{set}.{attr}: more than once"),
-        }
-    }
-}
-
-impl core::error::Error for Error {}
 
 #[cfg(test)]
 mod tests {
