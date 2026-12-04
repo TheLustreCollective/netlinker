@@ -30,6 +30,45 @@ impl ::core::convert::From<Mode> for u8 {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct Link<'a> {
+    pub peer: &'a str,
+    pub speed: u32,
+}
+impl<'a> ::netlinker::Decode<'a> for Link<'a> {
+    fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
+        let mut peer = ::netlinker::Slot::new("link", "peer");
+        let mut speed = ::netlinker::Slot::new("link", "speed");
+        for attr in ::netlinker::Attrs::new("link", payload) {
+            let attr = attr?;
+            match attr.kind() {
+                1 => peer.put(attr.str())?,
+                2 => speed.put(attr.u32())?,
+                kind => {
+                    return ::core::result::Result::Err(::netlinker::Error::Unknown {
+                        set: "link",
+                        kind,
+                    });
+                }
+            }
+        }
+        ::core::result::Result::Ok(Self {
+            peer: peer.required()?,
+            speed: speed.required()?,
+        })
+    }
+}
+impl ::netlinker::Encode for Link<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 1, self.peer).map_err(|e| e.at("link", "peer"))?;
+        ::netlinker::put(buf, 2, &self.speed.to_ne_bytes())
+            .map_err(|e| e.at("link", "speed"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct Get<'a> {
     pub id: u32,
     pub name: &'a str,
@@ -127,34 +166,6 @@ impl<'a> ::netlinker::Decode<'a> for Get<'a> {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
-pub struct Link<'a> {
-    pub peer: &'a str,
-    pub speed: u32,
-}
-impl<'a> ::netlinker::Decode<'a> for Link<'a> {
-    fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
-        let mut peer = ::netlinker::Slot::new("link", "peer");
-        let mut speed = ::netlinker::Slot::new("link", "speed");
-        for attr in ::netlinker::Attrs::new("link", payload) {
-            let attr = attr?;
-            match attr.kind() {
-                1 => peer.put(attr.str())?,
-                2 => speed.put(attr.u32())?,
-                kind => {
-                    return ::core::result::Result::Err(::netlinker::Error::Unknown {
-                        set: "link",
-                        kind,
-                    });
-                }
-            }
-        }
-        ::core::result::Result::Ok(Self {
-            peer: peer.required()?,
-            speed: speed.required()?,
-        })
-    }
-}
-#[derive(Clone, Debug, PartialEq)]
 pub struct Stat {
     pub id: u32,
     pub mode: Mode,
@@ -237,3 +248,144 @@ impl<'a> ::netlinker::Decode<'a> for PeerDump<'a> {
         ::core::result::Result::Ok(Self { peer: peer.required()? })
     }
 }
+#[derive(Clone, Debug, PartialEq)]
+pub struct GetDoRequest {
+    pub id: u32,
+}
+impl ::netlinker::Encode for GetDoRequest {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for GetDoRequest {
+    type Family = Gadget;
+    type Reply<'r> = Get<'r>;
+    const COMMAND: u8 = 1;
+}
+impl ::netlinker::Do for GetDoRequest {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct GetDumpRequest<'a> {
+    pub name: &'a str,
+}
+impl ::netlinker::Encode for GetDumpRequest<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 3, self.name).map_err(|e| e.at("device", "name"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for GetDumpRequest<'_> {
+    type Family = Gadget;
+    type Reply<'r> = Get<'r>;
+    const COMMAND: u8 = 1;
+}
+impl ::netlinker::Dump for GetDumpRequest<'_> {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatRequest {
+    pub id: u32,
+}
+impl ::netlinker::Encode for StatRequest {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for StatRequest {
+    type Family = Gadget;
+    type Reply<'r> = Stat;
+    const COMMAND: u8 = 2;
+}
+impl ::netlinker::Do for StatRequest {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerDoRequest<'a> {
+    pub peer: &'a str,
+}
+impl ::netlinker::Encode for PeerDoRequest<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 1, self.peer).map_err(|e| e.at("link", "peer"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for PeerDoRequest<'_> {
+    type Family = Gadget;
+    type Reply<'r> = PeerDo<'r>;
+    const COMMAND: u8 = 3;
+}
+impl ::netlinker::Do for PeerDoRequest<'_> {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerDumpRequest;
+impl ::netlinker::Encode for PeerDumpRequest {
+    fn encode(
+        &self,
+        _: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for PeerDumpRequest {
+    type Family = Gadget;
+    type Reply<'r> = PeerDump<'r>;
+    const COMMAND: u8 = 3;
+}
+impl ::netlinker::Dump for PeerDumpRequest {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetRequest<'a> {
+    pub id: u32,
+    pub mode: Mode,
+    pub online: bool,
+    pub port: u16,
+    pub size: u64,
+    pub delta: i64,
+    pub addr: ::std::vec::Vec<u32>,
+    pub alias: ::std::vec::Vec<&'a str>,
+    pub link: Link<'a>,
+}
+impl ::netlinker::Encode for SetRequest<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        if self.online {
+            ::netlinker::put(buf, 5, &[]).map_err(|e| e.at("device", "online"))?;
+        }
+        ::netlinker::put(buf, 6, &self.port.to_be_bytes())
+            .map_err(|e| e.at("device", "port"))?;
+        ::netlinker::put_uint(buf, 9, self.size).map_err(|e| e.at("device", "size"))?;
+        ::netlinker::put_sint(buf, 10, self.delta).map_err(|e| e.at("device", "delta"))?;
+        for x in self.addr.iter().copied() {
+            ::netlinker::put(buf, 17, &x.to_ne_bytes())
+                .map_err(|e| e.at("device", "addr"))?;
+        }
+        for x in self.alias.iter().copied() {
+            ::netlinker::put_str(buf, 18, x).map_err(|e| e.at("device", "alias"))?;
+        }
+        let nest = ::netlinker::Nest::begin(buf, 19);
+        ::netlinker::Encode::encode(&self.link, buf)?;
+        nest.end(buf).map_err(|e| e.at("device", "link"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for SetRequest<'_> {
+    type Family = Gadget;
+    type Reply<'r> = ();
+    const COMMAND: u8 = 4;
+}
+impl ::netlinker::Do for SetRequest<'_> {}

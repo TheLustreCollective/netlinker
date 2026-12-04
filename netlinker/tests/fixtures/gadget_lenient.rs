@@ -57,3 +57,23 @@ impl<'a> ::netlinker::Decode<'a> for Stat {
         })
     }
 }
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatRequest {
+    pub id: u32,
+}
+impl ::netlinker::Encode for StatRequest {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for StatRequest {
+    type Family = Gadget;
+    type Reply<'r> = Stat;
+    const COMMAND: u8 = 2;
+}
+impl ::netlinker::Do for StatRequest {}

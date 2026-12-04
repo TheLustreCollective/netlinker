@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{Attrs, Error};
 
 pub trait Family {
     const NAME: &'static str;
@@ -23,3 +23,16 @@ pub trait Request: Encode {
 pub trait Do: Request {}
 
 pub trait Dump: Request {}
+
+impl Decode<'_> for () {
+    fn decode(payload: &[u8]) -> Result<Self, Error> {
+        match Attrs::new("no reply", payload).next() {
+            None => Ok(()),
+            Some(Err(e)) => Err(e),
+            Some(Ok(x)) => Err(Error::Unknown {
+                set: "no reply",
+                kind: x.kind(),
+            }),
+        }
+    }
+}

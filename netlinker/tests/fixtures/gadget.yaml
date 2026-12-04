@@ -72,3 +72,9 @@ operations:
       dump:
         reply:
           attributes: [peer]
+    - name: set
+      doc: Change one device.
+      attribute-set: device
+      do:
+        request:
+          attributes: [id, mode, online, port, size, delta, addr, alias, link]

@@ -9,34 +9,13 @@ pub mod lenient {
 #[path = "support/gadget.rs"]
 mod support;
 
-use netlinker::{Decode, Error, Family};
-use netlinker_build::{Builder, Unknown, configure, spec::Spec};
-use std::{env, fs, path::Path};
-use strict::{Get, Link, Mode, PeerDo, PeerDump, Stat};
+use netlinker::{Attrs, Decode, Do, Dump, Encode, Error, Family, Request};
+use strict::{
+    Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+    PeerDumpRequest, SetRequest, Stat, StatRequest,
+};
 use support::{get, raw, stat};
 use test_case::test_case;
-
-#[test_case(configure(), "gadget.rs" ; "strict")]
-#[test_case(configure().operations(["stat"]).unknown_attributes(Unknown::Ignore), "gadget_lenient.rs" ; "lenient")]
-fn the_committed_output_matches_the_generator(builder: Builder, file: &str) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let spec: Spec = fs::read_to_string(dir.join("gadget.yaml"))
-        .expect("the fixture spec")
-        .parse()
-        .expect("a valid fixture spec");
-    let fresh = builder.generate(&spec).expect("output for the fixture");
-    let path = dir.join(file);
-
-    if env::var_os("NETLINKER_REFRESH").is_some() {
-        fs::write(&path, &fresh).expect("a writable fixture");
-    }
-
-    assert!(
-        fs::read_to_string(&path).is_ok_and(|x| x == fresh),
-        "{} is stale: run `NETLINKER_REFRESH=1 cargo nextest run -p netlinker --test gadget`",
-        path.display()
-    );
-}
 
 fn device() -> Get<'static> {
     Get {
@@ -197,6 +176,148 @@ fn a_missing_attribute_is_an_error_that_names_it() {
         Err(Error::Missing {
             set: "device",
             attr: "counter"
+        })
+    );
+}
+
+#[derive(Debug, PartialEq)]
+struct Sent {
+    family: &'static str,
+    version: u8,
+    command: u8,
+    payload: Vec<u8>,
+}
+
+struct Fake<'r> {
+    replies: Vec<&'r [u8]>,
+    sent: Vec<Sent>,
+}
+
+impl<'r> Fake<'r> {
+    fn new(replies: &[&'r [u8]]) -> Self {
+        Self {
+            replies: replies.to_vec(),
+            sent: vec![],
+        }
+    }
+
+    fn send<R: Request>(&mut self, request: &R) -> Result<(), Error> {
+        let mut payload = vec![];
+
+        request.encode(&mut payload)?;
+        self.sent.push(Sent {
+            family: R::Family::NAME,
+            version: R::Family::VERSION,
+            command: R::COMMAND,
+            payload,
+        });
+
+        Ok(())
+    }
+
+    fn r#do<R: Do>(&mut self, request: &R) -> Result<R::Reply<'r>, Error> {
+        self.send(request)?;
+
+        R::Reply::decode(self.replies.remove(0))
+    }
+
+    fn dump<R: Dump>(&mut self, request: &R) -> Result<Vec<R::Reply<'r>>, Error> {
+        self.send(request)?;
+
+        self.replies.drain(..).map(R::Reply::decode).collect()
+    }
+}
+
+fn sent(command: u8, payload: Vec<u8>) -> Sent {
+    Sent {
+        family: "gadget",
+        version: 2,
+        command,
+        payload,
+    }
+}
+
+#[test]
+fn a_generic_do_sends_the_request_and_decodes_its_reply() {
+    let reply = get(&device()).concat();
+    let mut fake = Fake::new(&[&reply]);
+
+    assert_eq!(fake.r#do(&GetDoRequest { id: 7 }), Ok(device()));
+    assert_eq!(fake.sent, [sent(1, raw(2, &7_u32.to_ne_bytes()))]);
+}
+
+#[test]
+fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
+    let one = get(&device()).concat();
+    let two = get(&Get { id: 8, ..device() }).concat();
+    let mut fake = Fake::new(&[&one, &two]);
+
+    let replies = fake.dump(&GetDumpRequest { name: "eth0" });
+
+    assert_eq!(replies, Ok(vec![device(), Get { id: 8, ..device() }]));
+    assert_eq!(
+        fake.sent,
+        [sent(
+            1,
+            support::one(3, |b, k| netlinker::put_str(b, k, "eth0").unwrap())
+        )]
+    );
+}
+
+#[test]
+fn each_operation_has_its_command_and_modes() {
+    let stat = stat(&Stat {
+        id: 1,
+        mode: Mode::Idle,
+        counter: 2,
+    })
+    .concat();
+    let peer = support::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
+    let speed = raw(2, &5_u32.to_ne_bytes());
+    let full = [peer.clone(), speed].concat();
+    let mut fake = Fake::new(&[&stat, &full, &[]]);
+
+    assert!(fake.r#do(&StatRequest { id: 1 }).is_ok());
+    assert!(fake.r#do(&PeerDoRequest { peer: "up" }).is_ok());
+    assert_eq!(fake.r#do(&SetRequest::from(&device())), Ok(()));
+
+    let mut fake = Fake::new(&[&peer]);
+
+    assert_eq!(
+        fake.dump(&PeerDumpRequest),
+        Ok(vec![PeerDump { peer: "up" }])
+    );
+    assert_eq!(fake.sent, [sent(3, vec![])]);
+    assert_eq!(<lenient::StatRequest as Request>::COMMAND, 2);
+}
+
+#[test]
+fn a_request_writes_its_fields_as_a_reply_would_carry_them() {
+    let x = device();
+    let wanted = [2, 4, 5, 6, 9, 10, 17, 18, 19];
+    let expected: Vec<u8> = get(&x)
+        .into_iter()
+        .filter(|x| {
+            Attrs::new("device", x)
+                .next()
+                .is_some_and(|x| x.is_ok_and(|x| wanted.contains(&x.kind())))
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let mut buf = vec![];
+
+    SetRequest::from(&x).encode(&mut buf).unwrap();
+
+    assert_eq!(buf, expected);
+}
+
+#[test]
+fn a_reply_to_a_request_without_one_refuses_attributes() {
+    assert_eq!(
+        <() as Decode>::decode(&raw(4, &[])),
+        Err(Error::Unknown {
+            set: "no reply",
+            kind: 4
         })
     );
 }

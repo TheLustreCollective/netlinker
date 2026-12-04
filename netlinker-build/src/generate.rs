@@ -1,15 +1,22 @@
+mod encode;
 mod enums;
 mod names;
 mod record;
+mod request;
 mod shape;
 
 use crate::{
     Error, Unknown,
-    generate::{names::pascal, record::Records, shape::unsupported},
+    generate::{
+        names::pascal,
+        record::Records,
+        request::{Mode, Request},
+        shape::unsupported,
+    },
     resolve::{Op, Resolved},
-    spec::{Extension, Spec, SubOperation},
+    spec::{Extension, Message, Operation, Spec},
 };
-use proc_macro2::Literal;
+use proc_macro2::{Ident, Literal};
 use quote::quote;
 
 pub(crate) struct Settings<'b> {
@@ -17,10 +24,40 @@ pub(crate) struct Settings<'b> {
     pub(crate) unknown: Unknown,
 }
 
-fn reply(x: Option<&SubOperation>) -> Option<Vec<&str>> {
-    let attrs = x?.reply.as_ref()?.attributes.iter().flatten();
+struct Side<'s> {
+    mode: Mode,
+    request: Vec<&'s str>,
+    reply: Option<Vec<&'s str>>,
+}
 
-    Some(attrs.map(String::as_str).collect())
+fn names(x: Option<&Message>) -> Vec<&str> {
+    x.iter()
+        .flat_map(|x| x.attributes.iter().flatten())
+        .map(String::as_str)
+        .collect()
+}
+
+fn sides<X: Extension>(op: &Operation<X>) -> Vec<Side<'_>> {
+    [(Mode::Do, op.r#do.as_ref()), (Mode::Dump, op.dump.as_ref())]
+        .into_iter()
+        .filter_map(|(mode, x)| {
+            x.map(|x| Side {
+                mode,
+                request: names(x.request.as_ref()),
+                reply: x.reply.as_ref().map(|x| names(Some(x))),
+            })
+        })
+        .collect()
+}
+
+fn suffixed(op: &str, mode: Option<Mode>, tail: &str) -> Result<Ident, Error> {
+    let mode = match mode {
+        None => "",
+        Some(Mode::Do) => "-do",
+        Some(Mode::Dump) => "-dump",
+    };
+
+    pascal(&format!("{op}{mode}{tail}"))
 }
 
 fn chosen<'r, 's, X: Extension>(
@@ -42,9 +79,10 @@ fn chosen<'r, 's, X: Extension>(
     }
 }
 
-fn replies<X: Extension>(
+fn operation<X: Extension>(
     family: &Resolved<'_, X>,
     records: &mut Records,
+    requests: &mut Vec<Request>,
     op: &Op<'_, X>,
 ) -> Result<(), Error> {
     let spec = op.spec;
@@ -58,24 +96,67 @@ fn replies<X: Extension>(
         return Err(unsupported("fixed-header", place()));
     }
 
-    let (r#do, dump) = (reply(spec.r#do.as_ref()), reply(spec.dump.as_ref()));
-    let split = matches!((&r#do, &dump), (Some(a), Some(b)) if a != b);
+    let command = op
+        .request
+        .and_then(|x| u8::try_from(x).ok())
+        .ok_or_else(|| unsupported("command outside 0 to 255", place()))?;
+    let sides = sides(spec);
+    let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
+    let set = || set.ok_or_else(|| unsupported("message without an attribute set", place()));
 
-    for (mode, attrs) in [("do", r#do), ("dump", dump)] {
-        let Some(attrs) = attrs else { continue };
+    let split_reply = matches!(
+        sides.as_slice(),
+        [Side { reply: Some(a), .. }, Side { reply: Some(b), .. }] if a != b
+    );
 
-        let set = spec
-            .attribute_set
-            .as_deref()
-            .and_then(|x| family.set(x))
-            .ok_or_else(|| unsupported("reply without an attribute set", place()))?;
+    let mut replies = vec![];
 
-        let name = match split {
-            true => pascal(&format!("{}-{mode}", spec.name))?,
-            false => pascal(&spec.name)?,
+    for x in &sides {
+        let reply = match &x.reply {
+            None => None,
+            Some(attrs) => {
+                let name = suffixed(&spec.name, split_reply.then_some(x.mode), "")?;
+
+                records.add(family, name.clone(), set()?, attrs)?;
+
+                Some(name)
+            }
         };
 
-        records.add(family, name, set, &attrs)?;
+        replies.push(reply);
+    }
+
+    let split = matches!(
+        (sides.as_slice(), replies.as_slice()),
+        ([a, b], [ra, rb]) if a.request != b.request || ra != rb
+    );
+
+    for (x, reply) in sides.iter().zip(replies) {
+        if !split && x.mode == Mode::Dump && sides.len() == 2 {
+            continue;
+        }
+
+        let fields = match x.request.is_empty() {
+            true => vec![],
+            false => records.fields(family, set()?, &x.request, &mut vec![])?,
+        };
+
+        records.encodable(&fields);
+
+        requests.push(Request {
+            name: suffixed(&spec.name, split.then_some(x.mode), "-request")?,
+            set: spec
+                .attribute_set
+                .clone()
+                .unwrap_or_else(|| spec.name.clone()),
+            fields,
+            reply,
+            command,
+            modes: match split {
+                true => vec![x.mode],
+                false => sides.iter().map(|x| x.mode).collect(),
+            },
+        });
     }
 
     Ok(())
@@ -87,9 +168,10 @@ pub(crate) fn generate<X: Extension>(
 ) -> Result<String, Error> {
     let family = Resolved::new(spec)?;
     let mut records = Records::default();
+    let mut requests = vec![];
 
     for op in chosen(&family, settings.operations)? {
-        replies(&family, &mut records, op)?;
+        operation(&family, &mut records, &mut requests, op)?;
     }
 
     let enums = records
@@ -109,6 +191,7 @@ pub(crate) fn generate<X: Extension>(
     let marker = pascal(&spec.name)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
+    let requests = requests.iter().map(|x| x.emit(&records, &marker));
     let records = records.emit(settings.unknown);
 
     let file = quote! {
@@ -121,6 +204,7 @@ pub(crate) fn generate<X: Extension>(
 
         #(#enums)*
         #records
+        #(#requests)*
     };
 
     syn::parse2(file)

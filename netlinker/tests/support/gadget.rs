@@ -1,4 +1,4 @@
-use crate::strict::{Get, Link, Stat};
+use crate::strict::{Get, Link, SetRequest, Stat};
 use netlinker::{Nest, put, put_sint, put_str, put_uint};
 
 pub(crate) fn one(kind: u16, f: impl FnOnce(&mut Vec<u8>, u16)) -> Vec<u8> {
@@ -65,4 +65,20 @@ pub(crate) fn stat(x: &Stat) -> Vec<Vec<u8>> {
         raw(4, &[u8::from(x.mode)]),
         raw(7, &x.counter.to_ne_bytes()),
     ]
+}
+
+impl<'a> From<&Get<'a>> for SetRequest<'a> {
+    fn from(x: &Get<'a>) -> Self {
+        Self {
+            id: x.id,
+            mode: x.mode,
+            online: x.online,
+            port: x.port,
+            size: x.size,
+            delta: x.delta,
+            addr: x.addr.clone(),
+            alias: x.alias.clone(),
+            link: x.link.clone(),
+        }
+    }
 }

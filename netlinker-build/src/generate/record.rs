@@ -1,6 +1,9 @@
 use crate::{
     Error, Unknown,
-    generate::shape::{Field, Kind, shape, unsupported},
+    generate::{
+        encode::encode,
+        shape::{Field, Kind, shape, unsupported},
+    },
     resolve::{Resolved, Set},
     spec::{AttrType, Extension},
 };
@@ -19,6 +22,28 @@ pub(crate) struct Record {
 pub(crate) struct Records {
     records: OrderMap<String, Record>,
     pub(crate) enums: OrderMap<String, OrderSet<Ident>>,
+    encodable: OrderSet<String>,
+}
+
+fn lifetime_of(name: &Ident, lifetime: &TokenStream) -> TokenStream {
+    match lifetime.is_empty() {
+        true => quote!(#name),
+        false => quote!(#name<'_>),
+    }
+}
+
+pub(crate) fn lifetime(borrows: bool, name: TokenStream) -> TokenStream {
+    match borrows {
+        true => quote!(<#name>),
+        false => quote!(),
+    }
+}
+
+fn nests(fields: &[Field]) -> impl Iterator<Item = String> {
+    fields.iter().filter_map(|x| match &x.kind {
+        Kind::Nest { record, .. } => Some(record.to_string()),
+        _ => None,
+    })
 }
 
 fn reserved(x: &Field) -> Result<(), Error> {
@@ -38,26 +63,22 @@ impl Records {
         set: &Set<'_, X>,
         attrs: &[&str],
     ) -> Result<(), Error> {
-        self.nested(family, name, set, attrs, &mut vec![])
+        let fields = self.fields(family, set, attrs, &mut vec![])?;
+
+        self.insert(name, set, fields)
     }
 
-    fn nested<X: Extension>(
+    pub(crate) fn fields<X: Extension>(
         &mut self,
         family: &Resolved<'_, X>,
-        name: Ident,
         set: &Set<'_, X>,
         attrs: &[&str],
         stack: &mut Vec<String>,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Field>, Error> {
         let set_name = set.spec.name.as_str();
         let mut fields = vec![];
-        let mut pads = OrderSet::new();
 
-        for x in set.attributes() {
-            if x.property(|x| x.r#type.as_ref()) == Some(&AttrType::Pad) {
-                pads.insert(x.value);
-            }
-        }
+        stack.push(set_name.to_owned());
 
         for attr in attrs {
             let x = set.attribute(attr).ok_or_else(|| Error::Reference {
@@ -66,13 +87,79 @@ impl Records {
                 name: (*attr).to_owned(),
             })?;
 
-            if let Some(field) = shape(family, set_name, x)? {
-                reserved(&field)?;
-                _ = pads.swap_remove(&field.number);
-                fields.push(field);
+            let Some(field) = shape(family, set_name, x)? else {
+                continue;
+            };
+
+            reserved(&field)?;
+
+            match &field.kind {
+                Kind::Enum { def, wire, .. } => {
+                    self.enums
+                        .entry(def.clone())
+                        .or_default()
+                        .insert(wire.clone());
+                }
+                Kind::Nest {
+                    set: nested,
+                    record,
+                } => {
+                    self.nest(family, nested, record.clone(), stack)?;
+                }
+                Kind::Scalar { .. } | Kind::Str | Kind::Bytes | Kind::Flag => {}
             }
+
+            fields.push(field);
         }
 
+        stack.pop();
+
+        Ok(fields)
+    }
+
+    fn nest<X: Extension>(
+        &mut self,
+        family: &Resolved<'_, X>,
+        nested: &str,
+        record: Ident,
+        stack: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        if stack.iter().any(|x| x == nested) {
+            return Err(unsupported(
+                "recursive nest",
+                format!("attribute set `{nested}`"),
+            ));
+        }
+
+        let inner = family.set(nested).ok_or_else(|| Error::Reference {
+            place: "nest".to_owned(),
+            kind: "attribute set",
+            name: nested.to_owned(),
+        })?;
+
+        let attrs: Vec<&str> = inner
+            .attributes()
+            .filter(|x| {
+                !matches!(
+                    x.property(|x| x.r#type.as_ref()),
+                    Some(AttrType::Unused | AttrType::Pad)
+                )
+            })
+            .map(|x| x.spec.name.as_str())
+            .collect();
+
+        let fields = self.fields(family, inner, &attrs, stack)?;
+
+        self.insert(record, inner, fields)
+    }
+
+    fn insert<X: Extension>(
+        &mut self,
+        name: Ident,
+        set: &Set<'_, X>,
+        fields: Vec<Field>,
+    ) -> Result<(), Error> {
+        let set_name = set.spec.name.as_str();
         let key = name.to_string();
 
         if let Some(x) = self.records.get(&key) {
@@ -88,21 +175,11 @@ impl Records {
             };
         }
 
-        for x in &fields {
-            if let Kind::Enum { def, wire, .. } = &x.kind {
-                self.enums
-                    .entry(def.clone())
-                    .or_default()
-                    .insert(wire.clone());
-            }
-        }
-
-        let nests: Vec<(String, Ident)> = fields
-            .iter()
-            .filter_map(|x| match &x.kind {
-                Kind::Nest { set, record } => Some((set.clone(), record.clone())),
-                _ => None,
-            })
+        let pads = set
+            .attributes()
+            .filter(|x| x.property(|x| x.r#type.as_ref()) == Some(&AttrType::Pad))
+            .map(|x| x.value)
+            .filter(|x| fields.iter().all(|f| f.number != *x))
             .collect();
 
         self.records.insert(
@@ -115,56 +192,37 @@ impl Records {
             },
         );
 
-        stack.push(set_name.to_owned());
-
-        for (nested, record) in nests {
-            if stack.contains(&nested) {
-                return Err(unsupported(
-                    "recursive nest",
-                    format!("attribute set `{nested}`"),
-                ));
-            }
-
-            let inner = family.set(&nested).ok_or_else(|| Error::Reference {
-                place: format!("attribute set `{set_name}`"),
-                kind: "attribute set",
-                name: nested.clone(),
-            })?;
-
-            let attrs: Vec<&str> = inner
-                .attributes()
-                .filter(|x| {
-                    !matches!(
-                        x.property(|x| x.r#type.as_ref()),
-                        Some(AttrType::Unused | AttrType::Pad)
-                    )
-                })
-                .map(|x| x.spec.name.as_str())
-                .collect();
-
-            self.nested(family, record, inner, &attrs, stack)?;
-        }
-
-        stack.pop();
-
         Ok(())
     }
 
-    fn borrows(&self, name: &Ident) -> bool {
-        self.records.get(&name.to_string()).is_some_and(|x| {
-            x.fields.iter().any(|x| match &x.kind {
-                Kind::Str | Kind::Bytes => true,
-                Kind::Nest { record, .. } => self.borrows(record),
-                Kind::Scalar { .. } | Kind::Enum { .. } | Kind::Flag => false,
-            })
+    pub(crate) fn encodable(&mut self, fields: &[Field]) {
+        let mut todo: Vec<String> = nests(fields).collect();
+
+        while let Some(name) = todo.pop() {
+            if let Some(x) = self.records.get(&name)
+                && self.encodable.insert(name)
+            {
+                todo.extend(nests(&x.fields));
+            }
+        }
+    }
+
+    pub(crate) fn borrows(&self, fields: &[Field]) -> bool {
+        fields.iter().any(|x| match &x.kind {
+            Kind::Str | Kind::Bytes => true,
+            Kind::Nest { record, .. } => self.borrows_record(record),
+            Kind::Scalar { .. } | Kind::Enum { .. } | Kind::Flag => false,
         })
     }
 
-    pub(crate) fn lifetime(&self, name: &Ident) -> TokenStream {
-        match self.borrows(name) {
-            true => quote!(<'a>),
-            false => quote!(),
-        }
+    pub(crate) fn borrows_record(&self, name: &Ident) -> bool {
+        self.records
+            .get(&name.to_string())
+            .is_some_and(|x| self.borrows(&x.fields))
+    }
+
+    fn lifetime(&self, name: &Ident) -> TokenStream {
+        lifetime(self.borrows_record(name), quote!('a))
     }
 
     pub(crate) fn emit(&self, unknown: Unknown) -> TokenStream {
@@ -174,7 +232,7 @@ impl Records {
             .collect()
     }
 
-    fn field_type(&self, x: &Field) -> TokenStream {
+    pub(crate) fn field_type(&self, x: &Field) -> TokenStream {
         let one = match &x.kind {
             Kind::Scalar { wire, .. } => quote!(#wire),
             Kind::Enum { name, .. } => quote!(#name),
@@ -198,6 +256,11 @@ impl Records {
         let name = &x.name;
         let set = &x.set;
         let lifetime = self.lifetime(name);
+        let encode = self.encodable.contains(&name.to_string()).then(|| {
+            let ty = lifetime_of(name, &lifetime);
+
+            encode(&ty, set, &x.fields)
+        });
 
         let fields = x.fields.iter().map(|x| {
             let ident = &x.ident;
@@ -287,6 +350,8 @@ impl Records {
                     })
                 }
             }
+
+            #encode
         }
     }
 }

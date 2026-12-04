@@ -9,10 +9,13 @@ pub mod lenient {
 #[path = "support/gadget.rs"]
 mod support;
 
-use netlinker::{Decode, Error, Family};
+use netlinker::{Decode, Encode, Error, Family, put_str};
 use proptest::{collection::vec, prelude::*};
-use strict::{Get, Link, Mode, PeerDo, PeerDump, Stat};
-use support::{get, raw, stat};
+use strict::{
+    Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+    PeerDumpRequest, SetRequest, Stat, StatRequest,
+};
+use support::{get, one, raw, stat};
 
 fn header(x: &[u8]) -> [u16; 2] {
     let [l0, l1, t0, t1, ..] = *x else {
@@ -143,6 +146,14 @@ fn regroup(shuffled: &[Vec<u8>], original: &[Vec<u8>]) -> Vec<Vec<u8>> {
                 .expect("as many of each kind as the original")
         })
         .collect()
+}
+
+fn encoded(x: &impl Encode) -> Vec<u8> {
+    let mut buf = vec![];
+
+    x.encode(&mut buf).expect("a short request");
+
+    buf
 }
 
 proptest! {
@@ -276,5 +287,28 @@ proptest! {
         let payload = ys.concat();
 
         prop_assert_eq!(Get::decode(&payload), Err(Error::Duplicate { set: "device", attr }));
+    }
+
+    #[test]
+    fn a_request_writes_its_fields_as_a_reply_carries_them(xs in device()) {
+        let payload = xs.concat();
+        let x = Get::decode(&payload).unwrap();
+        let wanted = [2, 4, 5, 6, 9, 10, 17, 18, 19];
+        let expected: Vec<_> = xs.into_iter().filter(|x| wanted.contains(&kind(x))).collect();
+
+        prop_assert_eq!(encoded(&SetRequest::from(&x)), expected.concat());
+    }
+
+    #[test]
+    fn a_request_with_one_attribute_writes_only_that_attribute(id in any::<u32>(), name in text()) {
+        let id_attr = raw(2, &id.to_ne_bytes());
+        let name_attr = |kind| one(kind, |b, k| put_str(b, k, &name).expect("a short name"));
+
+        prop_assert_eq!(encoded(&GetDoRequest { id }), id_attr.clone());
+        prop_assert_eq!(encoded(&StatRequest { id }), id_attr.clone());
+        prop_assert_eq!(encoded(&lenient::StatRequest { id }), id_attr);
+        prop_assert_eq!(encoded(&GetDumpRequest { name: &name }), name_attr(3));
+        prop_assert_eq!(encoded(&PeerDoRequest { peer: &name }), name_attr(1));
+        prop_assert_eq!(encoded(&PeerDumpRequest), vec![]);
     }
 }
