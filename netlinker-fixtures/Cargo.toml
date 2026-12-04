@@ -11,10 +11,15 @@ version.workspace = true
 netlinker = { path = "../netlinker" }
 
 [dev-dependencies]
+netlinker = { path = "../netlinker", features = ["transport"] }
 netlinker-build = { path = "../netlinker-build" }
 proptest.workspace = true
 test-case.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc.workspace = true
+netlink-sys.workspace = true
 
 [lints]
 workspace = true

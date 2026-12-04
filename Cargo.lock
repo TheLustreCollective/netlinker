@@ -604,6 +604,8 @@ dependencies = [
 name = "netlinker-fixtures"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "netlink-sys",
  "netlinker",
  "netlinker-build",
  "proptest",
