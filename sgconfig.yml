@@ -1,0 +1,9 @@
+# Run `ast-grep scan` from the repository root to check the workspace against
+# the rules in `rules/`, and `ast-grep test` to check each rule against its
+# cases in `rule-tests/`. A new rule comes with a test file that has at least
+# one `valid:` and one `invalid:` case.
+
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests

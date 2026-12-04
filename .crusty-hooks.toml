@@ -1,0 +1,19 @@
+[hooks]
+pre-commit = [
+  [
+    "cargo +nightly fmt --all -- --check",
+    "cargo machete",
+    "cargo deny --locked check bans licenses sources",
+  ],
+  [
+    "taplo format --check",
+    "just fmt --check",
+  ],
+  [
+    "ast-grep scan",
+    "ast-grep test",
+  ],
+]
+
+[logging]
+verbose = true

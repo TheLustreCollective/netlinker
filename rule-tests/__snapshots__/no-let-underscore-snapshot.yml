@@ -1,0 +1,28 @@
+id: no-let-underscore
+snapshots:
+  ? |
+    fn f() {
+        let _ = side_effect();
+    }
+  : fixed: |
+      fn f() {
+          _ = side_effect();
+      }
+    labels:
+    - source: let _ = side_effect();
+      style: primary
+      start: 13
+      end: 35
+  ? |
+    fn f() {
+        let _ = tx.send(event);
+    }
+  : fixed: |
+      fn f() {
+          _ = tx.send(event);
+      }
+    labels:
+    - source: let _ = tx.send(event);
+      style: primary
+      start: 13
+      end: 36

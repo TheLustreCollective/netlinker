@@ -1,0 +1,14 @@
+[package]
+categories = ["network-programming", "parser-implementations"]
+description = "Runtime for generic netlink code generated from YNL specs"
+edition.workspace = true
+keywords = ["netlink", "genetlink", "ynl", "linux"]
+license.workspace = true
+name = "netlinker"
+publish.workspace = true
+readme = "README.md"
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

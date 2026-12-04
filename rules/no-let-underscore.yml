@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: no-let-underscore
+language: Rust
+severity: error
+message: |
+  Use `_ = expr;` instead of `let _ = expr;`.
+  The `let _name = expr;` form is idiomatic for RAII drop guards and is
+  deliberately not flagged here.
+rule:
+  pattern: 'let _ = $EXPR;'
+fix: '_ = $EXPR;'

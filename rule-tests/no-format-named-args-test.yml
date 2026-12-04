@@ -1,0 +1,51 @@
+id: no-format-named-args
+valid:
+  # Inline captured identifier is the preferred form.
+  - |
+    fn f() {
+        let x = 1;
+        let s = format!("{x}");
+    }
+  # Positional args with an inline expression.
+  - |
+    fn f() {
+        let s = format!("{}", index + 1);
+    }
+  # tracing macros use `name = value` for span/event fields, which is
+  # syntactically identical to format named args but semantically different
+  # — the rule deliberately excludes tracing macros to avoid false positives.
+  - |
+    fn f() {
+        tracing::info!(user_id = 7, "loaded");
+    }
+  # `IDENT = value` patterns *inside* the format string (e.g. key=value
+  # syntax in a command-line argument being built) are not named args —
+  # they're just literal characters of the format string.
+  - |
+    fn f(x: &str) {
+        let s = format!(",logfile=./{x}");
+    }
+  - |
+    fn f() {
+        let s = format!("key=value");
+    }
+  - |
+    fn f(x: &str) {
+        let s = format!(",logfile=./{x},logappend=on");
+    }
+invalid:
+  # Named format arg in format!.
+  - |
+    fn f() {
+        let s = format!("hello {name}", name = user.name());
+    }
+  # Named format arg in println!.
+  - |
+    fn f() {
+        println!("value = {v}", v = compute());
+    }
+  # Named format arg in writeln!.
+  - |
+    fn f() {
+        writeln!(out, "{v}", v = compute()).ok();
+    }

@@ -1,0 +1,28 @@
+id: no-vec-new
+snapshots:
+  ? |
+    fn f() {
+        consume(Vec::new());
+    }
+  : fixed: |
+      fn f() {
+          consume(vec![]);
+      }
+    labels:
+    - source: Vec::new()
+      style: primary
+      start: 21
+      end: 31
+  ? |
+    fn f() {
+        let xs: Vec<u32> = Vec::new();
+    }
+  : fixed: |
+      fn f() {
+          let xs: Vec<u32> = vec![];
+      }
+    labels:
+    - source: Vec::new()
+      style: primary
+      start: 32
+      end: 42

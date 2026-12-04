@@ -1,0 +1,9 @@
+[alias]
+ci-clippy = "clippy --all-targets --all-features --locked"
+ci-feature-powerset = "hack check --feature-powerset"
+nt = "nextest run --all-features --tests --examples"
+
+[build]
+rustdocflags = ["-Dunreachable-pub", "-Dwarnings"]
+rustflags = ["-Dunreachable-pub"]
+warnings = "deny"

@@ -1,0 +1,32 @@
+id: no-let-underscore
+valid:
+  # Already-fixed form: naked assignment to wildcard
+  - |
+    fn f() {
+        _ = side_effect();
+    }
+  # Drop guard: bound name, released at end of scope. Structural matching
+  # can't distinguish a deliberate guard from an accidental `_name` binding,
+  # so the rule only enforces literal `_`.
+  - |
+    fn f() {
+        let _guard = mutex.lock();
+        do_work();
+    }
+  # Normal binding — not a discard.
+  - |
+    fn f() {
+        let x = compute();
+        use_it(x);
+    }
+invalid:
+  # Simple expression discard.
+  - |
+    fn f() {
+        let _ = side_effect();
+    }
+  # Discarded Result with trailing ?-style call.
+  - |
+    fn f() {
+        let _ = tx.send(event);
+    }

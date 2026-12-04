@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: no-format-named-args
+language: Rust
+severity: warning
+message: |
+  Don't use named args (`name = expr`) in format-family macros. Inline the
+  captured identifier (`"{name}"` with a local `name`) or use a positional
+  arg (`"{}", expr`) instead.
+note: |
+  Tracing macros (tracing::info!, info!, warn!, …) are deliberately excluded
+  because they use `name = value` for span/event fields — structurally
+  identical to named format args, but semantically different. The `has:`
+  constraint below only matches direct `identifier` children, so scoped
+  macro paths like `tracing::info!` (which parse as `scoped_identifier`)
+  slip past even for allowlisted macro names.
+rule:
+  # Structural scope: only the format-family macros (listed by direct name).
+  # Plus a regex constraint on the token_tree to detect the named-arg shape.
+  kind: macro_invocation
+  all:
+    - has:
+        kind: identifier
+        regex: '^(format|println|eprintln|print|eprint|write|writeln)$'
+    - has:
+        kind: token_tree
+        # Anchor to the start of the token_tree (the `(`), optionally skip
+        # a leading writer identifier (for `write!`/`writeln!`), match the
+        # format string literal (handling escaped quotes), then require
+        # a comma and the `IDENT = <non-equals>` named-arg shape.
+        # Matching the whole string literal explicitly is what keeps us
+        # from false-matching on `=` characters *inside* the format
+        # string (e.g. `format!(",logfile={X},logappend=on")`). The
+        # `[^=]` after `=` excludes `==` comparisons.
+        regex: '^\(\s*([A-Za-z_]\w*\s*,\s*)?"([^"\\]|\\.)*"\s*,\s*([A-Za-z_]\w*\s*,\s*)*[A-Za-z_]\w*\s*=[^=]'

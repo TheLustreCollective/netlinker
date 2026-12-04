@@ -1,0 +1,14 @@
+[package]
+categories = ["development-tools::build-utils", "network-programming"]
+description = "Code generator for generic netlink families from YNL specs"
+edition.workspace = true
+keywords = ["netlink", "genetlink", "ynl", "codegen"]
+license.workspace = true
+name = "netlinker-build"
+publish.workspace = true
+readme = "README.md"
+rust-version.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true

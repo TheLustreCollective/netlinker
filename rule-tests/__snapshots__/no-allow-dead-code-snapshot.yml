@@ -1,0 +1,18 @@
+id: no-allow-dead-code
+snapshots:
+  ? |
+    #[allow(dead_code)]
+    fn f() {}
+  : labels:
+    - source: '#[allow(dead_code)]'
+      style: primary
+      start: 0
+      end: 19
+  ? |
+    #[allow(dead_code)]
+    struct S;
+  : labels:
+    - source: '#[allow(dead_code)]'
+      style: primary
+      start: 0
+      end: 19
