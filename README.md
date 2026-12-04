@@ -22,12 +22,14 @@ The output starts like this:
 Family `thermostat`, version 1
 
 1. Encode requests
-ZoneDoRequest: command 1 of `thermostat`, reply `Zone<'_>`, 8 bytes
+zone-get do: command 1 of `thermostat`, 8 bytes
     08000100 01000000
-ZoneDumpRequest: command 1 of `thermostat`, reply `Zone<'_>`, 0 bytes
-ZoneSetRequest: command 2 of `thermostat`, reply `()`, 24 bytes
+zone-get dump: command 1 of `thermostat`, 0 bytes
+zone-set heat to 21.5 C: command 2 of `thermostat`, 24 bytes
     08000100 01000000 05000300 02000000
     08000400 d7000000
+zone-set standby: command 2 of `thermostat`, 16 bytes
+    08000100 01000000 05000300 01000000
 ```
 
 ## Crates
