@@ -112,3 +112,24 @@ jobs:
       - run: cargo bench -p netlinker-bench --bench decode -- list
       - run: cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts "$PWD/counts.json"
       - run: diff <(jq -S . counts.json) <(jq -S . netlinker-bench/benches/decode/counts.json)
+  cargo_coverage:
+    name: Cargo Coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,nextest
+      - run: cargo ci-coverage --codecov --output-path codecov.json
+      - uses: codecov/codecov-action@v7
+        with:
+          files: codecov.json
+          disable_search: true
+          fail_ci_if_error: true
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
