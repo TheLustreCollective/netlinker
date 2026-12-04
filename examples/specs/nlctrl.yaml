@@ -1,0 +1,19 @@
+name: nlctrl
+doc: The controller of generic netlink, cut down to what the families example prints.
+version: 2
+attribute-sets:
+  - name: ctrl-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: family-id, type: u16 }
+      - { name: family-name, type: string }
+      - { name: version, type: u32 }
+operations:
+  list:
+    - name: getfamily
+      doc: Dump all families.
+      value: 3
+      attribute-set: ctrl-attrs
+      dump:
+        reply:
+          attributes: [family-id, family-name, version]

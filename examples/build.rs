@@ -1,4 +1,4 @@
-use netlinker_build::{configure, spec::Strict};
+use netlinker_build::{Unknown, configure, spec::Strict};
 
 fn main() -> Result<(), netlinker_build::Error> {
     configure()
@@ -9,6 +9,11 @@ fn main() -> Result<(), netlinker_build::Error> {
         // The examples script replies, so the replies encode too.
         .build_server(true)
         .compile::<Strict>("specs/thermostat.yaml")?;
+
+    configure()
+        // The kernel sends more attributes than the example prints.
+        .unknown_attributes(Unknown::Ignore)
+        .compile::<Strict>("specs/nlctrl.yaml")?;
 
     Ok(())
 }
