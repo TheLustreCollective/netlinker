@@ -1,5 +1,8 @@
 # netlinker
 
+[![crates.io](https://img.shields.io/crates/v/netlinker.svg)](https://crates.io/crates/netlinker)
+[![docs.rs](https://img.shields.io/docsrs/netlinker)](https://docs.rs/netlinker)
+
 The runtime for the generic netlink code that
 [`netlinker-build`](https://docs.rs/netlinker-build) generates from YNL specs.
 With its default features the only dependency is `thiserror` and the crate

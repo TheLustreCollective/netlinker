@@ -1,5 +1,8 @@
 # netlinker-build
 
+[![crates.io](https://img.shields.io/crates/v/netlinker-build.svg)](https://crates.io/crates/netlinker-build)
+[![docs.rs](https://img.shields.io/docsrs/netlinker-build)](https://docs.rs/netlinker-build)
+
 Generates Rust code for generic netlink families from their YNL specs
 (`Documentation/netlink/specs/*.yaml` in the Linux tree). The output uses the
 [`netlinker`](https://docs.rs/netlinker) runtime. The generated code encodes requests and

@@ -1,6 +1,10 @@
 # netlinker
 
 [![codecov](https://codecov.io/gh/TheLustreCollective/netlinker/graph/badge.svg)](https://codecov.io/gh/TheLustreCollective/netlinker)
+[![crates.io: netlinker](https://img.shields.io/crates/v/netlinker.svg?label=netlinker)](https://crates.io/crates/netlinker)
+[![docs.rs: netlinker](https://img.shields.io/docsrs/netlinker?label=docs.rs%20netlinker)](https://docs.rs/netlinker)
+[![crates.io: netlinker-build](https://img.shields.io/crates/v/netlinker-build.svg?label=netlinker-build)](https://crates.io/crates/netlinker-build)
+[![docs.rs: netlinker-build](https://img.shields.io/docsrs/netlinker-build?label=docs.rs%20netlinker-build)](https://docs.rs/netlinker-build)
 [![Bencher](https://api.bencher.dev/v0/projects/netlinker/badge?branch=main)](https://bencher.dev/perf/netlinker)
 
 Rust code generation for generic netlink families from their YNL specs
