@@ -24,7 +24,7 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    pub(crate) fn emit(&self, records: &Records, family: &Ident) -> TokenStream {
+    pub(crate) fn emit(&self, records: &Records, family: &Ident, vis: &TokenStream) -> TokenStream {
         let name = &self.name;
         let attrs = &self.attrs;
         let command = Literal::u8_unsuffixed(self.command);
@@ -44,7 +44,7 @@ impl Request {
                     let ty = records.field_type(x);
                     let attrs = &x.attrs;
 
-                    quote!(#(#attrs)* pub #ident: #ty)
+                    quote!(#(#attrs)* #vis #ident: #ty)
                 });
 
                 quote!({ #(#fields,)* })
@@ -77,7 +77,7 @@ impl Request {
         quote! {
             #[derive(Clone, Debug, PartialEq)]
             #(#attrs)*
-            pub struct #name #own #body
+            #vis struct #name #own #body
 
             #encode
 

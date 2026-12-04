@@ -127,6 +127,7 @@ Each setting takes a path:
 | `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
 | `build_client(false)` | — | no `<Family>Client` (default: on) |
 | `build_server(true)` | — | `Encode` for the reply records too (default: off) |
+| `visibility(Visibility::Crate)` | — | each generated item, field and method is `pub(crate)`, for a private module in a crate that denies `unreachable_pub` (default: `pub`) |
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
 | `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name and the wire value; a request needs `From<Type> for wire` |

@@ -14,12 +14,24 @@ pub enum Unknown {
     Ignore,
 }
 
+/// Who can name the generated items: the family marker, the records, the
+/// requests, the enums, the client, and their fields and methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    /// `pub`, for a module that is part of the public API of your crate.
+    Public,
+    /// `pub(crate)`, for a private module, so that the output passes the
+    /// `unreachable_pub` lint and stays out of the public API of your crate.
+    Crate,
+}
+
 #[derive(Clone, Debug)]
 pub struct Builder {
     operations: Option<Vec<String>>,
     client: bool,
     server: bool,
     unknown: Unknown,
+    visibility: Visibility,
     rules: Vec<(String, Setting)>,
     out_dir: Option<PathBuf>,
 }
@@ -37,6 +49,7 @@ pub fn configure() -> Builder {
         client: true,
         server: false,
         unknown: Unknown::Deny,
+        visibility: Visibility::Public,
         rules: vec![],
         out_dir: None,
     }
@@ -71,6 +84,16 @@ impl Builder {
     #[must_use]
     pub const fn unknown_attributes(mut self, x: Unknown) -> Self {
         self.unknown = x;
+
+        self
+    }
+
+    /// Sets the visibility of the generated items (default:
+    /// [`Visibility::Public`]). Use [`Visibility::Crate`] when the output goes
+    /// into a private module.
+    #[must_use]
+    pub const fn visibility(mut self, x: Visibility) -> Self {
+        self.visibility = x;
 
         self
     }
@@ -169,6 +192,7 @@ impl Builder {
                 client: self.client,
                 server: self.server,
                 unknown: self.unknown,
+                visibility: self.visibility,
                 rules: &self.rules,
             },
         )

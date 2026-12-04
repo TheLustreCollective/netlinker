@@ -255,10 +255,10 @@ impl<'r> Records<'r> {
         self.records.values().map(|x| &x.name)
     }
 
-    pub(crate) fn emit(&self, unknown: Unknown) -> TokenStream {
+    pub(crate) fn emit(&self, unknown: Unknown, vis: &TokenStream) -> TokenStream {
         self.records
             .values()
-            .map(|x| self.record(x, unknown))
+            .map(|x| self.record(x, unknown, vis))
             .collect()
     }
 
@@ -285,9 +285,9 @@ impl<'r> Records<'r> {
         }
     }
 
-    fn record(&self, x: &Record, unknown: Unknown) -> TokenStream {
+    fn record(&self, x: &Record, unknown: Unknown, vis: &TokenStream) -> TokenStream {
         let lifetime = self.lifetime(&x.name);
-        let declaration = self.declaration(x, &lifetime);
+        let declaration = self.declaration(x, &lifetime, vis);
         let decode = decode(x, &lifetime, unknown);
 
         let encode = self
@@ -302,7 +302,7 @@ impl<'r> Records<'r> {
         }
     }
 
-    fn declaration(&self, x: &Record, lifetime: &TokenStream) -> TokenStream {
+    fn declaration(&self, x: &Record, lifetime: &TokenStream, vis: &TokenStream) -> TokenStream {
         let name = &x.name;
         let attrs = &x.attrs;
 
@@ -311,13 +311,13 @@ impl<'r> Records<'r> {
             let ty = self.field_type(x);
             let attrs = &x.attrs;
 
-            quote!(#(#attrs)* pub #ident: #ty)
+            quote!(#(#attrs)* #vis #ident: #ty)
         });
 
         quote! {
             #[derive(Clone, Debug, PartialEq)]
             #(#attrs)*
-            pub struct #name #lifetime {
+            #vis struct #name #lifetime {
                 #(#fields,)*
             }
         }

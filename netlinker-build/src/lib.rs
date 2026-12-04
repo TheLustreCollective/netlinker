@@ -7,6 +7,6 @@ pub mod resolve;
 pub mod spec;
 
 pub use crate::{
-    builder::{Builder, Unknown, configure},
+    builder::{Builder, Unknown, Visibility, configure},
     error::Error,
 };
