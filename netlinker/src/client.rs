@@ -12,7 +12,9 @@ pub trait Transport {
     /// Sends one datagram that holds one request.
     fn send(&mut self, datagram: &[u8]) -> impl Future<Output = Result<(), Error>> + Send;
 
-    /// Replaces the contents of `buf` with the next datagram.
+    /// Replaces the contents of `buf` with the next datagram from the kernel.
+    ///
+    /// The client trusts the sender, so a socket drops what another process sent.
     fn recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
