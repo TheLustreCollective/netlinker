@@ -1,10 +1,11 @@
 use crate::{Error, Fault};
 
-pub(crate) const HEADER: usize = 4;
+pub(crate) const ATTR_HEADER: usize = 4;
+const ALIGN: usize = 4;
 const TYPE_MASK: u16 = 0x3fff;
 
 pub(crate) const fn align(len: usize) -> usize {
-    (len + HEADER - 1) & !(HEADER - 1)
+    (len + ALIGN - 1) & !(ALIGN - 1)
 }
 
 #[derive(Clone, Debug)]
@@ -27,18 +28,18 @@ impl<'a> Attrs<'a> {
 
         let ([l0, l1, t0, t1], _) = self
             .rest
-            .split_first_chunk::<HEADER>()
-            .ok_or(truncated(HEADER))?;
+            .split_first_chunk::<ATTR_HEADER>()
+            .ok_or(truncated(ATTR_HEADER))?;
 
         let len = usize::from(u16::from_ne_bytes([*l0, *l1]));
 
         let payload = self
             .rest
-            .get(HEADER..len.max(HEADER))
-            .ok_or(truncated(len.max(HEADER)))?;
+            .get(ATTR_HEADER..len.max(ATTR_HEADER))
+            .ok_or(truncated(len.max(ATTR_HEADER)))?;
 
-        if len < HEADER {
-            return Err(truncated(HEADER));
+        if len < ATTR_HEADER {
+            return Err(truncated(ATTR_HEADER));
         }
 
         Ok((
