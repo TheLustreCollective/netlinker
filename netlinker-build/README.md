@@ -99,7 +99,7 @@ Each setting takes a path:
 
 | setting | path | does |
 | --- | --- | --- |
-| `operations([..])` | — | generates only these operations (default: all) |
+| `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
 | `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name; a request needs `From<Type> for wire` |
@@ -161,8 +161,13 @@ with an error that names the place:
 - `bitfield32`, `indexed-array`, `nest-type-value`
 - `byte-order: little-endian`, and `byte-order` on `uint` or `sint`
 - a `multi-attr` flag, a recursive nest
-- notifications and events (`notify`, `event`, `mcast-groups` are kept in the spec only)
+- notifications and events (`notify`, `event`); `mcast-groups` are kept in the spec only
 - a command value above 255, `value-start` given by name
 
 The spec model follows the `genetlink-legacy` schema, so a `netlink-raw`
 spec (rtnetlink and similar) does not load.
+
+Notifications, events and multicast groups are not in version 1. With no
+`operations` call the generator leaves out each operation that has `notify`
+or `event`: a family with notifications still generates its requests and replies. An
+operation of that kind that you name in `operations` is an error.

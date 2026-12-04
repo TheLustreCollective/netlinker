@@ -64,12 +64,23 @@ fn suffixed(base: &Ident, mode: Option<Mode>, tail: &str) -> Ident {
     format_ident!("{base}{mode}{tail}")
 }
 
+fn asynchronous<X: Extension>(x: &Operation<X>) -> Option<&'static str> {
+    match (&x.notify, &x.event) {
+        (Some(_), _) => Some("notification"),
+        (None, Some(_)) => Some("event"),
+        (None, None) => None,
+    }
+}
+
 fn chosen<'r, 's, X: Extension>(
     family: &'r Resolved<'s, X>,
     operations: Option<&[String]>,
 ) -> Result<Vec<&'r Op<'s, X>>, Error> {
     match operations {
-        None => Ok(family.operations().collect()),
+        None => Ok(family
+            .operations()
+            .filter(|x| asynchronous(x.spec).is_none())
+            .collect()),
         Some(xs) => xs
             .iter()
             .map(|x| {
@@ -92,8 +103,8 @@ fn operation<X: Extension>(
     let spec = op.spec;
     let place = || format!("operation `{}`", spec.name);
 
-    if spec.notify.is_some() || spec.event.is_some() {
-        return Err(unsupported("notification", place()));
+    if let Some(construct) = asynchronous(spec) {
+        return Err(unsupported(construct, place()));
     }
 
     if spec.fixed_header.is_some() || family.spec.operations.fixed_header.is_some() {
@@ -247,6 +258,9 @@ attribute-sets:
   - name: inner
     attributes:
       - { name: x, type: u32 }
+mcast-groups:
+  list:
+    - name: watch
 operations:
   list:
     - name: get
@@ -263,6 +277,16 @@ operations:
       do:
         reply:
           attributes: [id]
+    - name: changed
+      doc: Changed.
+      notify: get
+      mcgrp: watch
+    - name: gone
+      doc: Gone.
+      attribute-set: top
+      event:
+        attributes: [id]
+      mcgrp: watch
 "#;
 
     fn generate(from: &str, to: &str, operations: &[&str]) -> Result<String, Error> {
@@ -280,7 +304,6 @@ operations:
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: u32, byte-order: little-endian }", "attribute `inner.x`: byte-order little-endian is not supported" ; "little endian")]
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: nest, nested-attributes: top }", "attribute set `top`: recursive nest is not supported" ; "recursive nest")]
     #[test_case("      do:\n", "      fixed-header: hdr\n      do:\n", "operation `get`: fixed-header is not supported" ; "fixed header")]
-    #[test_case("      do:\n", "      notify: other\n      do:\n", "operation `get`: notification is not supported" ; "notification")]
     fn an_unsupported_construct_that_an_operation_reaches_is_an_error(
         from: &str,
         to: &str,
@@ -343,6 +366,9 @@ operations:
     #[test_case(configure().extern_path(".", "x"), "setting `.`: this setting needs the path of a definition" ; "an extern path on the family")]
     #[test_case(configure().field_attribute("top.id", "derive(Eq)"), "setting `top.id`: the value is not an outer attribute such as `#[derive(Eq)]`" ; "a bad attribute")]
     #[test_case(configure().field_type("top.inner", "u32"), "setting `top.inner`: field_type needs an integer attribute" ; "a field type on a nest")]
+    #[test_case(configure(), "ok" ; "the default without notifications and events")]
+    #[test_case(configure().operations(["changed"]), "operation `changed`: notification is not supported" ; "a named notification")]
+    #[test_case(configure().operations(["gone"]), "operation `gone`: event is not supported" ; "a named event")]
     #[test_case(configure().optional_request("other.id"), "setting `other.id`: the attribute is in no request of the operation in the output" ; "a request side that does not carry the attribute")]
     #[test_case(configure().optional_reply("other.inner"), "setting `other.inner`: the attribute is in no reply of the operation in the output" ; "a reply side that does not carry the attribute")]
     #[test_case(configure().optional_request("top.id"), "setting `top.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request side on a set path")]
