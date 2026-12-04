@@ -568,6 +568,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "netlinker-examples"
+version = "0.1.0"
+dependencies = [
+ "netlinker",
+ "netlinker-build",
+]
+
+[[package]]
 name = "netlinker-fixtures"
 version = "0.1.0"
 dependencies = [

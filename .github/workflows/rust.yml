@@ -94,6 +94,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: taiki-e/install-action@nextest
       - run: cargo nt
+      - run: cargo run --example roundtrip
   cargo_msrv:
     name: Cargo MSRV
     runs-on: ubuntu-latest

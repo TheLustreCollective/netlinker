@@ -58,6 +58,10 @@ pub mod netdev {
 `compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` when you do not set
 `out_dir`) and prints `cargo::rerun-if-changed` for the spec.
 
+[`examples/build.rs`](../examples/build.rs) is a complete build script with
+two settings, and `cargo run --example roundtrip` runs the code that it
+generates.
+
 ## As a committed file
 
 To read and review the output, or to build without the generator, write the
