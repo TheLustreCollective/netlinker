@@ -107,9 +107,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: taiki-e/install-action@v2
         with:
-          toolchain: "1.95.0"
-      - run: cargo +1.95.0 check --workspace --all-targets --locked
+          tool: cargo-hack
+      - run: cargo hack check --rust-version --workspace --all-targets --all-features --locked
   cargo_coverage:
     name: Cargo Coverage
     runs-on: ubuntu-latest

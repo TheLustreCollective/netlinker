@@ -1,8 +1,11 @@
 # netlinker-build
 
+[![crates.io](https://img.shields.io/crates/v/netlinker-build.svg)](https://crates.io/crates/netlinker-build)
+[![docs.rs](https://img.shields.io/docsrs/netlinker-build)](https://docs.rs/netlinker-build)
+
 Generates Rust code for generic netlink families from their YNL specs
 (`Documentation/netlink/specs/*.yaml` in the Linux tree). The output uses the
-[`netlinker`](../netlinker) runtime. The generated code encodes requests and
+[`netlinker`](https://docs.rs/netlinker) runtime. The generated code encodes requests and
 decodes replies, and its client sends them over a transport that you give it.
 
 For each operation you select, the output has:
@@ -48,6 +51,9 @@ netlinker = "0.1"
 netlinker-build = "0.1"
 ```
 
+The generated code calls `netlinker`, so give the two crates the same version.
+Add the `transport` feature of `netlinker` for `Client::connect()` on Linux.
+
 ```rust,ignore
 // build.rs
 use netlinker_build::{configure, spec::Strict};
@@ -71,9 +77,10 @@ pub mod netdev {
 `compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` unless you set `out_dir`)
 and prints `cargo::rerun-if-changed` for the spec.
 
-[`examples/build.rs`](../examples/build.rs) is a complete build script that
-uses two settings, and `cargo run --example client` and
-`cargo run --example roundtrip` run the code it generates.
+[`examples/build.rs`](https://github.com/TheLustreCollective/netlinker/blob/main/examples/build.rs)
+is a complete build script that uses two settings. In a checkout of the
+repository, `cargo run --example client` and `cargo run --example roundtrip`
+run the code it generates.
 
 ## As a committed file
 

@@ -1,11 +1,21 @@
 # netlinker
 
+[![crates.io](https://img.shields.io/crates/v/netlinker.svg)](https://crates.io/crates/netlinker)
+[![docs.rs](https://img.shields.io/docsrs/netlinker)](https://docs.rs/netlinker)
+
 The runtime for the generic netlink code that
-[`netlinker-build`](../netlinker-build) generates from YNL specs. With its
-default features the only dependency is `thiserror` and the crate opens no
-socket. Its async `Client` runs over any `Transport`, and the traits below also
-work without the client. The `transport` feature adds a socket transport for
-Linux.
+[`netlinker-build`](https://docs.rs/netlinker-build) generates from YNL specs.
+With its default features the only dependency is `thiserror` and the crate
+opens no socket. Its async `Client` runs over any `Transport`, and the traits
+below also work without the client. The `transport` feature adds a socket
+transport for Linux.
+
+```sh
+cargo add netlinker --features transport
+cargo add --build netlinker-build
+```
+
+The generated code calls this crate, so give the two crates the same version.
 
 ## The generated code and its traits
 
@@ -127,7 +137,9 @@ A record rejects any attribute it doesn't name, unless you generated it with
 
 A decoder only allocates for `multi-attr` fields that have entries. Each one
 gets a `Vec`, which grows as entries arrive. A request encodes into the buffer
-you pass in. The `netlinker-bench` crate counts this with hotpath:
+you pass in. The
+[`netlinker-bench`](https://github.com/TheLustreCollective/netlinker/tree/main/netlinker-bench)
+crate of the repository counts this with hotpath:
 
 ```sh
 cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts counts.json

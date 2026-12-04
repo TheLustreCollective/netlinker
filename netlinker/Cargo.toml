@@ -5,10 +5,13 @@ edition.workspace = true
 keywords = ["netlink", "genetlink", "ynl", "linux"]
 license.workspace = true
 name = "netlinker"
-publish.workspace = true
 readme = "README.md"
+repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 transport = ["dep:libc", "dep:netlink-sys", "dep:tokio"]
