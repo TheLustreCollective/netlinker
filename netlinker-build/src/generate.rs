@@ -6,7 +6,7 @@ mod request;
 mod rules;
 mod shape;
 
-pub(crate) use crate::generate::rules::Setting;
+pub(crate) use crate::generate::rules::{Setting, Side, Sides};
 use crate::{
     Error, Unknown,
     generate::{
@@ -28,7 +28,7 @@ pub(crate) struct Settings<'b> {
     pub(crate) rules: &'b [(String, Setting)],
 }
 
-struct Side<'s> {
+struct Part<'s> {
     mode: Mode,
     request: Vec<&'s str>,
     reply: Option<Vec<&'s str>>,
@@ -41,11 +41,11 @@ fn names(x: Option<&Message>) -> Vec<&str> {
         .collect()
 }
 
-fn sides<X: Extension>(op: &Operation<X>) -> Vec<Side<'_>> {
+fn parts<X: Extension>(op: &Operation<X>) -> Vec<Part<'_>> {
     [(Mode::Do, op.r#do.as_ref()), (Mode::Dump, op.dump.as_ref())]
         .into_iter()
         .filter_map(|(mode, x)| {
-            x.map(|x| Side {
+            x.map(|x| Part {
                 mode,
                 request: names(x.request.as_ref()),
                 reply: x.reply.as_ref().map(|x| names(Some(x))),
@@ -104,20 +104,20 @@ fn operation<X: Extension>(
         .request
         .and_then(|x| u8::try_from(x).ok())
         .ok_or_else(|| unsupported("command outside 0 to 255", place()))?;
-    let sides = sides(spec);
+    let parts = parts(spec);
     let item = records.rules.item(&spec.name, false);
     let base = item.rename.map_or_else(|| pascal(&spec.name), Ok)?;
     let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
     let set = || set.ok_or_else(|| unsupported("message without an attribute set", place()));
 
     let split_reply = matches!(
-        sides.as_slice(),
-        [Side { reply: Some(a), .. }, Side { reply: Some(b), .. }] if a != b
+        parts.as_slice(),
+        [Part { reply: Some(a), .. }, Part { reply: Some(b), .. }] if a != b
     );
 
     let mut replies = vec![];
 
-    for x in &sides {
+    for x in &parts {
         let reply = match &x.reply {
             None => None,
             Some(attrs) => {
@@ -133,18 +133,24 @@ fn operation<X: Extension>(
     }
 
     let split = matches!(
-        (sides.as_slice(), replies.as_slice()),
+        (parts.as_slice(), replies.as_slice()),
         ([a, b], [ra, rb]) if a.request != b.request || ra != rb
     );
 
-    for (x, reply) in sides.iter().zip(replies) {
-        if !split && x.mode == Mode::Dump && sides.len() == 2 {
+    for (x, reply) in parts.iter().zip(replies) {
+        if !split && x.mode == Mode::Dump && parts.len() == 2 {
             continue;
         }
 
         let fields = match x.request.is_empty() {
             true => vec![],
-            false => records.fields(family, set()?, &x.request, &[&spec.name], &mut vec![])?,
+            false => records.fields(
+                family,
+                set()?,
+                &x.request,
+                Some((&spec.name, Side::Request)),
+                &mut vec![],
+            )?,
         };
 
         records.encodable(&fields);
@@ -160,7 +166,7 @@ fn operation<X: Extension>(
             command,
             modes: match split {
                 true => vec![x.mode],
-                false => sides.iter().map(|x| x.mode).collect(),
+                false => parts.iter().map(|x| x.mode).collect(),
             },
             attrs: item.attrs.clone(),
         });
@@ -237,6 +243,7 @@ attribute-sets:
     attributes:
       - { name: id, type: u32 }
       - { name: inner, type: nest, nested-attributes: inner }
+      - { name: on, type: flag }
   - name: inner
     attributes:
       - { name: x, type: u32 }
@@ -246,8 +253,10 @@ operations:
       doc: Get.
       attribute-set: top
       do:
+        request:
+          attributes: [id]
         reply:
-          attributes: [id, inner]
+          attributes: [id, inner, on]
     - name: other
       doc: Other.
       attribute-set: top
@@ -334,6 +343,12 @@ operations:
     #[test_case(configure().extern_path(".", "x"), "setting `.`: this setting needs the path of a definition" ; "an extern path on the family")]
     #[test_case(configure().field_attribute("top.id", "derive(Eq)"), "setting `top.id`: the value is not an outer attribute such as `#[derive(Eq)]`" ; "a bad attribute")]
     #[test_case(configure().field_type("top.inner", "u32"), "setting `top.inner`: field_type needs an integer attribute" ; "a field type on a nest")]
+    #[test_case(configure().optional_request("other.id"), "setting `other.id`: the attribute is in no request of the operation in the output" ; "a request side that does not carry the attribute")]
+    #[test_case(configure().optional_reply("other.inner"), "setting `other.inner`: the attribute is in no reply of the operation in the output" ; "a reply side that does not carry the attribute")]
+    #[test_case(configure().optional_request("top.id"), "setting `top.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request side on a set path")]
+    #[test_case(configure().optional_reply("inner.x"), "setting `inner.x`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a reply side on a nested set path")]
+    #[test_case(configure().optional_reply("get.on"), "setting `get.on`: optional needs an attribute that is not a flag or multi-attr" ; "a reply side on a flag")]
+    #[test_case(configure().optional_request("get"), "setting `get`: this setting needs a `<set|op>.<attribute>` path" ; "a request side on an item")]
     #[test_case(configure().optional("get.id").rename("get", "Fetch").rename("inner.x", "y").type_attribute(".", "#[derive(Eq)]"), "ok" ; "settings that match")]
     fn a_setting_is_checked_against_the_output(builder: Builder, message: &str) {
         assert_eq!(tuned(builder), message);
@@ -355,5 +370,28 @@ operations:
         assert!(x.contains("pub key: ::core::option::Option<u32>,"));
         assert!(x.contains("pub inner: Core,"));
         assert!(x.contains("key: key.optional(),"));
+    }
+
+    fn id_type<'x>(x: &'x str, item: &str) -> Option<&'x str> {
+        x.split(&format!("pub struct {item} {{"))
+            .nth(1)?
+            .lines()
+            .find_map(|x| x.trim().strip_prefix("pub id: "))
+    }
+
+    const SOME: &str = "::core::option::Option<u32>,";
+
+    #[test_case(configure().optional("get.id"), SOME, SOME ; "both sides")]
+    #[test_case(configure().optional_request("get.id"), SOME, "u32," ; "the request side")]
+    #[test_case(configure().optional_reply("get.id"), "u32,", SOME ; "the reply side")]
+    #[test_case(configure().optional("get.id").optional_request("get.id"), SOME, SOME ; "both sides and the request side")]
+    fn an_optional_setting_reaches_its_sides(builder: Builder, request: &str, reply: &str) {
+        let spec: Spec = SPEC.parse().unwrap();
+        let x = builder.operations(["get"]).generate(&spec).unwrap();
+
+        assert_eq!(
+            (id_type(&x, "GetRequest"), id_type(&x, "Get")),
+            (Some(request), Some(reply))
+        );
     }
 }

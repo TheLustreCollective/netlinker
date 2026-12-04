@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    generate::{Setting, Settings, generate},
+    generate::{Setting, Settings, Side, Sides, generate},
     spec::{Extension, Spec},
 };
 use std::{
@@ -62,9 +62,26 @@ impl Builder {
         self.rule(path, Setting::FieldType(ty.into()))
     }
 
+    /// Makes the field `Option<_>` in each request and each reply record that
+    /// `path` matches: an absent attribute decodes as `None`, and a request
+    /// writes the attribute only when it is `Some`.
     #[must_use]
     pub fn optional(self, path: impl Into<String>) -> Self {
-        self.rule(path, Setting::Optional)
+        self.rule(path, Setting::Optional(Sides::Both))
+    }
+
+    /// As [`Builder::optional`], for the requests of one operation only
+    /// (`<op>.<attribute>`): the reply records keep the field required.
+    #[must_use]
+    pub fn optional_request(self, path: impl Into<String>) -> Self {
+        self.rule(path, Setting::Optional(Sides::One(Side::Request)))
+    }
+
+    /// As [`Builder::optional`], for the reply records of one operation only
+    /// (`<op>.<attribute>`): the requests keep the field required.
+    #[must_use]
+    pub fn optional_reply(self, path: impl Into<String>) -> Self {
+        self.rule(path, Setting::Optional(Sides::One(Side::Reply)))
     }
 
     #[must_use]

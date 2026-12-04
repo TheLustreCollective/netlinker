@@ -2,7 +2,7 @@ use crate::{
     Error,
     generate::{
         names::{pascal, snake},
-        rules::Rules,
+        rules::{Rules, Side},
     },
     resolve::{Attr, Resolved},
     spec::{AttrType, ByteOrder, DefinitionType, Extension},
@@ -72,7 +72,7 @@ fn scalar(r#type: AttrType, big: bool) -> Option<(&'static str, &'static str)> {
 pub(crate) fn shape<X: Extension>(
     family: &Resolved<'_, X>,
     rules: &Rules,
-    owners: &[&str],
+    op: Option<(&str, Side)>,
     set: &str,
     x: &Attr<'_, X>,
 ) -> Result<Option<Field>, Error> {
@@ -138,7 +138,7 @@ pub(crate) fn shape<X: Extension>(
         return Err(fail("multi-attr flag"));
     }
 
-    let settings = rules.field(owners, name);
+    let settings = rules.field(op, set, name)?;
     let mut def = None;
 
     let kind = match (kind, settings.ty) {

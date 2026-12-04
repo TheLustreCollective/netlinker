@@ -6,6 +6,12 @@ pub mod lenient {
     include!("fixtures/gadget_lenient.rs");
 }
 
+pub mod tuned {
+    include!("fixtures/gadget_tuned.rs");
+}
+
+include!("support/port.rs");
+
 #[path = "support/gadget.rs"]
 mod support;
 
@@ -300,7 +306,11 @@ proptest! {
     }
 
     #[test]
-    fn a_request_with_one_attribute_writes_only_that_attribute(id in any::<u32>(), name in text()) {
+    fn a_request_with_one_attribute_writes_only_that_attribute(
+        id in any::<u32>(),
+        name in text(),
+        some in any::<bool>(),
+    ) {
         let id_attr = raw(2, &id.to_ne_bytes());
         let name_attr = |kind| one(kind, |b, k| put_str(b, k, &name).expect("a short name"));
 
@@ -308,6 +318,13 @@ proptest! {
         prop_assert_eq!(encoded(&StatRequest { id }), id_attr.clone());
         prop_assert_eq!(encoded(&lenient::StatRequest { id }), id_attr);
         prop_assert_eq!(encoded(&GetDumpRequest { name: &name }), name_attr(3));
+        prop_assert_eq!(
+            encoded(&tuned::GetDumpRequest { name: some.then_some(name.as_str()) }),
+            match some {
+                true => name_attr(3),
+                false => vec![],
+            }
+        );
         prop_assert_eq!(encoded(&PeerDoRequest { peer: &name }), name_attr(1));
         prop_assert_eq!(encoded(&PeerDumpRequest), vec![]);
     }

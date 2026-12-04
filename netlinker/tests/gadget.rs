@@ -10,25 +10,7 @@ pub mod tuned {
     include!("fixtures/gadget_tuned.rs");
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Port(u16);
-
-impl TryFrom<u16> for Port {
-    type Error = u16;
-
-    fn try_from(x: u16) -> Result<Self, u16> {
-        match x {
-            0 => Err(x),
-            _ => Ok(Self(x)),
-        }
-    }
-}
-
-impl From<Port> for u16 {
-    fn from(x: Port) -> Self {
-        x.0
-    }
-}
+include!("support/port.rs");
 
 #[path = "support/gadget.rs"]
 mod support;
@@ -354,7 +336,7 @@ fn the_settings_rename_retype_and_relax_the_output() {
 
     assert_eq!(<tuned::Widget as Family>::NAME, "gadget");
     assert_eq!((tuned.port, tuned.count), (Port(443), x.counter));
-    assert_eq!(tuned.name, Some("eth0"));
+    assert_eq!(tuned.name, "eth0");
     assert_eq!(
         tuned.link,
         tuned::Peer {
@@ -380,13 +362,19 @@ fn the_settings_rename_retype_and_relax_the_output() {
 }
 
 #[test]
-fn an_optional_attribute_may_be_absent_in_a_reply_and_a_request() {
+fn an_optional_request_attribute_may_be_absent_and_its_reply_attribute_stays_required() {
     let mut xs = get(&device());
     let mut buf = vec![];
 
     xs.remove(1);
 
-    assert_eq!(tuned::Get::decode(&xs.concat()).map(|x| x.name), Ok(None));
+    assert_eq!(
+        tuned::Get::decode(&xs.concat()),
+        Err(Error::Missing {
+            set: "device",
+            attr: "name"
+        })
+    );
 
     tuned::GetDumpRequest { name: None }
         .encode(&mut buf)

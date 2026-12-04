@@ -2,11 +2,23 @@ use crate::Error;
 use core::{cell::Cell, str::FromStr};
 use proc_macro2::{Ident, TokenStream};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Side {
+    Request,
+    Reply,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sides {
+    Both,
+    One(Side),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Setting {
     Rename(String),
     FieldType(String),
-    Optional,
+    Optional(Sides),
     TypeAttribute(String),
     FieldAttribute(String),
     ExternPath(String),
@@ -21,7 +33,7 @@ enum Path {
 enum Rule {
     Rename(Ident),
     FieldType(syn::Type),
-    Optional,
+    Optional(Sides),
     TypeAttribute(TokenStream),
     FieldAttribute(TokenStream),
     ExternPath(syn::Path),
@@ -99,13 +111,13 @@ fn rule(text: &str, path: &Path, setting: &Setting) -> Result<Rule, Error> {
         Setting::FieldType(x) if field => Rule::FieldType(
             syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust type"))?,
         ),
-        Setting::Optional if field => Rule::Optional,
+        Setting::Optional(x) if field => Rule::Optional(*x),
         Setting::FieldAttribute(x) if field => Rule::FieldAttribute(attributes(text, x)?),
         Setting::TypeAttribute(x) if !field => Rule::TypeAttribute(attributes(text, x)?),
         Setting::ExternPath(x) if item => Rule::ExternPath(
             syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust path"))?,
         ),
-        Setting::FieldType(_) | Setting::Optional | Setting::FieldAttribute(_) => {
+        Setting::FieldType(_) | Setting::Optional(_) | Setting::FieldAttribute(_) => {
             return Err(problem(
                 text,
                 "this setting needs a `<set|op>.<attribute>` path",
@@ -179,31 +191,61 @@ impl Rules {
         out
     }
 
-    pub(crate) fn field(&self, owners: &[&str], attr: &str) -> FieldRules {
+    pub(crate) fn field(
+        &self,
+        op: Option<(&str, Side)>,
+        set: &str,
+        attr: &str,
+    ) -> Result<FieldRules, Error> {
         let mut out = FieldRules::default();
 
-        for x in self.matching(|x| match x {
-            Path::Field(owner, a) => a == attr && owners.contains(&owner.as_str()),
-            Path::Family | Path::Item(_) => false,
-        }) {
-            match &x.rule {
-                Rule::Rename(name) => out.rename = Some(name.clone()),
-                Rule::FieldType(ty) => out.ty = Some((x.text.clone(), ty.clone())),
-                Rule::Optional => out.optional = Some(x.text.clone()),
-                Rule::FieldAttribute(attrs) => out.attrs.push(attrs.clone()),
-                Rule::TypeAttribute(_) | Rule::ExternPath(_) => continue,
+        for x in &self.entries {
+            let Path::Field(owner, a) = &x.path else {
+                continue;
+            };
+            let side = op.filter(|(op, _)| op == owner).map(|(_, side)| side);
+
+            if a != attr || (side.is_none() && owner != set) {
+                continue;
+            }
+
+            match (&x.rule, side) {
+                (Rule::Optional(Sides::One(_)), None) => {
+                    return Err(problem(
+                        &x.text,
+                        "a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies",
+                    ));
+                }
+                (Rule::Optional(Sides::One(wanted)), Some(side)) if *wanted != side => continue,
+                (Rule::Rename(name), _) => out.rename = Some(name.clone()),
+                (Rule::FieldType(ty), _) => out.ty = Some((x.text.clone(), ty.clone())),
+                (Rule::Optional(_), _) => out.optional = Some(x.text.clone()),
+                (Rule::FieldAttribute(attrs), _) => out.attrs.push(attrs.clone()),
+                (Rule::TypeAttribute(_) | Rule::ExternPath(_), _) => continue,
             }
 
             x.used.set(true);
         }
 
-        out
+        Ok(out)
     }
 
     pub(crate) fn unused(&self) -> Result<(), Error> {
-        match self.entries.iter().find(|x| !x.used.get()) {
-            Some(x) => Err(problem(&x.text, "the path matches nothing in the output")),
-            None => Ok(()),
-        }
+        let Some(x) = self.entries.iter().find(|x| !x.used.get()) else {
+            return Ok(());
+        };
+
+        Err(problem(
+            &x.text,
+            match x.rule {
+                Rule::Optional(Sides::One(Side::Request)) => {
+                    "the attribute is in no request of the operation in the output"
+                }
+                Rule::Optional(Sides::One(Side::Reply)) => {
+                    "the attribute is in no reply of the operation in the output"
+                }
+                _ => "the path matches nothing in the output",
+            },
+        ))
     }
 }

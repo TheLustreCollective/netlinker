@@ -70,7 +70,7 @@ impl<'a> ::netlinker::Decode<'a> for Peer<'a> {
 pub struct Get<'a> {
     #[doc(alias = "ident")]
     pub id: u32,
-    pub name: ::core::option::Option<&'a str>,
+    pub name: &'a str,
     pub mode: super::strict::Mode,
     pub online: bool,
     pub port: super::Port,
@@ -143,7 +143,7 @@ impl<'a> ::netlinker::Decode<'a> for Get<'a> {
         }
         ::core::result::Result::Ok(Self {
             id: id.required()?,
-            name: name.optional(),
+            name: name.required()?,
             mode: mode.required()?,
             online: online.present(),
             port: port.required()?,

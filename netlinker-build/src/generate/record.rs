@@ -2,7 +2,7 @@ use crate::{
     Error, Unknown,
     generate::{
         encode::encode,
-        rules::Rules,
+        rules::{Rules, Side},
         shape::{Field, Kind, shape, unsupported},
     },
     resolve::{Resolved, Set},
@@ -75,7 +75,7 @@ impl<'r> Records<'r> {
         set: &Set<'_, X>,
         attrs: &[&str],
     ) -> Result<(), Error> {
-        let fields = self.fields(family, set, attrs, &[op], &mut vec![])?;
+        let fields = self.fields(family, set, attrs, Some((op, Side::Reply)), &mut vec![])?;
         let attrs = self.rules.item(op, false).attrs;
 
         self.insert(name, set, fields, attrs)
@@ -86,11 +86,10 @@ impl<'r> Records<'r> {
         family: &Resolved<'_, X>,
         set: &Set<'_, X>,
         attrs: &[&str],
-        owners: &[&str],
+        op: Option<(&str, Side)>,
         stack: &mut Vec<String>,
     ) -> Result<Vec<Field>, Error> {
         let set_name = set.spec.name.as_str();
-        let owners = [owners, &[set_name]].concat();
         let mut fields = vec![];
 
         stack.push(set_name.to_owned());
@@ -102,7 +101,7 @@ impl<'r> Records<'r> {
                 name: (*attr).to_owned(),
             })?;
 
-            let Some(field) = shape(family, self.rules, &owners, set_name, x)? else {
+            let Some(field) = shape(family, self.rules, op, set_name, x)? else {
                 continue;
             };
 
@@ -166,7 +165,7 @@ impl<'r> Records<'r> {
             .map(|x| x.spec.name.as_str())
             .collect();
 
-        let fields = self.fields(family, inner, &attrs, &[], stack)?;
+        let fields = self.fields(family, inner, &attrs, None, stack)?;
         let attrs = self.rules.item(nested, false).attrs;
 
         self.insert(record, inner, fields, attrs)

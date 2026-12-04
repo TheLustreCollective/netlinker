@@ -11,7 +11,7 @@ fn tuned() -> Builder {
         .rename("device.counter", "count")
         .field_type("device.port", "super::Port")
         .extern_path("mode", "super::strict::Mode")
-        .optional("get.name")
+        .optional_request("get.name")
         .type_attribute("stat", "#[derive(Eq)]")
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
 }

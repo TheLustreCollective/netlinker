@@ -103,7 +103,9 @@ Each setting takes a path:
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
 | `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name; a request needs `From<Type> for wire` |
-| `optional(path)` | attribute | the field is `Option<_>`: absent is `None`, and a request writes it only when it is `Some` |
+| `optional(path)` | attribute | the field is `Option<_>` in each request and reply that the path matches: absent is `None`, and a request writes it only when it is `Some` |
+| `optional_request(path)` | `<op>.<attribute>` | as `optional`, in the requests of the operation only |
+| `optional_reply(path)` | `<op>.<attribute>` | as `optional`, in the reply records of the operation only |
 | `type_attribute(path, "#[..]")` | `.` or item | outer attributes on the generated types (`.` is each type) |
 | `field_attribute(path, "#[..]")` | attribute | outer attributes on the field |
 | `extern_path(path, "crate::Type")` | definition | uses your type for an enum definition and does not generate it |
@@ -112,6 +114,14 @@ Each setting takes a path:
 A path that matches nothing in the output is an error, so a typo or a renamed
 spec item does not go unseen. A `<op>.<attribute>` path applies to the request
 and to the reply of that operation.
+
+`optional_request` and `optional_reply` change one side of an operation, for
+example a dump filter that a request may leave out while each reply carries
+the attribute. Each of them is an error when the attribute is not on that side
+of the operation, when the path names a set (the record of a set, nested ones
+too, is one type for requests and replies), and on a flag or a `multi-attr`
+attribute. `optional` and a one-side form on the same attribute add up: the
+field is optional on each side that one of them names.
 
 ## Extensions
 
