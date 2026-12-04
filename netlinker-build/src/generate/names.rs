@@ -33,7 +33,7 @@ mod tests {
     use test_case::test_case;
 
     #[test_case("memused-max", "MemusedMax", "memused_max")]
-    #[test_case("__lustre-attr-max", "LustreAttrMax", "lustre_attr_max")]
+    #[test_case("__gadget-attr-max", "GadgetAttrMax", "gadget_attr_max")]
     #[test_case("type", "Type", "r#type")]
     #[test_case("ipv4", "Ipv4", "ipv4")]
     fn a_name_becomes_an_identifier(x: &str, types: &str, fields: &str) {
