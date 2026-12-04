@@ -67,6 +67,10 @@ lets the total fall by 1% at most.
 `counts` command once per count feature, and the history of those counts is
 public on [Bencher](https://bencher.dev/perf/netlinker).
 
+`slopguard scan --no-ai .` looks for patterns that are common in AI-written code,
+with the settings in [`slopguard.toml`](slopguard.toml). CI runs it as a check
+that is not required.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

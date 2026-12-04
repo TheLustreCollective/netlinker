@@ -151,4 +151,5 @@ macro_rules! extensible {
     };
 }
 
+// slopguard-disable-next-line unresolved-import -- a macro_rules! macro, not a crate
 pub(crate) use extensible;

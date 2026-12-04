@@ -1,0 +1,11 @@
+[rules]
+disable = [
+  # Each of its 8 sites maps a source error that has no information to a typed fault with the input values.
+  "no-swallowed-error",
+  # Its 3 sites are public methods that read a private field: the API of a library, not a wrapper.
+  "no-trivial-function",
+]
+
+[scan]
+# The sample family, its generated code, and the benchmarks do not ship.
+test_paths = ["**/netlinker-bench/**", "**/netlinker-fixtures/**"]
