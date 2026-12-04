@@ -98,6 +98,9 @@ pub enum Error {
     /// A message type that the request does not expect, such as the end of a dump in a `do`.
     #[error("netlink message type {kind} was not expected here")]
     Unexpected { kind: u16 },
+    /// The socket transport was opened outside a Tokio runtime.
+    #[error("the socket transport needs a Tokio runtime")]
+    NoRuntime,
     /// The request is longer than the 32-bit length of a netlink message.
     #[error("a request of {len} bytes does not fit in a netlink message")]
     Oversize { len: usize },

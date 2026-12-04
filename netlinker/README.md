@@ -1,9 +1,11 @@
 # netlinker
 
 The runtime for the generic netlink code that
-[`netlinker-build`](../netlinker-build) generates from YNL specs. Its only
-dependency is `thiserror`. It doesn't open sockets. Its async `Client` runs
-over any `Transport`, and the traits below also work without the client.
+[`netlinker-build`](../netlinker-build) generates from YNL specs. With its
+default features the only dependency is `thiserror` and the crate opens no
+socket. Its async `Client` runs over any `Transport`, and the traits below also
+work without the client. The `transport` feature adds a socket transport for
+Linux.
 
 ## The generated code and its traits
 
@@ -82,6 +84,33 @@ answer of its script (a family id, a typed reply, an ack, a kernel error or a
 dump in parts) and keeps the requests that it received.
 A typed reply needs the reply encoders, which the generator writes with
 `build_server(true)`.
+
+## The socket transport
+
+With the `transport` feature on Linux, `Client::connect()` opens a generic
+netlink socket and gives a `Client<Socket>`:
+
+```rust,ignore
+use netlinker::Client;
+
+let mut genl = Client::connect()?;
+let mut nlctrl = NlctrlClient::new(&mut genl);
+```
+
+The socket is the plain socket of `netlink-sys` under a Tokio `AsyncFd`, so
+`connect` needs a Tokio runtime with I/O enabled. Outside a runtime it gives
+`Error::NoRuntime`. The socket has extended acks on, so a kernel error comes
+with its text, and capped acks on, so an error does not echo the request.
+
+Each datagram takes two system calls. The first peeks at the datagram for its
+length, and the second reads it into the receive buffer of the client, which
+grows to that length when it is too short. No datagram gets a buffer of its
+own. A datagram from a sender other than the kernel (port id 0) is dropped.
+A read that fails with `ENOBUFS` or another OS error is `Error::Transport`
+with the errno.
+
+The client has one owner and starts no task. On another OS the feature adds
+nothing, so the crate builds there with all features on.
 
 ## Errors
 

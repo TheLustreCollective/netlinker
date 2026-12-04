@@ -1,0 +1,24 @@
+name: nlctrl
+doc: The controller of generic netlink, with only the parts that the socket tests read.
+version: 2
+attribute-sets:
+  - name: ctrl-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: family-id, type: u16 }
+      - { name: family-name, type: string }
+      - { name: version, type: u32 }
+operations:
+  list:
+    - name: getfamily
+      doc: Get one family by its name, or dump all families.
+      value: 3
+      attribute-set: ctrl-attrs
+      do:
+        request:
+          attributes: [family-name]
+        reply:
+          attributes: [family-id, family-name, version]
+      dump:
+        reply:
+          attributes: [family-id, family-name, version]

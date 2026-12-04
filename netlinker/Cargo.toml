@@ -10,8 +10,16 @@ readme = "README.md"
 rust-version.workspace = true
 version.workspace = true
 
+[features]
+transport = ["dep:libc", "dep:netlink-sys", "dep:tokio"]
+
 [dependencies]
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true, optional = true }
+netlink-sys = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net", "rt"] }
 
 [dev-dependencies]
 proptest.workspace = true

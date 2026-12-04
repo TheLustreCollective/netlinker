@@ -1,9 +1,11 @@
 //! The sample family `gadget` (`gadget/gadget.yaml`), its generated code in
 //! four forms, a sample device record, and payloads to decode with it. A
 //! second family `beacon` (`beacon/beacon.yaml`) lets one client talk to two
-//! families. `tests/fresh.rs` keeps the generated files equal to the generator
-//! output. `datagram` builds raw netlink datagrams by hand, so the tests check
-//! the framing of the runtime against an independent copy of the ABI.
+//! families. A third family `nlctrl` (`nlctrl/nlctrl.yaml`) is the controller
+//! that each Linux kernel has, for the tests over a real socket.
+//! `tests/fresh.rs` keeps the generated files equal to the generator output.
+//! `datagram` builds raw netlink datagrams by hand, so the tests check the
+//! framing of the runtime against an independent copy of the ABI.
 
 mod count;
 pub mod datagram;
@@ -36,4 +38,8 @@ pub mod decoded {
 
 pub mod beacon {
     include!("../beacon/beacon.rs");
+}
+
+pub mod nlctrl {
+    include!("../nlctrl/nlctrl.rs");
 }

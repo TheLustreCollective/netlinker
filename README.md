@@ -11,13 +11,14 @@ Rust code generation for generic netlink families from their YNL specs
 ```sh
 cargo run --example client
 cargo run --example roundtrip
+cargo run --example families
 ```
 
 [`examples/build.rs`](examples/build.rs) generates code from
 [`examples/specs/thermostat.yaml`](examples/specs/thermostat.yaml). The
 [client example](examples/examples/client.rs) calls the generated
 `ThermostatClient` over `Replay`, a transport that answers from a script of
-typed replies. Neither example opens a socket, so both run on any OS. The
+typed replies. These two examples open no socket, so they run on any OS. The
 client prints:
 
 ```text
@@ -48,13 +49,40 @@ zone-set standby: command 2 of `thermostat`, 16 bytes
     08000100 01000000 05000300 01000000
 ```
 
+The [families example](examples/examples/families.rs) opens a real socket
+with `Client::connect()` and dumps the generic netlink families of the kernel
+through a client generated from
+[`examples/specs/nlctrl.yaml`](examples/specs/nlctrl.yaml). It needs Linux;
+on another OS it prints one line that says so. In a Debian container it
+printed:
+
+```text
+ 16 nlctrl version 2
+ 19 dev-energymodel version 1
+ 21 dpll version 1
+ 22 netdev version 1
+ 23 ethtool version 1
+ 24 psp version 1
+ 25 devlink version 1
+ 31 net-shaper version 1
+ 33 tcp_metrics version 1
+ 34 mptcp_pm version 1
+ 35 drm-ras version 1
+ 36 binder version 1
+ 38 SEG6 version 1
+ 39 IOAM6 version 1
+ 40 handshake version 1
+ 41 TASKSTATS version 1
+ 42 sunrpc version 1
+```
+
 ## Crates
 
-- [`netlinker`](netlinker): the runtime that the generated code uses.
+- [`netlinker`](netlinker): the runtime that the generated code uses, with an optional socket transport for Linux.
 - [`netlinker-build`](netlinker-build): the generator, for a build script or a small tool.
 - [`netlinker-bench`](netlinker-bench): allocation and instruction counts of the generated code (not published).
 - [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
-- [`examples`](examples): a client and a round trip through a small `thermostat` family (not published).
+- [`examples`](examples): a client and a round trip through a small `thermostat` family, and a list of the families of a Linux kernel (not published).
 
 ## Development
 

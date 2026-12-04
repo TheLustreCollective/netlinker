@@ -22,6 +22,7 @@ fn tuned() -> Builder {
 #[test_case(tuned(), "gadget/gadget.yaml", "gadget/tuned.rs" ; "tuned")]
 #[test_case(configure().operations(["stat"]).field_type("device.counter", "super::Count"), "gadget/gadget.yaml", "gadget/decoded.rs" ; "decoded")]
 #[test_case(configure(), "beacon/beacon.yaml", "beacon/beacon.rs" ; "beacon")]
+#[test_case(configure().unknown_attributes(Unknown::Ignore), "nlctrl/nlctrl.yaml", "nlctrl/nlctrl.rs" ; "nlctrl")]
 fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 
