@@ -81,8 +81,9 @@ while let Some(x) = devices.next().await? {
 `call` sets the ack flag and gives the reply after the ack. `dump` gives a
 cursor: each reply borrows from the client's receive buffer, so it lives until
 the next call to `next`. A dump that you leave is read to its end before the
-next request. The generator wraps these two calls in one method for each
-operation, as `<Family>Client`.
+next request. A transport or parse error in that read is the result of the next
+request, which was not sent. The generator wraps these two calls in one method
+for each operation, as `<Family>Client`.
 
 A negative errno from the kernel is `Error::Kernel`, with the extended ack
 text when the kernel sent one. A dump with the interrupted flag gives

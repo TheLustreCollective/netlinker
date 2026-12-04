@@ -56,6 +56,8 @@ impl<T: Transport> Client<T> {
     }
 
     /// Sends a `do` request with the ack flag and gives its reply after the ack.
+    ///
+    /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
     pub async fn call<R: Do>(&mut self, request: &R) -> Result<R::Reply<'_>, Error> {
         let x = self.command::<R>(REQUEST | ACK).await?;
 
@@ -66,6 +68,12 @@ impl<T: Transport> Client<T> {
     }
 
     /// Sends a `dump` request and gives a cursor over its replies.
+    ///
+    /// A socket runs one dump at a time, so the next request first reads a dump
+    /// that the caller left to its end. An error of that dump, other than
+    /// [`Error::Interrupted`] and [`Error::Kernel`], is then the result of the
+    /// next request, which was not sent and can be sent again. A caller that puts a
+    /// timeout on a dump must drop the client after the timeout.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
         let seq = self.send(x, request).await?;
