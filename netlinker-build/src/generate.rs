@@ -477,6 +477,31 @@ operations:
         );
     }
 
+    const SPLIT: &str = "      dump:\n        reply:\n          attributes: [id]\n";
+
+    fn edited(edits: &[(&str, &str)]) -> String {
+        let spec: Spec = edits
+            .iter()
+            .fold(SPEC.to_owned(), |x, (from, to)| x.replacen(from, to, 1))
+            .parse()
+            .unwrap();
+
+        configure()
+            .generate(&spec)
+            .map_or_else(|e| e.to_string(), |_| "ok".to_owned())
+    }
+
+    #[test_case(&[("- name: get\n", "- name: g-et\n"), ("notify: get", "notify: g-et"), ("- name: other", "- name: g--et")], "`GEt`" ; "a run of dashes")]
+    #[test_case(&[("- name: other", "- name: new")], "`new`" ; "an operation new")]
+    #[test_case(&[(DUMP, &format!("{DUMP}{SPLIT}")), ("- name: other", "- name: get-do")], "`GetDo`" ; "an operation with the name of a split reply")]
+    #[test_case(&[("- name: other", "- name: inner")], "`Inner`" ; "an operation with the name of a nested set")]
+    fn two_names_that_meet_in_the_output_are_an_error(edits: &[(&str, &str)], name: &str) {
+        assert_eq!(
+            edited(edits),
+            format!("{name} names two different things in the output")
+        );
+    }
+
     #[test]
     fn a_rename_changes_the_types_of_a_method_and_keeps_its_name() {
         let spec: Spec = SPEC.parse().unwrap();
