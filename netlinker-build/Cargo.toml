@@ -10,5 +10,15 @@ readme = "README.md"
 rust-version.workspace = true
 version.workspace = true
 
+[dependencies]
+ordermap.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+test-case.workspace = true
+
 [lints]
 workspace = true

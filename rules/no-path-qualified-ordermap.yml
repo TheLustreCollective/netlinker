@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: no-path-qualified-ordermap
+language: Rust
+severity: error
+message: |
+  Use bare `ordermap!` / `OrderMap` (with `use ordermap::{OrderMap, ordermap};`)
+  instead of path-qualified `ordermap::...` at the use site.
+rule:
+  any:
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: '^ordermap::ordermap$'
+    - kind: scoped_type_identifier
+      regex: '^ordermap::OrderMap$'
+      not:
+        inside:
+          kind: use_declaration
+          stopBy: end
+    - kind: scoped_identifier
+      regex: '^ordermap::OrderMap$'
+      not:
+        inside:
+          kind: use_declaration
+          stopBy: end

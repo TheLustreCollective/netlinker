@@ -1,0 +1,41 @@
+id: no-path-qualified-ordermap
+snapshots:
+  ? |
+    fn f() {
+        let m = ordermap::ordermap! { k => v };
+    }
+  : labels:
+    - source: ordermap::ordermap! { k => v }
+      style: primary
+      start: 21
+      end: 51
+    - source: ordermap::ordermap
+      style: secondary
+      start: 21
+      end: 39
+  ? |
+    fn f() {
+        let m = ordermap::ordermap![];
+    }
+  : labels:
+    - source: ordermap::ordermap![]
+      style: primary
+      start: 21
+      end: 42
+    - source: ordermap::ordermap
+      style: secondary
+      start: 21
+      end: 39
+  ? |
+    fn f() {
+        let m: OrderMap<K, V> = ordermap::ordermap! {};
+    }
+  : labels:
+    - source: ordermap::ordermap! {}
+      style: primary
+      start: 37
+      end: 59
+    - source: ordermap::ordermap
+      style: secondary
+      start: 37
+      end: 55
