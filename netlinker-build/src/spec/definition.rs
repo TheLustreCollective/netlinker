@@ -196,7 +196,9 @@ impl Definition {
                     .map(|value| (x, value))
                     .ok_or_else(|| Error::Overflow {
                         place: format!("definition `{}`", self.name),
-                        entry: x.name.clone(),
+                        item: "entry",
+                        name: x.name.clone(),
+                        limit: i64::MAX,
                     }),
             )
         }))

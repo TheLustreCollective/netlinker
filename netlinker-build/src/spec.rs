@@ -290,10 +290,11 @@ operations:
         );
     }
 
-    #[test_case("entries: [{ name: a, value: 9223372036854775807 }, b]", "definition `hue`: entry `b` has no value and comes after the largest integer" ; "an entry after the largest integer")]
+    #[test_case("entries: [{ name: a, value: 9223372036854775807 }, b]", "definition `hue`: entry `b` has no value and comes after the largest value, 9223372036854775807" ; "an entry after the largest integer")]
+    #[test_case("entries: [{ name: a, value: 9223372036854775807 }, { name: b, value: 7 }, c]", "[9223372036854775807, 7, 8]" ; "an explicit value after the largest integer")]
     #[test_case("entries: [a, { name: b, value: 9223372036854775807 }]", "[0, 9223372036854775807]" ; "the last entry at the largest integer")]
     #[test_case("value-start: 9223372036854775807, entries: [a]", "[9223372036854775807]" ; "one entry from the largest integer")]
-    #[test_case("value-start: 9223372036854775807, entries: [a, b]", "definition `hue`: entry `b` has no value and comes after the largest integer" ; "two entries from the largest integer")]
+    #[test_case("value-start: 9223372036854775807, entries: [a, b]", "definition `hue`: entry `b` has no value and comes after the largest value, 9223372036854775807" ; "two entries from the largest integer")]
     fn only_an_entry_that_needs_a_value_past_the_largest_integer_is_an_error(
         body: &str,
         outcome: &str,

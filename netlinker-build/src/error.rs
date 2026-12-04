@@ -8,8 +8,13 @@ pub enum Error {
         kind: &'static str,
         name: String,
     },
-    #[error("{place}: entry `{entry}` has no value and comes after the largest integer")]
-    Overflow { place: String, entry: String },
+    #[error("{place}: {item} `{name}` has no value and comes after the largest value, {limit}")]
+    Overflow {
+        place: String,
+        item: &'static str,
+        name: String,
+        limit: i64,
+    },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]

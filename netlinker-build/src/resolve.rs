@@ -40,6 +40,31 @@ fn reference(place: String, kind: &'static str, name: &str) -> Error {
     }
 }
 
+struct Count(Option<u16>);
+
+impl Count {
+    fn start() -> Self {
+        Self(Some(1))
+    }
+
+    fn number(&mut self, own: Option<u16>, overflow: impl FnOnce() -> Error) -> Result<u16, Error> {
+        let value = own.or(self.0).ok_or_else(overflow)?;
+
+        self.0 = value.checked_add(1);
+
+        Ok(value)
+    }
+}
+
+fn overflow(place: String, item: &'static str, name: &str) -> Error {
+    Error::Overflow {
+        place,
+        item,
+        name: name.to_owned(),
+        limit: i64::from(u16::MAX),
+    }
+}
+
 impl<'s, X: Extension> Attr<'s, X> {
     pub fn property<T: ?Sized>(
         &self,
@@ -58,16 +83,22 @@ impl<'s, X: Extension> Set<'s, X> {
         self.attributes.get(name)
     }
 
-    fn numbered(spec: &'s AttrSet<X>) -> Self {
+    fn numbered(spec: &'s AttrSet<X>) -> Result<Self, Error> {
+        let mut count = Count::start();
+
         let attributes = spec
             .attributes
             .iter()
-            .scan(1, |next, x| {
-                let value = x.value.unwrap_or(*next);
+            .map(|x| {
+                let value = count.number(x.value, || {
+                    overflow(
+                        format!("attribute set `{}`", spec.name),
+                        "attribute",
+                        &x.name,
+                    )
+                })?;
 
-                *next = value.wrapping_add(1);
-
-                Some((
+                Ok((
                     x.name.as_str(),
                     Attr {
                         value,
@@ -76,9 +107,9 @@ impl<'s, X: Extension> Set<'s, X> {
                     },
                 ))
             })
-            .collect();
+            .collect::<Result<_, Error>>()?;
 
-        Self { spec, attributes }
+        Ok(Self { spec, attributes })
     }
 
     fn subset(spec: &'s AttrSet<X>, base: &Self) -> Result<Self, Error> {
@@ -121,7 +152,7 @@ impl<'s, X: Extension> Resolved<'s, X> {
         let mut sets = ordermap! {};
 
         for x in spec.attribute_sets.iter().filter(|x| x.subset_of.is_none()) {
-            sets.insert(x.name.as_str(), Set::numbered(x));
+            sets.insert(x.name.as_str(), Set::numbered(x)?);
         }
 
         for x in &spec.attribute_sets {
@@ -234,64 +265,64 @@ fn operations<X: Extension>(spec: &Spec<X>) -> Result<OrderMap<&str, Op<'_, X>>,
     let list = &spec.operations.list;
 
     match spec.operations.enum_model {
-        None | Some(EnumModel::Unified) => Ok(list
-            .iter()
-            .scan(1, |next, x| {
-                let value = x.value.unwrap_or(*next);
-
-                *next = value.wrapping_add(1);
-
-                Some((
-                    x.name.as_str(),
-                    Op {
-                        spec: x,
-                        request: Some(value),
-                        reply: Some(value),
-                    },
-                ))
-            })
-            .collect()),
+        None | Some(EnumModel::Unified) => unified(list),
         Some(EnumModel::Directional) => directional(list),
     }
 }
 
+fn unified<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
+    let mut count = Count::start();
+
+    list.iter()
+        .map(|x| {
+            let value = count.number(x.value, || {
+                overflow("operations".to_owned(), "operation", &x.name)
+            })?;
+
+            Ok((
+                x.name.as_str(),
+                Op {
+                    spec: x,
+                    request: Some(value),
+                    reply: Some(value),
+                },
+            ))
+        })
+        .collect()
+}
+
 fn directional<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
-    let (mut request, mut reply) = (1_u16, 1_u16);
+    let (mut request, mut reply) = (Count::start(), Count::start());
 
     let mut xs = ordermap! {};
 
     for x in list {
+        let side = |item| overflow("operations".to_owned(), item, &x.name);
+
         let op = match (&x.r#do, &x.dump) {
-            _ if x.notify.is_some() || x.event.is_some() => {
-                reply = x.value.unwrap_or(reply);
-
-                let op = Op {
-                    spec: x,
-                    request: None,
-                    reply: Some(reply),
-                };
-
-                reply = reply.wrapping_add(1);
-
-                op
-            }
+            _ if x.notify.is_some() || x.event.is_some() => Op {
+                spec: x,
+                request: None,
+                reply: Some(reply.number(x.value, || side("reply of operation"))?),
+            },
             (Some(mode), _) | (None, Some(mode)) => {
-                let given =
-                    |x: &Option<Message>| x.as_ref().and_then(|x| x.value).filter(|x| *x != 0);
+                let given = |x: &Message| x.value.filter(|x| *x != 0);
 
-                request = given(&mode.request).unwrap_or(request);
-                reply = given(&mode.reply).unwrap_or(reply);
+                let request = request.number(mode.request.as_ref().and_then(given), || {
+                    side("request of operation")
+                })?;
 
-                let op = Op {
+                let reply = mode
+                    .reply
+                    .as_ref()
+                    .map(|x| reply.number(given(x), || side("reply of operation")))
+                    .transpose()?;
+
+                Op {
                     spec: x,
                     request: Some(request),
-                    reply: mode.reply.is_some().then_some(reply),
-                };
-
-                request = request.wrapping_add(1);
-                reply = reply.wrapping_add(u16::from(mode.reply.is_some()));
-
-                op
+                    reply,
+                }
             }
             (None, None) => {
                 return Err(Error::Unnumbered {
@@ -369,6 +400,29 @@ operations:
     }
 
     #[test]
+    fn an_explicit_value_sets_the_attribute_count_again_after_65535() {
+        let x = spec(
+            r#"
+name: sample
+doc: A sample family.
+attribute-sets:
+  - name: health
+    attributes:
+      - { name: a, type: u32, value: 65535 }
+      - { name: b, type: u32, value: 7 }
+      - { name: c, type: u32 }
+operations:
+  list: []
+"#,
+        );
+
+        assert_eq!(
+            values(&x, "health"),
+            owned(&[("a", 65535), ("b", 7), ("c", 8)])
+        );
+    }
+
+    #[test]
     fn a_subset_takes_the_numbers_and_properties_of_its_base() {
         let x = spec(SETS);
         let resolved = Resolved::new(&x).unwrap();
@@ -440,6 +494,40 @@ operations:
                 (None, Some(6)),
                 (Some(5), Some(7)),
             ]
+        );
+    }
+
+    #[test_case("unified", "[{ name: a, doc: A., value: 65535 }, { name: b, doc: B. }]", "operations: operation `b` has no value and comes after the largest value, 65535" ; "an operation after 65535")]
+    #[test_case("unified", "[{ name: a, doc: A. }, { name: b, doc: B., value: 65535 }]", "[(Some(1), Some(1)), (Some(65535), Some(65535))]" ; "the last operation at 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: { value: 65535 } } }, { name: b, doc: B., do: { request: {} } }]", "operations: request of operation `b` has no value and comes after the largest value, 65535" ; "a request after 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {} } }, { name: b, doc: B., do: { request: { value: 65535 } } }]", "[(Some(1), None), (Some(65535), None)]" ; "the last request at 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {}, reply: { value: 65535 } } }, { name: b, doc: B., notify: a }]", "operations: reply of operation `b` has no value and comes after the largest value, 65535" ; "a notification after 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {}, reply: {} } }, { name: b, doc: B., notify: a, value: 65535 }]", "[(Some(1), Some(1)), (None, Some(65535))]" ; "the last notification at 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {}, reply: { value: 65535 } } }, { name: b, doc: B., do: { request: {}, reply: {} } }]", "operations: reply of operation `b` has no value and comes after the largest value, 65535" ; "a reply after 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {}, reply: { value: 65535 } } }, { name: b, doc: B., do: { request: {} } }]", "[(Some(1), Some(65535)), (Some(2), None)]" ; "no reply after 65535")]
+    #[test_case("unified", "[{ name: a, doc: A., value: 65535 }, { name: b, doc: B., value: 7 }, { name: c, doc: C. }]", "[(Some(65535), Some(65535)), (Some(7), Some(7)), (Some(8), Some(8))]" ; "an explicit operation value after 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: { value: 65535 } } }, { name: b, doc: B., do: { request: { value: 7 } } }, { name: c, doc: C., do: { request: {} } }]", "[(Some(65535), None), (Some(7), None), (Some(8), None)]" ; "an explicit request value after 65535")]
+    #[test_case("directional", "[{ name: a, doc: A., do: { request: {}, reply: { value: 65535 } } }, { name: b, doc: B., notify: a, value: 7 }, { name: c, doc: C., do: { request: {}, reply: {} } }]", "[(Some(1), Some(65535)), (None, Some(7)), (Some(2), Some(8))]" ; "an explicit reply value after 65535")]
+    fn only_an_operation_that_needs_a_number_past_65535_is_an_error(
+        model: &str,
+        list: &str,
+        outcome: &str,
+    ) {
+        let x = spec(&format!(
+            "name: sample\ndoc: A sample family.\nattribute-sets: []\noperations:\n  enum-model: {model}\n  list: {list}\n"
+        ));
+
+        assert_eq!(
+            Resolved::new(&x).map_or_else(
+                |e| e.to_string(),
+                |x| format!(
+                    "{:?}",
+                    x.operations()
+                        .map(|x| (x.request, x.reply))
+                        .collect::<Vec<_>>()
+                )
+            ),
+            outcome
         );
     }
 
