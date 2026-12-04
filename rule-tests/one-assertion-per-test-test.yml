@@ -1,0 +1,96 @@
+id: one-assertion-per-test
+valid:
+  # One assertion.
+  - |
+    #[test]
+    fn f() {
+        assert_eq!(x, 1);
+    }
+  # One assertion in a loop.
+  - |
+    #[test]
+    fn f() {
+        for x in xs {
+            assert!(x > 0);
+        }
+    }
+  # One assertion in a closure.
+  - |
+    #[test]
+    fn f() {
+        xs.iter().for_each(|x| assert!(*x > 0));
+    }
+  # A helper outside a test may assert more than once.
+  - |
+    fn check(x: u8) {
+        assert!(x > 0);
+        assert_eq!(x, 1);
+    }
+  # A `test_case` function with one assertion.
+  - |
+    #[test_case(1 ; "one")]
+    #[test_case(2 ; "two")]
+    fn f(x: u8) {
+        assert!(x > 0);
+    }
+  # Logging beside one assertion.
+  - |
+    #[test]
+    fn f() {
+        debug!("x {x}");
+        println!("x {x}");
+        assert_eq!(x, 1);
+    }
+  # An attribute that only names `test` in its arguments.
+  - |
+    #[cfg(test)]
+    fn f() {
+        assert!(a);
+        assert!(b);
+    }
+invalid:
+  # Two `assert_eq!`.
+  - |
+    #[test]
+    fn f() {
+        assert_eq!(x, 1);
+        assert_eq!(y, 2);
+    }
+  # `assert!` then a snapshot.
+  - |
+    #[test]
+    fn f() {
+        assert!(x.is_ok());
+        assert_snapshot!(x.unwrap(), @"1");
+    }
+  # Two assertions in a `tokio::test`.
+  - |
+    #[tokio::test]
+    async fn f() {
+        assert!(a);
+        assert!(b);
+    }
+  # Two assertions in a `test_case` function.
+  - |
+    #[test_case(1 ; "one")]
+    fn f(x: u8) {
+        assert!(x > 0);
+        assert_eq!(x, 1);
+    }
+  # `#[test]` followed by `#[ignore]`.
+  - |
+    #[test]
+    #[ignore]
+    fn f() {
+        assert!(a);
+        assert!(b);
+    }
+  # Two assertions, one of them in a nested block.
+  - |
+    #[test]
+    fn f() {
+        assert!(a);
+        if a {
+            assert!(b);
+        }
+    }
