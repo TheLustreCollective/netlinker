@@ -303,3 +303,32 @@ impl ::netlinker::Request for GetDumpRequest<'_> {
     const COMMAND: u8 = 1;
 }
 impl ::netlinker::Dump for GetDumpRequest<'_> {}
+pub struct WidgetClient<'c, T> {
+    inner: &'c mut ::netlinker::Client<T>,
+}
+impl<'c, T: ::netlinker::Transport> WidgetClient<'c, T> {
+    pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+        Self { inner }
+    }
+    pub async fn stat(
+        &mut self,
+        request: &StatusRequest,
+    ) -> ::core::result::Result<Status, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn get(
+        &mut self,
+        request: &GetDoRequest,
+    ) -> ::core::result::Result<Get<'_>, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn get_dump<'r>(
+        &mut self,
+        request: &GetDumpRequest<'r>,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, GetDumpRequest<'r>>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(request).await
+    }
+}

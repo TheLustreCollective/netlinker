@@ -473,3 +473,52 @@ impl ::netlinker::Request for SetRequest<'_> {
     const COMMAND: u8 = 4;
 }
 impl ::netlinker::Do for SetRequest<'_> {}
+pub struct GadgetClient<'c, T> {
+    inner: &'c mut ::netlinker::Client<T>,
+}
+impl<'c, T: ::netlinker::Transport> GadgetClient<'c, T> {
+    pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+        Self { inner }
+    }
+    pub async fn get(
+        &mut self,
+        request: &GetDoRequest,
+    ) -> ::core::result::Result<Get<'_>, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn get_dump<'r>(
+        &mut self,
+        request: &GetDumpRequest<'r>,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, GetDumpRequest<'r>>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(request).await
+    }
+    pub async fn stat(
+        &mut self,
+        request: &StatRequest,
+    ) -> ::core::result::Result<Stat, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn peer(
+        &mut self,
+        request: &PeerDoRequest<'_>,
+    ) -> ::core::result::Result<PeerDo<'_>, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn peer_dump(
+        &mut self,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, PeerDumpRequest>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(&PeerDumpRequest).await
+    }
+    pub async fn set(
+        &mut self,
+        request: &SetRequest<'_>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+}

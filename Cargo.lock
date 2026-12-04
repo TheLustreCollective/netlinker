@@ -585,6 +585,7 @@ dependencies = [
  "netlinker-build",
  "proptest",
  "test-case",
+ "tokio",
 ]
 
 [[package]]

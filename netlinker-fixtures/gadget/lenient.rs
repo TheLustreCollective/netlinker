@@ -91,3 +91,17 @@ impl ::netlinker::Request for StatRequest {
     const COMMAND: u8 = 2;
 }
 impl ::netlinker::Do for StatRequest {}
+pub struct GadgetClient<'c, T> {
+    inner: &'c mut ::netlinker::Client<T>,
+}
+impl<'c, T: ::netlinker::Transport> GadgetClient<'c, T> {
+    pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+        Self { inner }
+    }
+    pub async fn stat(
+        &mut self,
+        request: &StatRequest,
+    ) -> ::core::result::Result<Stat, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+}

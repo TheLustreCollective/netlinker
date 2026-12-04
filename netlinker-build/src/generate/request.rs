@@ -14,6 +14,7 @@ pub(crate) enum Mode {
 
 pub(crate) struct Request {
     pub(crate) name: Ident,
+    pub(crate) operation: String,
     pub(crate) set: String,
     pub(crate) fields: Vec<Field>,
     pub(crate) reply: Option<Ident>,

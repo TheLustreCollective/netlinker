@@ -17,6 +17,7 @@ pub enum Unknown {
 #[derive(Clone, Debug)]
 pub struct Builder {
     operations: Option<Vec<String>>,
+    client: bool,
     server: bool,
     unknown: Unknown,
     rules: Vec<(String, Setting)>,
@@ -33,6 +34,7 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
 pub fn configure() -> Builder {
     Builder {
         operations: None,
+        client: true,
         server: true,
         unknown: Unknown::Deny,
         rules: vec![],
@@ -44,6 +46,13 @@ impl Builder {
     #[must_use]
     pub fn operations<S: Into<String>>(mut self, xs: impl IntoIterator<Item = S>) -> Self {
         self.operations = Some(xs.into_iter().map(Into::into).collect());
+
+        self
+    }
+
+    #[must_use]
+    pub const fn build_client(mut self, x: bool) -> Self {
+        self.client = x;
 
         self
     }
@@ -153,6 +162,7 @@ impl Builder {
             spec,
             &Settings {
                 operations: self.operations.as_deref(),
+                client: self.client,
                 server: self.server,
                 unknown: self.unknown,
                 rules: &self.rules,
