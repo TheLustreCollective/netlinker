@@ -1,11 +1,13 @@
 use crate::{Client, Error, Transport};
 use netlink_sys::SocketAddr;
+use std::os::fd::AsRawFd;
 use tokio::{
     io::{Interest, unix::AsyncFd},
     runtime::Handle,
 };
 
 const KERNEL: u32 = 0;
+const INT: libc::socklen_t = size_of::<libc::c_int>() as libc::socklen_t;
 
 /// A generic netlink socket for [`Client::connect`]. Each datagram takes two
 /// system calls: a peek for its length, then the read into the buffer of the
@@ -15,18 +17,46 @@ pub struct Socket {
     port: u32,
 }
 
+/// The options of the socket that [`Client::connect_with`] opens. An option that
+/// is not set keeps the kernel default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SocketOptions {
+    receive_buffer: Option<usize>,
+}
+
+impl SocketOptions {
+    /// Asks for a receive buffer of `bytes`. A large dump needs more than the
+    /// default (`net.core.rmem_default`), or a read fails with `ENOBUFS`.
+    ///
+    /// With `CAP_NET_ADMIN` the socket gets the size it asks for. Without it, the
+    /// kernel caps the size at `net.core.rmem_max` and gives no error, so read
+    /// the size that the socket got with [`Socket::receive_buffer`].
+    #[must_use]
+    pub const fn receive_buffer(self, bytes: usize) -> Self {
+        Self {
+            receive_buffer: Some(bytes),
+        }
+    }
+}
+
 impl Client<Socket> {
     /// A client over a new generic netlink socket, with extended and capped acks.
+    /// [`Client::connect_with`] opens one with [`SocketOptions`].
     ///
     /// Call it inside a Tokio runtime with I/O enabled; outside a runtime it
     /// gives [`Error::NoRuntime`].
     pub fn connect() -> Result<Self, Error> {
-        Socket::open().map(Self::new)
+        Self::connect_with(SocketOptions::default())
+    }
+
+    /// A client as [`Client::connect`] gives, over a socket with `options`.
+    pub fn connect_with(options: SocketOptions) -> Result<Self, Error> {
+        Socket::open(options).map(Self::new)
     }
 }
 
 impl Socket {
-    fn open() -> Result<Self, Error> {
+    fn open(options: SocketOptions) -> Result<Self, Error> {
         Handle::try_current().map_err(|_| Error::NoRuntime)?;
 
         let x = netlink_sys::Socket::new(libc::NETLINK_GENERIC as isize)?;
@@ -35,6 +65,10 @@ impl Socket {
         x.set_ext_ack(true)?;
         x.set_cap_ack(true)?;
         x.set_nonblocking(true)?;
+
+        if let Some(bytes) = options.receive_buffer {
+            receive_buffer(&x, bytes)?;
+        }
 
         // SAFETY: the `AsyncFd` owns the socket and the socket owns its descriptor,
         // so the descriptor stays open and the same until the `AsyncFd` drops.
@@ -47,6 +81,42 @@ impl Socket {
     pub const fn port(&self) -> u32 {
         self.port
     }
+
+    /// The receive buffer size in bytes that the kernel reports now. Linux
+    /// reports twice the size that was set, for its own bookkeeping.
+    pub fn receive_buffer(&self) -> Result<usize, Error> {
+        Ok(self.fd.get_ref().get_rx_buf_sz()?)
+    }
+}
+
+fn receive_buffer(x: &netlink_sys::Socket, bytes: usize) -> std::io::Result<()> {
+    match force(x, bytes) {
+        Err(e) if e.raw_os_error() == Some(libc::EPERM) => x.set_rx_buf_sz(bytes),
+        other => other,
+    }
+}
+
+fn force(x: &netlink_sys::Socket, bytes: usize) -> std::io::Result<()> {
+    let bytes = libc::c_int::try_from(bytes)
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+
+    // SAFETY: the pointer is to a live `c_int` and the length is its size, and the
+    // socket owns the descriptor for the length of the call.
+    let done = unsafe {
+        libc::setsockopt(
+            x.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUFFORCE,
+            (&raw const bytes).cast(),
+            INT,
+        )
+    };
+
+    if done < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    Ok(())
 }
 
 impl Transport for Socket {

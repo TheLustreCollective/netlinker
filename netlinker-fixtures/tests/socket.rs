@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use netlinker::{Client, Error, Socket};
+use netlinker::{Client, Error, Socket, SocketOptions};
 use netlinker_fixtures::{
     beacon::{BeaconClient, FlashRequest},
     datagram::{ERROR, message},
@@ -9,9 +9,24 @@ use netlinker_fixtures::{
 
 const NLCTRL: u16 = 0x10;
 const ENOENT: i32 = 2;
+const RECEIVE_BUFFER: usize = 65_536;
 
 fn socket() -> Client<Socket> {
     Client::connect().expect("a generic netlink socket")
+}
+
+fn rmem(name: &str) -> usize {
+    std::fs::read_to_string(format!("/proc/sys/net/core/rmem_{name}"))
+        .expect("a readable sysctl")
+        .trim()
+        .parse()
+        .expect("a number of bytes")
+}
+
+fn receive_buffer(bytes: usize) -> Result<usize, Error> {
+    Client::connect_with(SocketOptions::default().receive_buffer(bytes))?
+        .transport()
+        .receive_buffer()
 }
 
 async fn id(genl: &mut Client<Socket>, name: &str) -> Result<u16, Error> {
@@ -29,6 +44,35 @@ async fn a_do_gets_the_id_of_nlctrl() {
 #[tokio::test]
 async fn each_socket_gets_its_own_port() {
     assert_ne!(socket().transport().port(), socket().transport().port());
+}
+
+#[tokio::test]
+async fn a_socket_with_no_request_has_the_default_receive_buffer() {
+    assert_eq!(socket().transport().receive_buffer(), Ok(rmem("default")));
+}
+
+#[tokio::test]
+async fn the_kernel_reports_twice_the_receive_buffer_that_was_asked() {
+    assert_eq!(receive_buffer(RECEIVE_BUFFER), Ok(2 * RECEIVE_BUFFER));
+}
+
+#[tokio::test]
+async fn a_receive_buffer_that_does_not_fit_in_a_c_int_is_an_error() {
+    assert!(matches!(
+        receive_buffer(usize::MAX),
+        Err(Error::Transport {
+            kind: std::io::ErrorKind::InvalidInput,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
+#[ignore = "needs CAP_NET_ADMIN to pass rmem_max; CI runs it under sudo"]
+async fn a_privileged_socket_gets_a_receive_buffer_above_rmem_max() {
+    let bytes = 2 * rmem("max");
+
+    assert_eq!(receive_buffer(bytes), Ok(2 * bytes));
 }
 
 #[tokio::test]
