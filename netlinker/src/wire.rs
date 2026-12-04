@@ -9,6 +9,7 @@ pub(crate) const ERROR: u16 = 2;
 pub(crate) const DONE: u16 = 3;
 
 pub(crate) const REQUEST: u16 = 0x1;
+pub(crate) const MULTI: u16 = 0x2;
 pub(crate) const ACK: u16 = 0x4;
 pub(crate) const DUMP_INTR: u16 = 0x10;
 pub(crate) const DUMP: u16 = 0x300;
@@ -16,7 +17,7 @@ pub(crate) const CAPPED: u16 = 0x100;
 pub(crate) const ACK_TLVS: u16 = 0x200;
 
 const EXT_ACK: &str = "extended ack";
-const EXT_ACK_MSG: u16 = 1;
+pub(crate) const EXT_ACK_MSG: u16 = 1;
 
 pub(crate) const CTRL: u16 = 0x10;
 pub(crate) const CTRL_VERSION: u8 = 2;

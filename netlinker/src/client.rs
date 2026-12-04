@@ -41,6 +41,10 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    pub const fn transport(&self) -> &T {
+        &self.transport
+    }
+
     pub async fn call<R: Do>(&mut self, request: &R) -> Result<R::Reply<'_>, Error> {
         let x = self.command::<R>(REQUEST | ACK).await?;
 
@@ -247,8 +251,8 @@ impl<T: Transport, R: Dump> Replies<'_, T, R> {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Client, Decode, Do, Dump, Encode, Error, Family, Replies, Request, Slot, Transport, put,
-        put_str,
+        Client, Error, Replies, Transport, put, put_str,
+        toy::{Beat, Get, Name, Ping},
     };
     use std::collections::VecDeque;
 
@@ -289,88 +293,6 @@ mod tests {
             buf.extend_from_slice(&x);
 
             Ok(())
-        }
-    }
-
-    enum Toy {}
-
-    impl Family for Toy {
-        const NAME: &'static str = "toy";
-        const VERSION: u8 = 1;
-    }
-
-    enum Drum {}
-
-    impl Family for Drum {
-        const NAME: &'static str = "drum";
-        const VERSION: u8 = 3;
-    }
-
-    struct Ping;
-
-    impl Encode for Ping {
-        fn encode(&self, buf: &mut Vec<u8>) -> Result<(), Error> {
-            put(buf, 1, &[7]).map_err(|e| e.at("ping", "id"))
-        }
-    }
-
-    impl Request for Ping {
-        type Family = Toy;
-        type Reply<'a> = ();
-
-        const COMMAND: u8 = 1;
-    }
-
-    impl Do for Ping {}
-
-    struct Get;
-
-    impl Encode for Get {
-        fn encode(&self, _: &mut Vec<u8>) -> Result<(), Error> {
-            Ok(())
-        }
-    }
-
-    impl Request for Get {
-        type Family = Toy;
-        type Reply<'a> = Name<'a>;
-
-        const COMMAND: u8 = 2;
-    }
-
-    impl Do for Get {}
-
-    impl Dump for Get {}
-
-    struct Beat;
-
-    impl Encode for Beat {
-        fn encode(&self, _: &mut Vec<u8>) -> Result<(), Error> {
-            Ok(())
-        }
-    }
-
-    impl Request for Beat {
-        type Family = Drum;
-        type Reply<'a> = ();
-
-        const COMMAND: u8 = 4;
-    }
-
-    impl Do for Beat {}
-
-    #[derive(Debug, PartialEq, Eq)]
-    struct Name<'a>(&'a str);
-
-    impl<'a> Decode<'a> for Name<'a> {
-        fn decode(payload: &'a [u8]) -> Result<Self, Error> {
-            let mut x = Slot::new("name", "name");
-
-            for attr in crate::Attrs::new("name", payload) {
-                x.put(attr?.str())?;
-            }
-
-            x.required().map(Name)
         }
     }
 
