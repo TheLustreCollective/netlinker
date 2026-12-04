@@ -83,17 +83,22 @@ pub enum Error {
         set: &'static str,
         attr: &'static str,
     },
+    /// The kernel answered with a negative errno, and with a text when it gave one.
     #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
     Kernel { errno: i32, message: Option<String> },
+    /// The transport failed. `errno` is the OS error when there is one.
     #[error("transport: {kind}{}", os(*errno))]
     Transport {
         kind: std::io::ErrorKind,
         errno: Option<i32>,
     },
+    /// The kernel set the interrupted flag: the records of the dump may be inconsistent.
     #[error("the dump changed while it ran: start it again")]
     Interrupted,
+    /// A message type that the request does not expect, such as the end of a dump in a `do`.
     #[error("netlink message type {kind} was not expected here")]
     Unexpected { kind: u16 },
+    /// The request is longer than the 32-bit length of a netlink message.
     #[error("a request of {len} bytes does not fit in a netlink message")]
     Oversize { len: usize },
 }

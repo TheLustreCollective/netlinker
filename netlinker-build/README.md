@@ -2,9 +2,8 @@
 
 Generates Rust code for generic netlink families from their YNL specs
 (`Documentation/netlink/specs/*.yaml` in the Linux tree). The output uses the
-[`netlinker`](../netlinker) runtime. The generated code only encodes requests
-and decodes replies. Sending them is up to your own netlink transport, sync
-or async.
+[`netlinker`](../netlinker) runtime. The generated code encodes requests and
+decodes replies, and its client sends them over a transport that you give it.
 
 For each operation you select, the output has:
 
@@ -16,6 +15,17 @@ For each operation you select, the output has:
 | `do` and `dump` | the marker traits `netlinker::Do` and `netlinker::Dump` |
 | a nest | a record for the nested set, encodable when a request carries it |
 | an enum definition | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire` |
+| the operations | `<Family>Client` with one async method for each operation and mode |
+
+The client method of an operation has its snake-case name, with `_dump` for
+the dump mode: `zone-get` gives `zone_get` and `zone_get_dump`. A request with
+no fields makes a method with no argument. `rename` changes the types and
+keeps the method names. Two methods with one name are an error.
+
+Two switches choose the output. `build_client(false)` leaves the client out,
+for code that has its own transport loop. `build_server(false)` leaves out the
+`Encode` of the reply records, which a test needs to script replies, for
+example with `netlinker::Replay`. Both are on by default.
 
 When `do` and `dump` have different replies, the records are `<Op>Do` and
 `<Op>Dump`. When their requests differ, the requests are `<Op>DoRequest` and
@@ -60,8 +70,8 @@ pub mod netdev {
 and prints `cargo::rerun-if-changed` for the spec.
 
 [`examples/build.rs`](../examples/build.rs) is a complete build script that
-uses two settings, and `cargo run --example roundtrip` runs the code it
-generates.
+uses two settings, and `cargo run --example client` and
+`cargo run --example roundtrip` run the code it generates.
 
 ## As a committed file
 
@@ -106,6 +116,8 @@ Each setting takes a path:
 | setting | path | does |
 | --- | --- | --- |
 | `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
+| `build_client(false)` | — | no `<Family>Client` (default: on) |
+| `build_server(false)` | — | no `Encode` for the reply records (default: on) |
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
 | `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name and the wire value; a request needs `From<Type> for wire` |

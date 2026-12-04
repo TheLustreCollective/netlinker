@@ -51,6 +51,8 @@ impl Builder {
     }
 
     #[must_use]
+    /// Generates `<Family>Client` with one async method for each operation and mode
+    /// (default: on).
     pub const fn build_client(mut self, x: bool) -> Self {
         self.client = x;
 
@@ -58,6 +60,8 @@ impl Builder {
     }
 
     #[must_use]
+    /// Generates `Encode` for the reply records, so a test can script replies
+    /// (default: on).
     pub const fn build_server(mut self, x: bool) -> Self {
         self.server = x;
 

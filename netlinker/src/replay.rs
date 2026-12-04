@@ -16,14 +16,21 @@ enum Answer {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// A request as a [`Replay`] received it.
 pub struct Sent {
+    /// The family id of the request, or the id of `nlctrl` for a lookup.
     pub family: u16,
+    /// The netlink flags of the request.
     pub flags: u16,
+    /// The generic netlink command.
     pub command: u8,
+    /// The attributes after the headers.
     pub payload: Vec<u8>,
 }
 
 #[derive(Default)]
+/// A [`Transport`] for tests that answers each request with the next answer of
+/// its script and keeps the requests.
 pub struct Replay {
     script: VecDeque<Answer>,
     datagrams: VecDeque<Vec<u8>>,
@@ -39,12 +46,14 @@ struct To {
 }
 
 impl Replay {
+    /// Answers a family lookup with `id`.
     pub fn family(&mut self, id: u16) -> &mut Self {
         self.script.push_back(Answer::Family(id));
 
         self
     }
 
+    /// Answers a `do` request with the record `x`, then an ack.
     pub fn reply(&mut self, x: &impl Encode) -> Result<&mut Self, Error> {
         let mut payload = vec![];
 
@@ -55,12 +64,14 @@ impl Replay {
         Ok(self)
     }
 
+    /// Answers a request with an ack.
     pub fn ack(&mut self) -> &mut Self {
         self.script.push_back(Answer::Ack);
 
         self
     }
 
+    /// Answers a request with a kernel error and, when given, its extended ack text.
     pub fn error(&mut self, errno: i32, message: Option<&str>) -> &mut Self {
         self.script.push_back(Answer::Error {
             errno,
@@ -70,10 +81,12 @@ impl Replay {
         self
     }
 
+    /// Answers a dump with one datagram for each part, then the end of the dump.
     pub fn dump<R: Encode>(&mut self, parts: &[&[R]]) -> Result<&mut Self, Error> {
         self.parts(parts, MULTI)
     }
 
+    /// As [`Replay::dump`], with the interrupted flag on the end of the dump.
     pub fn interrupted<R: Encode>(&mut self, parts: &[&[R]]) -> Result<&mut Self, Error> {
         self.parts(parts, MULTI | DUMP_INTR)
     }
@@ -99,6 +112,7 @@ impl Replay {
         Ok(self)
     }
 
+    /// The requests that the replay received, in order.
     pub fn requests(&self) -> &[Sent] {
         &self.requests
     }

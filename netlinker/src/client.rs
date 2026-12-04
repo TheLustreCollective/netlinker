@@ -7,9 +7,12 @@ use crate::{
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
 
+/// Sends and receives whole netlink datagrams: a socket, or [`Replay`](crate::Replay) in tests.
 pub trait Transport {
+    /// Sends one datagram that holds one request.
     fn send(&mut self, datagram: &[u8]) -> impl Future<Output = Result<(), Error>> + Send;
 
+    /// Replaces the contents of `buf` with the next datagram.
     fn recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
@@ -18,6 +21,8 @@ enum Stream {
     Dump { seq: u32, family: u16, at: usize },
 }
 
+/// A generic netlink client over a [`Transport`]. It looks up each family id once
+/// and reads each reply into its own buffer, so a reply borrows from the client.
 pub struct Client<T> {
     transport: T,
     seq: u32,
@@ -29,6 +34,7 @@ pub struct Client<T> {
 }
 
 impl<T: Transport> Client<T> {
+    /// A client with no family ids yet.
     pub const fn new(transport: T) -> Self {
         Self {
             transport,
@@ -41,10 +47,12 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    /// The transport, for example to read the requests that a [`Replay`](crate::Replay) kept.
     pub const fn transport(&self) -> &T {
         &self.transport
     }
 
+    /// Sends a `do` request with the ack flag and gives its reply after the ack.
     pub async fn call<R: Do>(&mut self, request: &R) -> Result<R::Reply<'_>, Error> {
         let x = self.command::<R>(REQUEST | ACK).await?;
 
@@ -54,6 +62,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    /// Sends a `dump` request and gives a cursor over its replies.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
         let seq = self.send(x, request).await?;
@@ -234,12 +243,15 @@ fn acked(
     Ok(false)
 }
 
+/// The replies of a dump. A dump that the caller leaves is read to its end
+/// before the next request.
 pub struct Replies<'c, T, R> {
     client: &'c mut Client<T>,
     request: PhantomData<fn() -> R>,
 }
 
 impl<T: Transport, R: Dump> Replies<'_, T, R> {
+    /// The next reply, or `None` at the end of the dump.
     pub async fn next(&mut self) -> Result<Option<R::Reply<'_>>, Error> {
         match self.client.record().await? {
             None => Ok(None),
