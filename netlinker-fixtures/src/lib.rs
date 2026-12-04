@@ -1,11 +1,15 @@
 //! The sample family `gadget` (`gadget/gadget.yaml`), its generated code in
 //! four forms, a sample device record, and payloads to decode with it. A
 //! second family `beacon` (`beacon/beacon.yaml`) lets one client talk to two
-//! families. A third family `nlctrl` (`nlctrl/nlctrl.yaml`) is the controller
+//! families, and `beacon/hidden.rs` is the same family with crate visibility
+//! in a private module, the way a crate that denies `unreachable_pub` uses it.
+//! A third family `nlctrl` (`nlctrl/nlctrl.yaml`) is the controller
 //! that each Linux kernel has, for the tests over a real socket.
 //! `tests/fresh.rs` keeps the generated files equal to the generator output.
 //! `datagram` builds raw netlink datagrams by hand, so the tests check the
 //! framing of the runtime against an independent copy of the ABI.
+
+use netlinker::{Client, Error, Transport};
 
 mod count;
 pub mod datagram;
@@ -38,6 +42,17 @@ pub mod decoded {
 
 pub mod beacon {
     include!("../beacon/beacon.rs");
+}
+
+mod hidden {
+    include!("../beacon/hidden.rs");
+}
+
+/// Flashes the beacon through the generated code of the private module.
+pub async fn flash<T: Transport>(client: &mut Client<T>, id: u32) -> Result<(), Error> {
+    hidden::BeaconClient::new(client)
+        .flash(&hidden::FlashRequest { id })
+        .await
 }
 
 pub mod nlctrl {

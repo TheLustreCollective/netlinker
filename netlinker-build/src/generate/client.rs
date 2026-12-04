@@ -9,7 +9,13 @@ use crate::{
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
-fn method(records: &Records<'_>, x: &Request, mode: Mode, name: &Ident) -> TokenStream {
+fn method(
+    records: &Records<'_>,
+    x: &Request,
+    mode: Mode,
+    name: &Ident,
+    vis: &TokenStream,
+) -> TokenStream {
     let ty = &x.name;
 
     let (generics, request_ty) = match (records.borrows(&x.fields), mode) {
@@ -37,7 +43,7 @@ fn method(records: &Records<'_>, x: &Request, mode: Mode, name: &Ident) -> Token
     };
 
     quote! {
-        pub async fn #name #generics (&mut self #argument) -> ::core::result::Result<#reply, ::netlinker::Error> {
+        #vis async fn #name #generics (&mut self #argument) -> ::core::result::Result<#reply, ::netlinker::Error> {
             self.inner.#call(#request).await
         }
     }
@@ -47,6 +53,7 @@ pub(crate) fn emit(
     records: &Records<'_>,
     client: &Ident,
     requests: &[Request],
+    vis: &TokenStream,
 ) -> Result<TokenStream, Error> {
     let mut names = Taken::default();
     let mut methods = vec![];
@@ -62,17 +69,17 @@ pub(crate) fn emit(
 
             names.claim(&name)?;
 
-            methods.push(method(records, x, *mode, &name));
+            methods.push(method(records, x, *mode, &name, vis));
         }
     }
 
     Ok(quote! {
-        pub struct #client<'c, T> {
+        #vis struct #client<'c, T> {
             inner: &'c mut ::netlinker::Client<T>,
         }
 
         impl<'c, T: ::netlinker::Transport> #client<'c, T> {
-            pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+            #vis fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
                 Self { inner }
             }
 

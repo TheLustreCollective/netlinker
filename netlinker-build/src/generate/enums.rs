@@ -26,6 +26,7 @@ pub(crate) fn emit(
     rules: &Rules,
     def: &Definition,
     wires: &OrderSet<Ident>,
+    vis: &TokenStream,
 ) -> Result<(Ident, TokenStream), Error> {
     let place = || format!("definition `{}`", def.name);
     let item = rules.item(&def.name, true);
@@ -80,7 +81,7 @@ pub(crate) fn emit(
     let tokens = quote! {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #(#attrs)*
-        pub enum #name {
+        #vis enum #name {
             #(#variants,)*
         }
 

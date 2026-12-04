@@ -9,7 +9,7 @@ mod shape;
 
 pub(crate) use crate::generate::rules::{Setting, Side, Sides};
 use crate::{
-    Error, Unknown,
+    Error, Unknown, Visibility,
     generate::{
         names::{Taken, pascal},
         record::Records,
@@ -20,7 +20,7 @@ use crate::{
     resolve::{Op, Resolved},
     spec::{Extension, Message, Operation, Spec},
 };
-use proc_macro2::{Ident, Literal};
+use proc_macro2::{Ident, Literal, TokenStream};
 use quote::{format_ident, quote};
 
 pub(crate) struct Settings<'b> {
@@ -28,7 +28,15 @@ pub(crate) struct Settings<'b> {
     pub(crate) client: bool,
     pub(crate) server: bool,
     pub(crate) unknown: Unknown,
+    pub(crate) visibility: Visibility,
     pub(crate) rules: &'b [(String, Setting)],
+}
+
+fn visibility(x: Visibility) -> TokenStream {
+    match x {
+        Visibility::Public => quote!(pub),
+        Visibility::Crate => quote!(pub(crate)),
+    }
 }
 
 struct Part<'s> {
@@ -210,6 +218,7 @@ pub(crate) fn generate<X: Extension>(
     let rules = Rules::new(settings.rules)?;
     let mut records = Records::new(&rules);
     let mut requests = vec![];
+    let vis = visibility(settings.visibility);
 
     for op in chosen(&family, settings.operations)? {
         operation(&family, &mut records, &mut requests, op, settings.server)?;
@@ -225,7 +234,7 @@ pub(crate) fn generate<X: Extension>(
                 name: def.clone(),
             })?;
 
-            enums::emit(&rules, def, wires)
+            enums::emit(&rules, def, wires, &vis)
         })
         .collect::<Result<Vec<_>, Error>>()?
         .into_iter()
@@ -238,7 +247,7 @@ pub(crate) fn generate<X: Extension>(
 
     let methods = client
         .as_ref()
-        .map(|x| client::emit(&records, x, &requests))
+        .map(|x| client::emit(&records, x, &requests, &vis))
         .transpose()?;
 
     let mut taken = Taken::default();
@@ -253,11 +262,11 @@ pub(crate) fn generate<X: Extension>(
         taken.claim(x)?;
     }
 
-    let requests = requests.iter().map(|x| x.emit(&records, &marker));
-    let records = records.emit(settings.unknown);
+    let requests = requests.iter().map(|x| x.emit(&records, &marker, &vis));
+    let records = records.emit(settings.unknown, &vis);
 
     let file = quote! {
-        pub enum #marker {}
+        #vis enum #marker {}
 
         impl ::netlinker::Family for #marker {
             const NAME: &'static str = #name;
@@ -281,7 +290,7 @@ pub(crate) fn generate<X: Extension>(
 
 #[cfg(test)]
 mod tests {
-    use crate::{Builder, Error, configure, spec::Spec};
+    use crate::{Builder, Error, Visibility, configure, spec::Spec};
     use test_case::test_case;
 
     const SPEC: &str = r#"
@@ -656,6 +665,54 @@ operations:
         let x = configure().build_client(false).generate(&spec).unwrap();
 
         assert!(!x.contains("SampleClient"));
+    }
+
+    #[test]
+    fn crate_visibility_reaches_each_item_field_and_method() {
+        let spec: Spec = SPEC
+            .replacen(
+                "attribute-sets:\n",
+                "definitions:\n  - { name: hue, type: enum, entries: [red] }\nattribute-sets:\n",
+                1,
+            )
+            .replacen(
+                "{ name: x, type: u32 }",
+                "{ name: x, type: u32, enum: hue }",
+                1,
+            )
+            .parse()
+            .unwrap();
+
+        let x = configure()
+            .operations(["get"])
+            .visibility(Visibility::Crate)
+            .generate(&spec)
+            .unwrap();
+
+        let heads: Vec<_> = x
+            .lines()
+            .map(str::trim)
+            .filter(|x| x.starts_with("pub"))
+            .collect();
+
+        assert_eq!(
+            heads,
+            [
+                "pub(crate) enum Sample {}",
+                "pub(crate) enum Hue {",
+                "pub(crate) struct Inner {",
+                "pub(crate) x: Hue,",
+                "pub(crate) struct Get {",
+                "pub(crate) id: u32,",
+                "pub(crate) inner: Inner,",
+                "pub(crate) on: bool,",
+                "pub(crate) struct GetRequest {",
+                "pub(crate) id: u32,",
+                "pub(crate) struct SampleClient<'c, T> {",
+                "pub(crate) fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {",
+                "pub(crate) async fn get(",
+            ]
+        );
     }
 
     fn with_client_record(builder: Builder) -> String {

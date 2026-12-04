@@ -4,7 +4,7 @@ use netlinker_fixtures::{
     datagram::{
         ACK, ACK_TLVS, CAPPED, CTRL, DONE, DUMP, DUMP_INTR, ERROR, REQUEST, Wire, generic, message,
     },
-    device, peers, raw, step, steps,
+    device, flash, peers, raw, step, steps,
     strict::{PeerDo, PeerDoRequest, PeerDumpRequest, SetRequest, StatRequest},
 };
 use test_case::test_case;
@@ -223,6 +223,19 @@ async fn the_lookup_asks_for_the_family_by_its_name() {
     assert_eq!(
         client.transport().sent.first().map(|x| x.get(20..)),
         Some(Some(&raw(2, b"gadget\0")[..]))
+    );
+}
+
+#[tokio::test]
+async fn a_family_in_a_private_module_sends_its_command() {
+    let mut client = kernel([ack(2), lookup(3, "beacon", BEACON), ack(4)]);
+
+    client.call(&set()).await.unwrap();
+    flash(&mut client, 1).await.unwrap();
+
+    assert_eq!(
+        client.transport().sent.last().map(|x| header(x).3),
+        Some([1, 3])
     );
 }
 
