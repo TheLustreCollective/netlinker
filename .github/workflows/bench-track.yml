@@ -69,8 +69,11 @@ jobs:
                 --threshold-max-sample-size 64 --threshold-upper-boundary 0.05)
               ;;
             pull_request)
-              args+=(--branch "pr/$NUMBER" --start-point "$BASE_REF" --start-point-hash "$BASE_SHA"
-                --start-point-clone-thresholds --start-point-reset
+              args+=(--branch "pr/$NUMBER" --start-point main)
+              if [[ "$BASE_REF" == main ]]; then
+                args+=(--start-point-hash "$BASE_SHA")
+              fi
+              args+=(--start-point-clone-thresholds --start-point-reset
                 --ci-number "$NUMBER" --github-actions "$GITHUB_TOKEN")
               ;;
           esac
