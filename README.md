@@ -1,6 +1,7 @@
 # netlinker
 
 [![codecov](https://codecov.io/gh/TheLustreCollective/netlinker/graph/badge.svg)](https://codecov.io/gh/TheLustreCollective/netlinker)
+[![Bencher](https://api.bencher.dev/v0/projects/netlinker/badge?branch=main)](https://bencher.dev/perf/netlinker)
 
 Rust code generation for generic netlink families from their YNL specs
 (the kernel format of `Documentation/netlink/specs/*.yaml`).
