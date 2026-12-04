@@ -103,6 +103,13 @@ public on [Bencher](https://bencher.dev/perf/netlinker).
 with the settings in [`slopguard.toml`](slopguard.toml). CI runs it as a check
 that is not required.
 
+## Releasing
+
+`netlinker` and `netlinker-build` share the version in `[workspace.package]` of
+the root `Cargo.toml`. A merged pull request that changes it (with `Cargo.lock`)
+publishes both crates, and [`release.yml`](.github/workflows/release.yml) makes
+the tags and the GitHub release.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
