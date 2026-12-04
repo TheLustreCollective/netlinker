@@ -92,6 +92,7 @@ fn attributes(text: &str, value: &str) -> Result<TokenStream, Error> {
             "the value is not an outer attribute such as `#[derive(Eq)]`",
         )
     };
+
     let tokens = TokenStream::from_str(value).map_err(|_| bad())?;
 
     syn::parse::Parser::parse2(syn::Attribute::parse_outer, tokens.clone())
@@ -203,6 +204,7 @@ impl Rules {
             let Path::Field(owner, a) = &x.path else {
                 continue;
             };
+
             let side = op.filter(|(op, _)| op == owner).map(|(_, side)| side);
 
             if a != attr || (side.is_none() && owner != set) {

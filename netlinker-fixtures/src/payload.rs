@@ -23,6 +23,7 @@ fn link(kind: u16, x: &Link<'_>) -> Vec<u8> {
 
         b.extend(text(1, x.peer));
         b.extend(raw(2, &x.speed.to_ne_bytes()));
+
         nest.end(b).expect("a short nest");
     })
 }
@@ -51,6 +52,7 @@ pub fn get(x: &Get<'_>) -> Vec<Vec<u8>> {
         raw(15, &x.caps.to_ne_bytes()),
         raw(16, x.hash),
     ]);
+
     xs.extend(x.addr.iter().map(|x| raw(17, &x.to_ne_bytes())));
     xs.extend(x.alias.iter().map(|x| text(18, x)));
     xs.push(link(19, &x.link));

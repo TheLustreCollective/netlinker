@@ -375,10 +375,12 @@ operations:
         let healthy = resolved.set("some").unwrap().attribute("healthy").unwrap();
 
         assert_eq!(values(&x, "some"), owned(&[("next", 11), ("healthy", 2)]));
+
         assert_eq!(
             healthy.property(|x| x.r#type.as_ref()),
             Some(&crate::spec::AttrType::U8)
         );
+
         assert_eq!(healthy.property(|x| x.doc.as_deref()), Some("Only here."));
     }
 
@@ -420,6 +422,7 @@ operations:
         );
 
         let resolved = Resolved::new(&x).unwrap();
+
         let ops: Vec<_> = resolved
             .operations()
             .map(|x| (x.request, x.reply))

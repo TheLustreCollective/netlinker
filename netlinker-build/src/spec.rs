@@ -256,6 +256,7 @@ operations:
             values,
             [("idle", 1), ("busy", 2), ("gone", 9), ("last", 10)]
         );
+
         assert_eq!(
             mode.entries.as_deref().unwrap().get(1),
             Some(&Entry {

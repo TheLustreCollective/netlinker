@@ -114,7 +114,9 @@ mod tests {
         let mut buf = vec![1, 2, 3, 4];
 
         let x = Nest::begin(&mut buf, 3);
+
         put(&mut buf, 1, &[9]).unwrap();
+
         x.end(&mut buf).unwrap();
 
         assert_eq!(buf, [1, 2, 3, 4, 12, 0, 3, 0x80, 5, 0, 1, 0, 9, 0, 0, 0]);

@@ -52,6 +52,7 @@ fn an_extension_types_the_properties_that_it_adds() {
     let set = x.attribute_sets.first().unwrap();
 
     assert_eq!(set.ext.key_rule, Some(Rule::SnakeCase));
+
     assert_eq!(
         set.attributes
             .iter()
