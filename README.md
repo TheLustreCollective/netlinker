@@ -94,6 +94,9 @@ printed:
 runs the tests with line and region coverage (doctests aren't measured).
 On a pull request, `codecov.yml` asks for 90% coverage of the changed lines and
 lets the total fall by 1% at most.
+On Linux, `cargo ci-coverage --lcov --output-path lcov.info` and then
+`cargo crap --lcov lcov.info --workspace` fail when a function has a CRAP score
+above 30, with the settings in [`.cargo-crap.toml`](.cargo-crap.toml).
 [`.github/workflows/rust.yml`](.github/workflows/rust.yml) has every CI gate.
 [`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the bench's
 `counts` command once per count feature, and the history of those counts is

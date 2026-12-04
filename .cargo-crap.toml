@@ -1,0 +1,5 @@
+fail-above = true
+threshold = 30.0
+# The default excludes match below each member only, so the examples crate
+# needs its own glob.
+exclude = ["examples/**", "netlinker-bench/**", "netlinker-fixtures/**"]

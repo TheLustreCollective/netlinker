@@ -126,12 +126,39 @@ jobs:
         with:
           tool: cargo-llvm-cov,nextest
       - run: cargo ci-coverage --codecov --output-path codecov.json
+      - run: cargo llvm-cov report --lcov --output-path lcov.info -p netlinker -p netlinker-build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lcov
+          path: lcov.info
+          retention-days: 1
       - uses: codecov/codecov-action@v7
         with:
           files: codecov.json
           disable_search: true
           fail_ci_if_error: true
           use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+  cargo_crap:
+    name: Cargo Crap
+    needs: cargo_coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: lcov
+      - uses: minikin/cargo-crap@aac0d62747ac049476fdc4982997d33002a126c0 # v0.10.0
+        with:
+          version: 0.10.0
+          lcov: lcov.info
+          args: --workspace
+          fail-above: true
+          fail-regression: false
+          comment: true
   slopguard:
     name: Slopguard
     runs-on: ubuntu-latest
