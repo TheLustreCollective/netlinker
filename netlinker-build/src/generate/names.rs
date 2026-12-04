@@ -1,5 +1,20 @@
 use crate::Error;
+use ordermap::OrderSet;
 use proc_macro2::Ident;
+
+#[derive(Default)]
+pub(crate) struct Taken(OrderSet<Ident>);
+
+impl Taken {
+    pub(crate) fn claim(&mut self, x: &Ident) -> Result<(), Error> {
+        match self.0.insert(x.clone()) {
+            true => Ok(()),
+            false => Err(Error::Collision {
+                name: x.to_string(),
+            }),
+        }
+    }
+}
 
 fn ident(x: &str) -> Result<Ident, Error> {
     syn::parse_str::<Ident>(x)

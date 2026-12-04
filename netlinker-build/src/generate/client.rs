@@ -1,12 +1,11 @@
 use crate::{
     Error,
     generate::{
-        names::snake,
+        names::{Taken, snake},
         record::{Records, lifetime},
         request::{Mode, Request},
     },
 };
-use ordermap::orderset;
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
@@ -46,25 +45,13 @@ fn method(records: &Records<'_>, x: &Request, mode: Mode, name: &Ident) -> Token
 
 pub(crate) fn emit(
     records: &Records<'_>,
-    enums: &[Ident],
-    family: &Ident,
+    client: &Ident,
     requests: &[Request],
 ) -> Result<TokenStream, Error> {
-    let client = format_ident!("{family}Client");
-
-    let taken = records.names().any(|x| client == x)
-        || enums.contains(&client)
-        || requests.iter().any(|x| x.name == client)
-        || *family == client;
-
-    if taken {
-        return Err(Error::Collision {
-            name: client.to_string(),
-        });
-    }
-
-    let mut names = orderset! { "new".to_owned() };
+    let mut names = Taken::default();
     let mut methods = vec![];
+
+    names.claim(&format_ident!("new"))?;
 
     for x in requests {
         for mode in &x.modes {
@@ -73,11 +60,7 @@ pub(crate) fn emit(
                 Mode::Dump => snake(&format!("{}-dump", x.operation))?,
             };
 
-            if !names.insert(name.to_string()) {
-                return Err(Error::Collision {
-                    name: name.to_string(),
-                });
-            }
+            names.claim(&name)?;
 
             methods.push(method(records, x, *mode, &name));
         }

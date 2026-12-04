@@ -11,7 +11,7 @@ pub(crate) use crate::generate::rules::{Setting, Side, Sides};
 use crate::{
     Error, Unknown,
     generate::{
-        names::pascal,
+        names::{Taken, pascal},
         record::Records,
         request::{Mode, Request},
         rules::Rules,
@@ -228,11 +228,24 @@ pub(crate) fn generate<X: Extension>(
     let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
+    let client = settings.client.then(|| format_ident!("{marker}Client"));
 
-    let client = match settings.client {
-        true => Some(client::emit(&records, &enum_names, &marker, &requests)?),
-        false => None,
-    };
+    let methods = client
+        .as_ref()
+        .map(|x| client::emit(&records, x, &requests))
+        .transpose()?;
+
+    let mut taken = Taken::default();
+
+    for x in [&marker]
+        .into_iter()
+        .chain(&enum_names)
+        .chain(records.names())
+        .chain(requests.iter().map(|x| &x.name))
+        .chain(&client)
+    {
+        taken.claim(x)?;
+    }
 
     let requests = requests.iter().map(|x| x.emit(&records, &marker));
     let records = records.emit(settings.unknown);
@@ -248,7 +261,7 @@ pub(crate) fn generate<X: Extension>(
         #(#enums)*
         #records
         #(#requests)*
-        #client
+        #methods
     };
 
     rules.unused()?;
@@ -361,6 +374,56 @@ operations:
             generate("", "", &["put"]).unwrap_err().to_string(),
             "operations: no operation `put`"
         );
+    }
+
+    fn with_enum(def: &str, edits: &[(&str, &str)], builder: Builder) -> String {
+        let definitions = format!(
+            "definitions:\n  - {{ name: {def}, type: enum, entries: [red] }}\nattribute-sets:\n"
+        );
+
+        let enumed = format!("{{ name: x, type: u32, enum: {def} }}");
+
+        let spec: Spec = edits
+            .iter()
+            .fold(
+                SPEC.replacen("attribute-sets:\n", &definitions, 1)
+                    .replacen("{ name: x, type: u32 }", &enumed, 1),
+                |x, (from, to)| x.replacen(from, to, 1),
+            )
+            .parse()
+            .unwrap();
+
+        builder
+            .generate(&spec)
+            .map_or_else(|e| e.to_string(), |_| "ok".to_owned())
+    }
+
+    const TWIN: &[(&str, &str)] = &[
+        ("- name: other", "- name: get-"),
+        (
+            "attributes: [id]\n    - name: changed",
+            "attributes: [id, inner, on]\n    - name: changed",
+        ),
+    ];
+
+    #[test_case("hue", &[], configure(), "ok" ; "no shared name")]
+    #[test_case("colour", &[("- name: other", "- name: colour")], configure(), "`Colour` names two different things in the output" ; "a record and an enum")]
+    #[test_case("hue", &[("- name: other", "- name: get-request")], configure(), "`GetRequest` names two different things in the output" ; "a record and a request type")]
+    #[test_case("get-request", &[], configure(), "`GetRequest` names two different things in the output" ; "an enum and a request type")]
+    #[test_case("hue", TWIN, configure().build_client(false), "`GetRequest` names two different things in the output" ; "two request types")]
+    #[test_case("hue", &[("- name: other", "- name: sample")], configure(), "`Sample` names two different things in the output" ; "the family and a record")]
+    #[test_case("sample", &[], configure(), "`Sample` names two different things in the output" ; "the family and an enum")]
+    #[test_case("hue", &[], configure().rename(".", "GetRequest"), "`GetRequest` names two different things in the output" ; "the family and a request type")]
+    #[test_case("sample-client", &[], configure(), "`SampleClient` names two different things in the output" ; "an enum and the client")]
+    #[test_case("hue", &[], configure().rename("other", "GetRequest"), "`GetRequest` names two different things in the output" ; "a rename that makes a shared name")]
+    #[test_case("hue", &[("- name: other", "- name: get-request")], configure().rename("get-request", "Fetch"), "ok" ; "a rename that removes a shared name")]
+    fn two_generated_types_with_one_name_are_an_error(
+        def: &str,
+        edits: &[(&str, &str)],
+        builder: Builder,
+        message: &str,
+    ) {
+        assert_eq!(with_enum(def, edits, builder), message);
     }
 
     fn tuned(builder: Builder) -> String {
