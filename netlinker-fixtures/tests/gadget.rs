@@ -19,8 +19,13 @@ fn counter() -> Stat {
 
 #[test]
 fn the_family_carries_its_name_and_version() {
-    assert_eq!(<strict::Gadget as Family>::NAME, "gadget");
-    assert_eq!(<lenient::Gadget as Family>::VERSION, 2);
+    assert_eq!(
+        (
+            <strict::Gadget as Family>::NAME,
+            <lenient::Gadget as Family>::VERSION
+        ),
+        ("gadget", 2)
+    );
 }
 
 fn link(peer: &[u8], speed: u32) -> Vec<u8> {
@@ -101,23 +106,36 @@ fn the_pad_attribute_is_skipped() {
     assert_eq!(Stat::decode(&xs.concat()), Ok(x));
 }
 
-#[test]
-fn do_and_dump_with_different_replies_get_one_record_each() {
-    let peer = netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
-    let speed = raw(2, &5_u32.to_ne_bytes());
+fn peer_up() -> Vec<u8> {
+    netlinker_fixtures::one(1, |b, k| {
+        netlinker::put_str(b, k, "up").expect("a short name")
+    })
+}
 
+fn speed_5() -> Vec<u8> {
+    raw(2, &5_u32.to_ne_bytes())
+}
+
+#[test]
+fn a_do_reply_carries_the_peer_and_the_speed() {
     assert_eq!(
-        PeerDo::decode(&[peer.clone(), speed.clone()].concat()),
+        PeerDo::decode(&[peer_up(), speed_5()].concat()),
         Ok(PeerDo {
             peer: "up",
             speed: 5
         })
     );
+}
 
-    assert_eq!(PeerDump::decode(&peer), Ok(PeerDump { peer: "up" }));
+#[test]
+fn a_dump_reply_carries_only_the_peer() {
+    assert_eq!(PeerDump::decode(&peer_up()), Ok(PeerDump { peer: "up" }));
+}
 
+#[test]
+fn the_speed_of_a_do_reply_is_unknown_in_a_dump_reply() {
     assert_eq!(
-        PeerDump::decode(&[peer, speed].concat()),
+        PeerDump::decode(&[peer_up(), speed_5()].concat()),
         Err(Error::Unknown {
             set: "link",
             kind: 2
@@ -141,6 +159,19 @@ fn a_lenient_record_skips_an_unknown_attribute() {
     ];
 
     assert_eq!(lenient::Stat::decode(&xs.concat()), Ok(x));
+}
+
+#[test]
+fn the_lenient_family_has_the_name_of_the_strict_family() {
+    assert_eq!(
+        <lenient::Gadget as Family>::NAME,
+        <strict::Gadget as Family>::NAME
+    );
+}
+
+#[test]
+fn a_lenient_enum_refuses_an_unknown_value() {
+    assert!(lenient::Mode::try_from(4_u8).is_err());
 }
 
 #[test_case(Some(0), raw(2, &[1, 2]), "device.id: length 2, need 4" ; "a short u32")]

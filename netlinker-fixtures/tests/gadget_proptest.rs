@@ -1,8 +1,8 @@
-use netlinker::{Decode, Error, Family, put_str};
+use netlinker::{Decode, Error, put_str};
 use netlinker_fixtures::{
     attributes, encoded, lenient, one, raw,
     strict::{
-        self, Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+        Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
         PeerDumpRequest, SetRequest, Stat, StatRequest,
     },
     tuned,
@@ -121,6 +121,14 @@ const SINGLE: [(u16, &str, Option<usize>); 15] = [
     (15, "caps", Some(4)),
     (19, "link", None),
 ];
+
+fn inserted(xs: &[Vec<u8>], at: usize, x: Vec<u8>) -> Vec<u8> {
+    let mut ys = xs.to_vec();
+
+    ys.insert(at, x);
+
+    ys.concat()
+}
 
 fn regroup(shuffled: &[Vec<u8>], original: &[Vec<u8>]) -> Vec<Vec<u8>> {
     shuffled
@@ -260,29 +268,36 @@ proptest! {
         let result = Get::decode(prefix);
         let complete = xs.get(..whole).unwrap_or_default().concat();
 
-        match inside {
-            true => prop_assert!(matches!(result, Err(Error::Truncated { set: "device", .. })), "{result:?}"),
-            false => prop_assert_eq!(result, Get::decode(&complete)),
-        }
+        let holds = match inside {
+            true => matches!(result, Err(Error::Truncated { set: "device", .. })),
+            false => result == Get::decode(&complete),
+        };
+
+        prop_assert!(holds, "{result:?}");
     }
 
     #[test]
-    fn an_unknown_attribute_is_an_error_or_skipped_by_the_setting(
+    fn an_unknown_attribute_is_an_error_in_a_strict_record(
         xs in counter(),
         at in 0..=3_usize,
         extra in 21..=0x3fff_u16,
         payload in vec(any::<u8>(), 0..9),
     ) {
-        let mut with = xs.clone();
-
-        with.insert(at, raw(extra, &payload));
-
-        let (with, without) = (with.concat(), xs.concat());
+        let with = inserted(&xs, at, raw(extra, &payload));
 
         prop_assert_eq!(Stat::decode(&with), Err(Error::Unknown { set: "device", kind: extra }));
-        prop_assert_eq!(lenient::Stat::decode(&with), lenient::Stat::decode(&without));
-        prop_assert_eq!(<lenient::Gadget as Family>::NAME, <strict::Gadget as Family>::NAME);
-        prop_assert!(lenient::Mode::try_from(4_u8).is_err());
+    }
+
+    #[test]
+    fn an_unknown_attribute_is_skipped_in_a_lenient_record(
+        xs in counter(),
+        at in 0..=3_usize,
+        extra in 21..=0x3fff_u16,
+        payload in vec(any::<u8>(), 0..9),
+    ) {
+        let with = inserted(&xs, at, raw(extra, &payload));
+
+        prop_assert_eq!(lenient::Stat::decode(&with), lenient::Stat::decode(&xs.concat()));
     }
 
     #[test]
@@ -360,20 +375,28 @@ proptest! {
         let id_attr = raw(2, &id.to_ne_bytes());
         let name_attr = |kind| one(kind, |b, k| put_str(b, k, &name).expect("a short name"));
 
-        prop_assert_eq!(encoded(&GetDoRequest { id }), id_attr.clone());
-        prop_assert_eq!(encoded(&StatRequest { id }), id_attr.clone());
-        prop_assert_eq!(encoded(&lenient::StatRequest { id }), id_attr);
-        prop_assert_eq!(encoded(&GetDumpRequest { name: &name }), name_attr(3));
-
         prop_assert_eq!(
-            encoded(&tuned::GetDumpRequest { name: some.then_some(name.as_str()) }),
-            match some {
-                true => name_attr(3),
-                false => vec![],
-            }
+            [
+                encoded(&GetDoRequest { id }),
+                encoded(&StatRequest { id }),
+                encoded(&lenient::StatRequest { id }),
+                encoded(&GetDumpRequest { name: &name }),
+                encoded(&tuned::GetDumpRequest { name: some.then_some(name.as_str()) }),
+                encoded(&PeerDoRequest { peer: &name }),
+                encoded(&PeerDumpRequest),
+            ],
+            [
+                id_attr.clone(),
+                id_attr.clone(),
+                id_attr,
+                name_attr(3),
+                match some {
+                    true => name_attr(3),
+                    false => vec![],
+                },
+                name_attr(1),
+                vec![],
+            ]
         );
-
-        prop_assert_eq!(encoded(&PeerDoRequest { peer: &name }), name_attr(1));
-        prop_assert_eq!(encoded(&PeerDumpRequest), vec![]);
     }
 }
