@@ -480,6 +480,7 @@ operations:
 
     #[test_case("entries: [red]", "value-start: base, entries: [red]", "definition `hue`: value-start by name is not supported" ; "a value start by name")]
     #[test_case("entries: [red]", "entries: ['9']", "`9` cannot be a Rust identifier" ; "an entry name that is no identifier")]
+    #[test_case("entries: [red]", "entries: [{ name: red, value: 9223372036854775807 }, blue]", "definition `hue`: entry `blue` has no value and comes after the largest integer" ; "an entry after the largest integer")]
     fn an_enum_that_has_no_rust_form_is_an_error(from: &str, to: &str, message: &str) {
         assert_eq!(with_enum("hue", &[(from, to)], configure()), message);
     }

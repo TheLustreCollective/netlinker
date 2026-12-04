@@ -1,3 +1,4 @@
+use crate::Error;
 use core::fmt;
 use serde::{
     Deserialize, Deserializer,
@@ -178,19 +179,26 @@ where
 }
 
 impl Definition {
-    pub fn values(&self) -> Option<impl Iterator<Item = (&Entry, i64)>> {
+    pub fn values(&self) -> Option<impl Iterator<Item = Result<(&Entry, i64), Error>>> {
         let start = match &self.value_start {
             None => 0,
             Some(Literal::Int(x)) => *x,
             Some(Literal::Name(_)) => return None,
         };
 
-        Some(self.entries.iter().flatten().scan(start, |next, x| {
-            let value = x.value.unwrap_or(*next);
+        Some(self.entries.iter().flatten().scan(Some(start), |next, x| {
+            let value = x.value.or(*next);
 
-            *next = value + 1;
+            *next = value.and_then(|x| x.checked_add(1));
 
-            Some((x, value))
+            Some(
+                value
+                    .map(|value| (x, value))
+                    .ok_or_else(|| Error::Overflow {
+                        place: format!("definition `{}`", self.name),
+                        entry: x.name.clone(),
+                    }),
+            )
         }))
     }
 }

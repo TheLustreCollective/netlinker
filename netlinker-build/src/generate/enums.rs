@@ -35,7 +35,7 @@ pub(crate) fn emit(
     let entries = def
         .values()
         .ok_or_else(|| unsupported("value-start by name", place()))?
-        .map(|(x, v)| Ok((pascal(&x.name)?, v)))
+        .map(|x| x.and_then(|(x, v)| Ok((pascal(&x.name)?, v))))
         .collect::<Result<Vec<_>, Error>>()?;
 
     let variants = entries.iter().map(|(x, _)| x);

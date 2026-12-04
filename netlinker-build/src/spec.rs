@@ -162,8 +162,12 @@ impl<X: Extension> core::str::FromStr for Spec<X> {
 
 #[cfg(test)]
 mod tests {
-    use crate::spec::{AttrType, Entry, Literal, Spec};
+    use crate::{
+        Error,
+        spec::{AttrType, Definition, Entry, Literal, Spec},
+    };
     use insta::assert_snapshot;
+    use test_case::test_case;
 
     const SPEC: &str = r#"
 name: sample
@@ -266,11 +270,12 @@ operations:
 
         let mode = x.definitions.as_deref().unwrap().first().unwrap();
 
-        let values: Vec<_> = mode
+        let values = mode
             .values()
             .unwrap()
-            .map(|(x, value)| (x.name.as_str(), value))
-            .collect();
+            .map(|x| x.map(|(x, value)| (x.name.as_str(), value)))
+            .collect::<Result<Vec<_>, Error>>()
+            .unwrap();
 
         assert_eq!(
             (values, mode.entries.as_deref().unwrap().get(1)),
@@ -282,6 +287,29 @@ operations:
                     doc: Some("Busy.".to_owned()),
                 })
             )
+        );
+    }
+
+    #[test_case("entries: [{ name: a, value: 9223372036854775807 }, b]", "definition `hue`: entry `b` has no value and comes after the largest integer" ; "an entry after the largest integer")]
+    #[test_case("entries: [a, { name: b, value: 9223372036854775807 }]", "[0, 9223372036854775807]" ; "the last entry at the largest integer")]
+    #[test_case("value-start: 9223372036854775807, entries: [a]", "[9223372036854775807]" ; "one entry from the largest integer")]
+    #[test_case("value-start: 9223372036854775807, entries: [a, b]", "definition `hue`: entry `b` has no value and comes after the largest integer" ; "two entries from the largest integer")]
+    fn only_an_entry_that_needs_a_value_past_the_largest_integer_is_an_error(
+        body: &str,
+        outcome: &str,
+    ) {
+        let x: Definition =
+            serde_saphyr::from_str(&format!("{{ name: hue, type: enum, {body} }}")).unwrap();
+
+        let values = x
+            .values()
+            .unwrap()
+            .map(|x| x.map(|(_, value)| value))
+            .collect::<Result<Vec<_>, Error>>();
+
+        assert_eq!(
+            values.map_or_else(|e| e.to_string(), |x| format!("{x:?}")),
+            outcome
         );
     }
 
