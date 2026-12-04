@@ -15,6 +15,30 @@ pub enum Error {
         name: String,
         limit: i64,
     },
+    #[error("{place}: {item} `{name}` has the value {value}, above the largest value, {limit}")]
+    TooLarge {
+        place: String,
+        item: &'static str,
+        name: String,
+        value: u16,
+        limit: u16,
+    },
+    #[error("{place}: the number 0 is only for an unused or pad attribute")]
+    Reserved { place: String },
+    #[error("{place}: attribute `{name}` has the value {value}, but its base gives it {base}")]
+    Renumbered {
+        place: String,
+        name: String,
+        value: u16,
+        base: u16,
+    },
+    #[error("{place}: attributes `{first}` and `{second}` have the same number, {value}")]
+    SameNumber {
+        place: String,
+        first: String,
+        second: String,
+        value: u16,
+    },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]

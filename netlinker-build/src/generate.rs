@@ -409,9 +409,37 @@ operations:
         );
     }
 
-    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 65535 }", "attribute set `top`: attribute `inner` has no value and comes after the largest value, 65535" ; "an attribute after 65535")]
-    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 65535 }", "ok" ; "the last attribute at 65535")]
-    fn only_an_attribute_that_needs_a_number_past_65535_is_an_error(
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 16384 }", "attribute set `top`: attribute `id` has the value 16384, above the largest value, 16383" ; "an attribute at 16384")]
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 16383 }", "attribute set `top`: attribute `inner` has no value and comes after the largest value, 16383" ; "an attribute after 16383")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 16383 }", "true" ; "the last attribute at 16383")]
+    fn only_an_attribute_that_needs_a_number_above_16383_is_an_error(
+        from: &str,
+        to: &str,
+        outcome: &str,
+    ) {
+        assert_eq!(
+            generate(from, to, &["get"])
+                .map_or_else(|e| e.to_string(), |x| x.contains(" 16383 =>").to_string()),
+            outcome
+        );
+    }
+
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 0 }", "attribute `top.id`: the number 0 is only for an unused or pad attribute" ; "a u32 at 0")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 0 }", "attribute `top.on`: the number 0 is only for an unused or pad attribute" ; "a flag at 0")]
+    #[test_case("{ name: id, type: u32 }", "{ name: unspec, type: unused, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "an unused attribute at 0")]
+    #[test_case("{ name: id, type: u32 }", "{ name: pad, type: pad, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "a pad attribute at 0")]
+    fn only_an_unused_or_pad_attribute_has_the_number_0(from: &str, to: &str, outcome: &str) {
+        assert_eq!(
+            generate(from, to, &["get"]).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            outcome
+        );
+    }
+
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 1 }", "attribute set `top`: attributes `id` and `on` have the same number, 1" ; "a given value that repeats a count")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 7 }\n      - { name: off, type: flag, value: 7 }", "attribute set `top`: attributes `on` and `off` have the same number, 7" ; "two equal given values")]
+    #[test_case("{ name: id, type: u32 }\n      - { name: inner, type: nest, nested-attributes: inner }", "{ name: id, type: u32, value: 2 }\n      - { name: inner, type: nest, nested-attributes: inner, value: 1 }", "attribute set `top`: attributes `id` and `on` have the same number, 2" ; "a count that reaches a given value")]
+    #[test_case("{ name: id, type: u32 }", "{ name: unspec, type: unused, value: 0 }\n      - { name: pad, type: pad, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "an unused and a pad attribute at 0")]
+    fn two_attributes_of_one_set_with_the_same_number_are_an_error(
         from: &str,
         to: &str,
         outcome: &str,
