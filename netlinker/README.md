@@ -2,8 +2,8 @@
 
 The runtime for the generic netlink code that
 [`netlinker-build`](../netlinker-build) generates from YNL specs. Its only
-dependency is `thiserror`. It doesn't open sockets: its async `Client` runs
-over a `Transport` that you write, and the traits below also work without it.
+dependency is `thiserror`. It doesn't open sockets. Its async `Client` runs
+over any `Transport`, and the traits below also work without the client.
 
 ## The generated code and its traits
 
