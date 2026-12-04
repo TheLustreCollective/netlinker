@@ -412,10 +412,14 @@ operations:
             .generate(&spec)
             .unwrap();
 
-        assert!(x.contains("pub struct Fetch {"));
-        assert!(x.contains("pub key: ::core::option::Option<u32>,"));
-        assert!(x.contains("pub inner: Core,"));
-        assert!(x.contains("key: key.optional(),"));
+        let lines = [
+            "pub struct Fetch {",
+            "pub key: ::core::option::Option<u32>,",
+            "pub inner: Core,",
+            "key: key.optional(),",
+        ];
+
+        assert_eq!(lines.map(|line| x.contains(line)), [true; 4]);
     }
 
     fn reply_encoders(builder: Builder) -> [bool; 3] {

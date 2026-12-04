@@ -37,13 +37,19 @@ mod tests {
     #[test_case("type", "Type", "r#type")]
     #[test_case("ipv4", "Ipv4", "ipv4")]
     fn a_name_becomes_an_identifier(x: &str, types: &str, fields: &str) {
-        assert_eq!(pascal(x).unwrap().to_string(), types);
-        assert_eq!(snake(x).unwrap().to_string(), fields);
+        assert_eq!(
+            [pascal(x), snake(x)].map(|x| x.unwrap().to_string()),
+            [types, fields]
+        );
     }
 
     #[test]
-    fn a_name_that_cannot_be_an_identifier_is_an_error() {
+    fn a_type_name_that_starts_with_a_digit_is_an_error() {
         assert!(pascal("802-1x").is_err());
+    }
+
+    #[test]
+    fn self_as_a_field_name_is_an_error() {
         assert!(snake("self").is_err());
     }
 }

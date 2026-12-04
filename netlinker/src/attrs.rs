@@ -165,6 +165,7 @@ impl<'a> Attr<'a> {
 #[cfg(test)]
 mod tests {
     use crate::{Attr, Attrs, Error, Fault, Nest, put};
+    use test_case::test_case;
 
     fn walk(payload: &[u8]) -> Vec<Result<Attr<'_>, Error>> {
         Attrs::new("set", payload).collect()
@@ -242,41 +243,48 @@ mod tests {
         );
     }
 
+    #[test_case(&7_u32.to_ne_bytes(), Ok(7) ; "four bytes")]
+    #[test_case(&[1, 2], Err(Fault::Length { need: 4, have: 2 }) ; "two bytes")]
+    #[test_case(&7_u64.to_ne_bytes(), Err(Fault::Length { need: 4, have: 8 }) ; "eight bytes")]
+    fn a_u32_reader_takes_only_four_bytes(payload: &[u8], read: Result<u32, Fault>) {
+        assert_eq!(one(payload).u32(), read);
+    }
+
     #[test]
-    fn a_reader_takes_only_its_exact_length() {
-        assert_eq!(one(&7_u32.to_ne_bytes()).u32(), Ok(7));
-        assert_eq!(one(&[1, 2]).u32(), Err(Fault::Length { need: 4, have: 2 }));
-
-        assert_eq!(
-            one(&7_u64.to_ne_bytes()).u32(),
-            Err(Fault::Length { need: 4, have: 8 })
-        );
-
+    fn a_u16_be_reader_reads_big_endian() {
         assert_eq!(one(&[0, 7]).u16_be(), Ok(7));
+    }
+
+    #[test]
+    fn an_i8_reader_keeps_the_sign() {
         assert_eq!(one(&[0xff]).i8(), Ok(-1));
     }
 
-    #[test]
-    fn uint_and_sint_take_4_or_8_bytes() {
-        assert_eq!(one(&7_u32.to_ne_bytes()).uint(), Ok(7));
-        assert_eq!(one(&7_u64.to_ne_bytes()).uint(), Ok(7));
-        assert_eq!(one(&(-7_i32).to_ne_bytes()).sint(), Ok(-7));
-        assert_eq!(one(&[1, 2]).uint(), Err(Fault::Width { have: 2 }));
-        assert_eq!(one(&[0; 6]).sint(), Err(Fault::Width { have: 6 }));
+    #[test_case(&7_u32.to_ne_bytes(), Ok(7) ; "four bytes")]
+    #[test_case(&7_u64.to_ne_bytes(), Ok(7) ; "eight bytes")]
+    #[test_case(&[1, 2], Err(Fault::Width { have: 2 }) ; "two bytes")]
+    fn uint_takes_4_or_8_bytes(payload: &[u8], read: Result<u64, Fault>) {
+        assert_eq!(one(payload).uint(), read);
     }
 
-    #[test]
-    fn a_string_loses_one_trailing_nul() {
-        assert_eq!(one(b"ab\0").str(), Ok("ab"));
-        assert_eq!(one(b"ab").str(), Ok("ab"));
-        assert_eq!(one(b"ab\0\0").str(), Ok("ab\0"));
-        assert_eq!(one(&[0xff, 0]).str(), Err(Fault::Utf8));
+    #[test_case(&(-7_i32).to_ne_bytes(), Ok(-7) ; "four bytes")]
+    #[test_case(&[0; 6], Err(Fault::Width { have: 6 }) ; "six bytes")]
+    fn sint_takes_4_or_8_bytes(payload: &[u8], read: Result<i64, Fault>) {
+        assert_eq!(one(payload).sint(), read);
     }
 
-    #[test]
-    fn a_flag_has_no_payload() {
-        assert_eq!(one(&[]).flag(), Ok(()));
-        assert_eq!(one(&[1]).flag(), Err(Fault::Length { need: 0, have: 1 }));
+    #[test_case(b"ab\0", Ok("ab") ; "one nul")]
+    #[test_case(b"ab", Ok("ab") ; "no nul")]
+    #[test_case(b"ab\0\0", Ok("ab\0") ; "two nuls")]
+    #[test_case(&[0xff, 0], Err(Fault::Utf8) ; "not utf8")]
+    fn a_string_loses_one_trailing_nul(payload: &[u8], read: Result<&str, Fault>) {
+        assert_eq!(one(payload).str(), read);
+    }
+
+    #[test_case(&[], Ok(()) ; "no bytes")]
+    #[test_case(&[1], Err(Fault::Length { need: 0, have: 1 }) ; "one byte")]
+    fn a_flag_has_no_payload(payload: &[u8], read: Result<(), Fault>) {
+        assert_eq!(one(payload).flag(), read);
     }
 
     #[test]
@@ -293,14 +301,15 @@ mod tests {
             panic!("one attribute");
         };
 
-        assert_eq!(outer.kind(), 3);
-
         assert_eq!(
-            outer.nested("inner").collect::<Vec<_>>(),
-            vec![Ok(Attr {
-                kind: 1,
-                payload: &[5],
-            })]
+            (outer.kind(), outer.nested("inner").collect::<Vec<_>>()),
+            (
+                3,
+                vec![Ok(Attr {
+                    kind: 1,
+                    payload: &[5],
+                })]
+            )
         );
     }
 }

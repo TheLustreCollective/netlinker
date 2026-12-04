@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: one-assertion-per-test
+language: Rust
+severity: error
+message: |
+  Make one assertion on the whole value, or split the cases into separate tests.
+utils:
+  assertion:
+    kind: macro_invocation
+    regex: '^(assert|debug_assert|prop_assert|insta::assert)'
+  test-fn:
+    kind: function_item
+    follows:
+      stopBy:
+        not:
+          any:
+            - kind: attribute_item
+            - kind: line_comment
+            - kind: block_comment
+      kind: attribute_item
+      regex: '^#\[(\w+::)*\w*test'
+  earlier-assertion:
+    follows:
+      stopBy: end
+      any:
+        - matches: assertion
+        - has: { stopBy: end, matches: assertion }
+  second-assertion:
+    matches: assertion
+    any:
+      - matches: earlier-assertion
+      - inside:
+          stopBy: { kind: function_item }
+          not: { kind: function_item }
+          matches: earlier-assertion
+rule:
+  kind: identifier
+  inside:
+    field: name
+    matches: test-fn
+    has:
+      stopBy: end
+      matches: second-assertion

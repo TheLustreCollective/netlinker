@@ -374,14 +374,18 @@ operations:
         let resolved = Resolved::new(&x).unwrap();
         let healthy = resolved.set("some").unwrap().attribute("healthy").unwrap();
 
-        assert_eq!(values(&x, "some"), owned(&[("next", 11), ("healthy", 2)]));
-
         assert_eq!(
-            healthy.property(|x| x.r#type.as_ref()),
-            Some(&crate::spec::AttrType::U8)
+            (
+                values(&x, "some"),
+                healthy.property(|x| x.r#type.as_ref()),
+                healthy.property(|x| x.doc.as_deref()),
+            ),
+            (
+                owned(&[("next", 11), ("healthy", 2)]),
+                Some(&crate::spec::AttrType::U8),
+                Some("Only here."),
+            )
         );
-
-        assert_eq!(healthy.property(|x| x.doc.as_deref()), Some("Only here."));
     }
 
     #[test]
@@ -450,7 +454,9 @@ operations:
 
         let e = Resolved::new(&x).unwrap_err();
 
-        assert!(matches!(e, Error::Reference { .. }));
-        assert_eq!(e.to_string(), message);
+        assert_eq!(
+            (matches!(e, Error::Reference { .. }), e.to_string()),
+            (true, message.to_owned())
+        );
     }
 }

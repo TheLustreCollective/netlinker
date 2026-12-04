@@ -51,14 +51,15 @@ fn an_extension_types_the_properties_that_it_adds() {
 
     let set = x.attribute_sets.first().unwrap();
 
-    assert_eq!(set.ext.key_rule, Some(Rule::SnakeCase));
-
     assert_eq!(
-        set.attributes
-            .iter()
-            .map(|x| x.ext.key.as_deref())
-            .collect::<Vec<_>>(),
-        [Some("devices"), None]
+        (
+            &set.ext.key_rule,
+            set.attributes
+                .iter()
+                .map(|x| x.ext.key.as_deref())
+                .collect::<Vec<_>>()
+        ),
+        (&Some(Rule::SnakeCase), vec![Some("devices"), None])
     );
 }
 

@@ -35,12 +35,16 @@ fn compile_writes_the_family_file_into_the_out_dir() {
 
     let file = configure().out_dir(&x).compile::<Strict>(&spec).unwrap();
 
-    assert_eq!(file, x.join("sample.rs"));
+    let out = x.join("sample.rs");
 
-    assert!(
-        fs::read_to_string(file)
-            .unwrap()
-            .contains("pub struct Get {")
+    assert_eq!(
+        (
+            &file,
+            fs::read_to_string(&out)
+                .unwrap()
+                .contains("pub struct Get {")
+        ),
+        (&out, true)
     );
 }
 

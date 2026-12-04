@@ -21,6 +21,18 @@ fn read(buf: &[u8]) -> Vec<Result<(u16, Vec<u8>), netlinker::Error>> {
         .collect()
 }
 
+fn read_prefix(
+    xs: &[(u16, Vec<u8>)],
+    cut: prop::sample::Index,
+) -> Vec<Result<(u16, Vec<u8>), netlinker::Error>> {
+    let buf = write(xs);
+
+    read(
+        buf.get(..cut.index(buf.len() + 1))
+            .expect("a cut inside the buffer"),
+    )
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2_000))]
 
@@ -39,14 +51,16 @@ proptest! {
     }
 
     #[test]
-    fn each_prefix_of_a_valid_stream_reads_a_prefix_or_ends_in_an_error(xs in attrs(), cut in any::<prop::sample::Index>()) {
-        let buf = write(&xs);
-        let prefix = buf.get(..cut.index(buf.len() + 1)).unwrap();
-
-        let items = read(prefix);
-        let ok: Vec<_> = items.iter().filter_map(|x| x.as_ref().ok().cloned()).collect();
+    fn each_prefix_of_a_valid_stream_has_an_error_only_at_the_end(xs in attrs(), cut in any::<prop::sample::Index>()) {
+        let items = read_prefix(&xs, cut);
 
         prop_assert!(items.iter().rev().skip(1).all(Result::is_ok));
+    }
+
+    #[test]
+    fn each_prefix_of_a_valid_stream_reads_a_prefix_of_the_attributes(xs in attrs(), cut in any::<prop::sample::Index>()) {
+        let ok: Vec<_> = read_prefix(&xs, cut).into_iter().filter_map(Result::ok).collect();
+
         prop_assert_eq!(ok.as_slice(), xs.get(..ok.len()).unwrap());
     }
 
@@ -68,8 +82,7 @@ proptest! {
             .map(|x| x.map(|x| (x.kind(), x.bytes().to_vec())).unwrap())
             .collect();
 
-        prop_assert_eq!(outer.kind(), kind);
-        prop_assert_eq!(inner, xs);
+        prop_assert_eq!((outer.kind(), inner), (kind, xs));
     }
 
     #[test]
@@ -82,7 +95,6 @@ proptest! {
         let xs: Vec<_> = Attrs::new("set", &buf).map(Result::unwrap).collect();
         let [a, b] = xs.as_slice() else { panic!("two attributes") };
 
-        prop_assert_eq!(a.u64_be(), Ok(x));
-        prop_assert_eq!(b.sint(), Ok(i64::from(y)));
+        prop_assert_eq!((a.u64_be(), b.sint()), (Ok(x), Ok(i64::from(y))));
     }
 }

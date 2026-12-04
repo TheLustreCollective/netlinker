@@ -1,0 +1,211 @@
+id: one-assertion-per-test
+snapshots:
+  "#[test]\n#[ignore]\nfn f() {\n    assert!(a);\n    assert!(b);\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 21
+      end: 22
+    - source: "#[test]"
+      style: secondary
+      start: 0
+      end: 7
+    - source: assert!(a)
+      style: secondary
+      start: 31
+      end: 41
+    - source: assert!(a);
+      style: secondary
+      start: 31
+      end: 42
+    - source: assert!(b);
+      style: secondary
+      start: 47
+      end: 58
+    - source: assert!(b)
+      style: secondary
+      start: 47
+      end: 57
+    - source: |-
+        fn f() {
+            assert!(a);
+            assert!(b);
+        }
+      style: secondary
+      start: 18
+      end: 60
+  "#[test]\nfn f() {\n    assert!(a);\n    if a {\n        assert!(b);\n    }\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 11
+      end: 12
+    - source: "#[test]"
+      style: secondary
+      start: 0
+      end: 7
+    - source: assert!(a)
+      style: secondary
+      start: 21
+      end: 31
+    - source: assert!(a);
+      style: secondary
+      start: 21
+      end: 32
+    - source: |-
+        if a {
+                assert!(b);
+            }
+      style: secondary
+      start: 37
+      end: 69
+    - source: assert!(b)
+      style: secondary
+      start: 52
+      end: 62
+    - source: |-
+        fn f() {
+            assert!(a);
+            if a {
+                assert!(b);
+            }
+        }
+      style: secondary
+      start: 8
+      end: 71
+  "#[test]\nfn f() {\n    assert!(x.is_ok());\n    assert_snapshot!(x.unwrap(), @\"1\");\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 11
+      end: 12
+    - source: "#[test]"
+      style: secondary
+      start: 0
+      end: 7
+    - source: assert!(x.is_ok())
+      style: secondary
+      start: 21
+      end: 39
+    - source: assert!(x.is_ok());
+      style: secondary
+      start: 21
+      end: 40
+    - source: assert_snapshot!(x.unwrap(), @"1");
+      style: secondary
+      start: 45
+      end: 80
+    - source: assert_snapshot!(x.unwrap(), @"1")
+      style: secondary
+      start: 45
+      end: 79
+    - source: |-
+        fn f() {
+            assert!(x.is_ok());
+            assert_snapshot!(x.unwrap(), @"1");
+        }
+      style: secondary
+      start: 8
+      end: 82
+  "#[test]\nfn f() {\n    assert_eq!(x, 1);\n    assert_eq!(y, 2);\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 11
+      end: 12
+    - source: "#[test]"
+      style: secondary
+      start: 0
+      end: 7
+    - source: assert_eq!(x, 1)
+      style: secondary
+      start: 21
+      end: 37
+    - source: assert_eq!(x, 1);
+      style: secondary
+      start: 21
+      end: 38
+    - source: assert_eq!(y, 2);
+      style: secondary
+      start: 43
+      end: 60
+    - source: assert_eq!(y, 2)
+      style: secondary
+      start: 43
+      end: 59
+    - source: |-
+        fn f() {
+            assert_eq!(x, 1);
+            assert_eq!(y, 2);
+        }
+      style: secondary
+      start: 8
+      end: 62
+  "#[test_case(1 ; \"one\")]\nfn f(x: u8) {\n    assert!(x > 0);\n    assert_eq!(x, 1);\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 27
+      end: 28
+    - source: "#[test_case(1 ; \"one\")]"
+      style: secondary
+      start: 0
+      end: 23
+    - source: assert!(x > 0)
+      style: secondary
+      start: 42
+      end: 56
+    - source: assert!(x > 0);
+      style: secondary
+      start: 42
+      end: 57
+    - source: assert_eq!(x, 1);
+      style: secondary
+      start: 62
+      end: 79
+    - source: assert_eq!(x, 1)
+      style: secondary
+      start: 62
+      end: 78
+    - source: |-
+        fn f(x: u8) {
+            assert!(x > 0);
+            assert_eq!(x, 1);
+        }
+      style: secondary
+      start: 24
+      end: 81
+  "#[tokio::test]\nasync fn f() {\n    assert!(a);\n    assert!(b);\n}\n":
+    labels:
+    - source: f
+      style: primary
+      start: 24
+      end: 25
+    - source: "#[tokio::test]"
+      style: secondary
+      start: 0
+      end: 14
+    - source: assert!(a)
+      style: secondary
+      start: 34
+      end: 44
+    - source: assert!(a);
+      style: secondary
+      start: 34
+      end: 45
+    - source: assert!(b);
+      style: secondary
+      start: 50
+      end: 61
+    - source: assert!(b)
+      style: secondary
+      start: 50
+      end: 60
+    - source: |-
+        async fn f() {
+            assert!(a);
+            assert!(b);
+        }
+      style: secondary
+      start: 15
+      end: 63

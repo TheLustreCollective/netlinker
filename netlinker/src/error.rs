@@ -130,7 +130,10 @@ mod tests {
         let x = Fault::Length { need: 4, have: 2 }.at("import", "state");
 
         assert_eq!(x.to_string(), "import.state: length 2, need 4");
+    }
 
+    #[test]
+    fn an_unknown_attribute_names_its_set_and_kind() {
         assert_eq!(
             Error::Unknown {
                 set: "import",
