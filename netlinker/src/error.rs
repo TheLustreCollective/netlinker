@@ -1,11 +1,13 @@
+use core::str::Utf8Error;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Fault {
     #[error("length {have}, need {need}")]
     Length { need: usize, have: usize },
     #[error("length {have}, need 4 or 8")]
     Width { have: usize },
-    #[error("not UTF-8")]
-    Utf8,
+    #[error("not UTF-8 at byte {}", .0.valid_up_to())]
+    Utf8(#[source] Utf8Error),
     #[error("the target type refuses the value {value}")]
     Refused { value: i128 },
     #[error("length {len} does not fit in 16 bits")]
@@ -22,7 +24,7 @@ impl Fault {
                 have,
             },
             Self::Width { have } => Error::Width { set, attr, have },
-            Self::Utf8 => Error::Utf8 { set, attr },
+            Self::Utf8(source) => Error::Utf8 { set, attr, source },
             Self::Refused { value } => Error::Refused { set, attr, value },
             Self::TooLong { len } => Error::TooLong { set, attr, len },
         }
@@ -54,10 +56,11 @@ pub enum Error {
         attr: &'static str,
         have: usize,
     },
-    #[error("{set}.{attr}: not UTF-8")]
+    #[error("{set}.{attr}: not UTF-8 at byte {}", .source.valid_up_to())]
     Utf8 {
         set: &'static str,
         attr: &'static str,
+        source: Utf8Error,
     },
     #[error("{set}.{attr}: the target type refuses the value {value}")]
     Refused {
@@ -126,7 +129,33 @@ impl From<std::io::Error> for Error {
 #[cfg(test)]
 mod tests {
     use crate::{Error, Fault, convert};
+    use core::str::Utf8Error;
     use test_case::test_case;
+
+    fn not_utf8(x: &[u8]) -> Utf8Error {
+        core::str::from_utf8(x).unwrap_err()
+    }
+
+    fn bad() -> Utf8Error {
+        not_utf8(b"ab\xffcd")
+    }
+
+    #[test]
+    fn a_utf8_fault_names_the_attribute_and_the_byte() {
+        let x = Fault::Utf8(bad()).at("import", "name");
+
+        assert_eq!(x.to_string(), "import.name: not UTF-8 at byte 2");
+    }
+
+    #[test]
+    fn a_utf8_error_keeps_its_source() {
+        let x = Fault::Utf8(bad()).at("import", "name");
+
+        assert_eq!(
+            std::error::Error::source(&x).and_then(|x| x.downcast_ref::<Utf8Error>()),
+            Some(&bad())
+        );
+    }
 
     #[test]
     fn a_fault_at_an_attribute_names_it() {

@@ -154,7 +154,7 @@ impl<'a> Attr<'a> {
     pub fn str(&self) -> Result<&'a str, Fault> {
         let x = self.payload.strip_suffix(&[0]).unwrap_or(self.payload);
 
-        core::str::from_utf8(x).map_err(|_| Fault::Utf8)
+        core::str::from_utf8(x).map_err(Fault::Utf8)
     }
 
     pub fn flag(&self) -> Result<(), Fault> {
@@ -169,6 +169,10 @@ mod tests {
 
     fn walk(payload: &[u8]) -> Vec<Result<Attr<'_>, Error>> {
         Attrs::new("set", payload).collect()
+    }
+
+    fn not_utf8(x: &[u8]) -> core::str::Utf8Error {
+        core::str::from_utf8(x).unwrap_err()
     }
 
     fn one(payload: &[u8]) -> Attr<'_> {
@@ -276,9 +280,14 @@ mod tests {
     #[test_case(b"ab\0", Ok("ab") ; "one nul")]
     #[test_case(b"ab", Ok("ab") ; "no nul")]
     #[test_case(b"ab\0\0", Ok("ab\0") ; "two nuls")]
-    #[test_case(&[0xff, 0], Err(Fault::Utf8) ; "not utf8")]
+    #[test_case(&[0xff, 0], Err(Fault::Utf8(not_utf8(&[0xff]))) ; "not utf8")]
     fn a_string_loses_one_trailing_nul(payload: &[u8], read: Result<&str, Fault>) {
         assert_eq!(one(payload).str(), read);
+    }
+
+    #[test]
+    fn a_bad_byte_after_valid_bytes_gives_its_offset() {
+        assert!(matches!(one(b"ab\xffcd").str(), Err(Fault::Utf8(x)) if x.valid_up_to() == 2));
     }
 
     #[test_case(&[], Ok(()) ; "no bytes")]
