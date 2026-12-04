@@ -426,6 +426,21 @@ operations:
         );
     }
 
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 1 }", "attribute set `top`: attributes `id` and `on` have the same number, 1" ; "a given value that repeats a count")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 7 }\n      - { name: off, type: flag, value: 7 }", "attribute set `top`: attributes `on` and `off` have the same number, 7" ; "two equal given values")]
+    #[test_case("{ name: id, type: u32 }\n      - { name: inner, type: nest, nested-attributes: inner }", "{ name: id, type: u32, value: 2 }\n      - { name: inner, type: nest, nested-attributes: inner, value: 1 }", "attribute set `top`: attributes `id` and `on` have the same number, 2" ; "a count that reaches a given value")]
+    #[test_case("{ name: id, type: u32 }", "{ name: unspec, type: unused, value: 0 }\n      - { name: pad, type: pad, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "an unused and a pad attribute at 0")]
+    fn two_attributes_of_one_set_with_the_same_number_are_an_error(
+        from: &str,
+        to: &str,
+        outcome: &str,
+    ) {
+        assert_eq!(
+            generate(from, to, &["get"]).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            outcome
+        );
+    }
+
     fn with_enum(def: &str, edits: &[(&str, &str)], builder: Builder) -> String {
         let definitions = format!(
             "definitions:\n  - {{ name: {def}, type: enum, entries: [red] }}\nattribute-sets:\n"

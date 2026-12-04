@@ -32,6 +32,13 @@ pub enum Error {
         value: u16,
         base: u16,
     },
+    #[error("{place}: attributes `{first}` and `{second}` have the same number, {value}")]
+    SameNumber {
+        place: String,
+        first: String,
+        second: String,
+        value: u16,
+    },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]

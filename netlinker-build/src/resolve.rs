@@ -5,6 +5,7 @@ use crate::{
     },
 };
 use ordermap::{OrderMap, ordermap};
+use std::collections::BTreeMap;
 
 #[derive(Debug)]
 pub struct Resolved<'s, X: Extension> {
@@ -122,15 +123,31 @@ impl<'s, X: Extension> Set<'s, X> {
     fn numbered(spec: &'s AttrSet<X>) -> Result<Self, Error> {
         let mut count = Count::start(LARGEST_ATTRIBUTE_BELOW_THE_FLAG_BITS);
 
+        let mut taken = BTreeMap::new();
+
         let attributes = spec
             .attributes
             .iter()
             .map(|x| {
+                let place = || format!("attribute set `{}`", spec.name);
+
                 let value = count.number(x.value, || Item {
-                    place: format!("attribute set `{}`", spec.name),
+                    place: place(),
                     kind: "attribute",
                     name: &x.name,
                 })?;
+
+                // Only unused and pad attributes have 0, and the codec reads none of them.
+                if value != 0
+                    && let Some(first) = taken.insert(value, x.name.as_str())
+                {
+                    return Err(Error::SameNumber {
+                        place: place(),
+                        first: first.to_owned(),
+                        second: x.name.clone(),
+                        value,
+                    });
+                }
 
                 Ok((
                     x.name.as_str(),
