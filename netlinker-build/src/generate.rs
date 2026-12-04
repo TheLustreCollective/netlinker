@@ -400,15 +400,17 @@ operations:
         );
     }
 
-    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 65535 }", "attribute set `top`: attribute `inner` has no value and comes after the largest value, 65535" ; "an attribute after 65535")]
-    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 65535 }", "ok" ; "the last attribute at 65535")]
-    fn only_an_attribute_that_needs_a_number_past_65535_is_an_error(
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 16384 }", "attribute set `top`: attribute `id` has the value 16384, above the largest value, 16383" ; "an attribute at 16384")]
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 16383 }", "attribute set `top`: attribute `inner` has no value and comes after the largest value, 16383" ; "an attribute after 16383")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 16383 }", "true" ; "the last attribute at 16383")]
+    fn only_an_attribute_that_needs_a_number_above_16383_is_an_error(
         from: &str,
         to: &str,
         outcome: &str,
     ) {
         assert_eq!(
-            generate(from, to, &["get"]).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            generate(from, to, &["get"])
+                .map_or_else(|e| e.to_string(), |x| x.contains(" 16383 =>").to_string()),
             outcome
         );
     }

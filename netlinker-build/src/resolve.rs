@@ -40,28 +40,62 @@ fn reference(place: String, kind: &'static str, name: &str) -> Error {
     }
 }
 
-struct Count(Option<u16>);
+const LARGEST_ATTRIBUTE_BELOW_THE_FLAG_BITS: u16 = 0x3fff;
 
-impl Count {
-    fn start() -> Self {
-        Self(Some(1))
+struct Item<'a> {
+    place: String,
+    kind: &'static str,
+    name: &'a str,
+}
+
+impl Item<'_> {
+    fn after(self, limit: u16) -> Error {
+        Error::Overflow {
+            place: self.place,
+            item: self.kind,
+            name: self.name.to_owned(),
+            limit: i64::from(limit),
+        }
     }
 
-    fn number(&mut self, own: Option<u16>, overflow: impl FnOnce() -> Error) -> Result<u16, Error> {
-        let value = own.or(self.0).ok_or_else(overflow)?;
-
-        self.0 = value.checked_add(1);
-
-        Ok(value)
+    fn above(self, value: u16, limit: u16) -> Error {
+        Error::TooLarge {
+            place: self.place,
+            item: self.kind,
+            name: self.name.to_owned(),
+            value,
+            limit,
+        }
     }
 }
 
-fn overflow(place: String, item: &'static str, name: &str) -> Error {
-    Error::Overflow {
-        place,
-        item,
-        name: name.to_owned(),
-        limit: i64::from(u16::MAX),
+struct Count {
+    next: Option<u16>,
+    limit: u16,
+}
+
+impl Count {
+    const fn start(limit: u16) -> Self {
+        Self {
+            next: Some(1),
+            limit,
+        }
+    }
+
+    fn number<'a>(
+        &mut self,
+        own: Option<u16>,
+        item: impl FnOnce() -> Item<'a>,
+    ) -> Result<u16, Error> {
+        let value = match own {
+            Some(x) if x > self.limit => Err(item().above(x, self.limit)),
+            Some(x) => Ok(x),
+            None => self.next.ok_or_else(|| item().after(self.limit)),
+        }?;
+
+        self.next = value.checked_add(1).filter(|x| *x <= self.limit);
+
+        Ok(value)
     }
 }
 
@@ -84,18 +118,16 @@ impl<'s, X: Extension> Set<'s, X> {
     }
 
     fn numbered(spec: &'s AttrSet<X>) -> Result<Self, Error> {
-        let mut count = Count::start();
+        let mut count = Count::start(LARGEST_ATTRIBUTE_BELOW_THE_FLAG_BITS);
 
         let attributes = spec
             .attributes
             .iter()
             .map(|x| {
-                let value = count.number(x.value, || {
-                    overflow(
-                        format!("attribute set `{}`", spec.name),
-                        "attribute",
-                        &x.name,
-                    )
+                let value = count.number(x.value, || Item {
+                    place: format!("attribute set `{}`", spec.name),
+                    kind: "attribute",
+                    name: &x.name,
                 })?;
 
                 Ok((
@@ -271,12 +303,14 @@ fn operations<X: Extension>(spec: &Spec<X>) -> Result<OrderMap<&str, Op<'_, X>>,
 }
 
 fn unified<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
-    let mut count = Count::start();
+    let mut count = Count::start(u16::MAX);
 
     list.iter()
         .map(|x| {
-            let value = count.number(x.value, || {
-                overflow("operations".to_owned(), "operation", &x.name)
+            let value = count.number(x.value, || Item {
+                place: "operations".to_owned(),
+                kind: "operation",
+                name: &x.name,
             })?;
 
             Ok((
@@ -292,12 +326,16 @@ fn unified<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, 
 }
 
 fn directional<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
-    let (mut request, mut reply) = (Count::start(), Count::start());
+    let (mut request, mut reply) = (Count::start(u16::MAX), Count::start(u16::MAX));
 
     let mut xs = ordermap! {};
 
     for x in list {
-        let side = |item| overflow("operations".to_owned(), item, &x.name);
+        let side = |kind| Item {
+            place: "operations".to_owned(),
+            kind,
+            name: &x.name,
+        };
 
         let op = match (&x.r#do, &x.dump) {
             _ if x.notify.is_some() || x.event.is_some() => Op {
@@ -400,7 +438,7 @@ operations:
     }
 
     #[test]
-    fn an_explicit_value_sets_the_attribute_count_again_after_65535() {
+    fn an_explicit_value_sets_the_attribute_count_again_after_16383() {
         let x = spec(
             r#"
 name: sample
@@ -408,7 +446,7 @@ doc: A sample family.
 attribute-sets:
   - name: health
     attributes:
-      - { name: a, type: u32, value: 65535 }
+      - { name: a, type: u32, value: 16383 }
       - { name: b, type: u32, value: 7 }
       - { name: c, type: u32 }
 operations:
@@ -418,7 +456,7 @@ operations:
 
         assert_eq!(
             values(&x, "health"),
-            owned(&[("a", 65535), ("b", 7), ("c", 8)])
+            owned(&[("a", 16383), ("b", 7), ("c", 8)])
         );
     }
 
