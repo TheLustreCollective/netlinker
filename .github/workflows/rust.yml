@@ -94,6 +94,10 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: taiki-e/install-action@nextest
       - run: cargo nt
+      # A forged reply needs CAP_NET_ADMIN, so only the ignored socket test runs as root.
+      - run: cargo nextest run --all-features -p netlinker-fixtures --test socket --run-ignored only
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
       - run: cargo run --example client
       - run: cargo run --example roundtrip
   cargo_msrv:
