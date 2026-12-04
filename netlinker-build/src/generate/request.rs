@@ -19,11 +19,13 @@ pub(crate) struct Request {
     pub(crate) reply: Option<Ident>,
     pub(crate) command: u8,
     pub(crate) modes: Vec<Mode>,
+    pub(crate) attrs: Vec<TokenStream>,
 }
 
 impl Request {
     pub(crate) fn emit(&self, records: &Records, family: &Ident) -> TokenStream {
         let name = &self.name;
+        let attrs = &self.attrs;
         let command = Literal::u8_unsuffixed(self.command);
         let borrows = records.borrows(&self.fields);
         let own = lifetime(borrows, quote!('a));
@@ -38,8 +40,9 @@ impl Request {
                 let fields = self.fields.iter().map(|x| {
                     let ident = &x.ident;
                     let ty = records.field_type(x);
+                    let attrs = &x.attrs;
 
-                    quote!(pub #ident: #ty)
+                    quote!(#(#attrs)* pub #ident: #ty)
                 });
 
                 quote!({ #(#fields,)* })
@@ -70,6 +73,7 @@ impl Request {
 
         quote! {
             #[derive(Clone, Debug, PartialEq)]
+            #(#attrs)*
             pub struct #name #own #body
 
             #encode

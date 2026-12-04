@@ -21,4 +21,10 @@ pub enum Error {
     Collision { name: String },
     #[error("generated code does not parse: {message}")]
     Syntax { message: String },
+    #[error("setting `{path}`: {problem}")]
+    Setting { path: String, problem: &'static str },
+    #[error("{path}: {message}")]
+    Io { path: String, message: String },
+    #[error("no out_dir and no OUT_DIR in the environment")]
+    OutDir,
 }

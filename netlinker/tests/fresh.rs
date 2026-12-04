@@ -2,8 +2,23 @@ use netlinker_build::{Builder, Unknown, configure, spec::Spec};
 use std::{env, fs, path::Path};
 use test_case::test_case;
 
+fn tuned() -> Builder {
+    configure()
+        .operations(["stat", "get"])
+        .rename(".", "Widget")
+        .rename("stat", "Status")
+        .rename("link", "Peer")
+        .rename("device.counter", "count")
+        .field_type("device.port", "super::Port")
+        .extern_path("mode", "super::strict::Mode")
+        .optional("get.name")
+        .type_attribute("stat", "#[derive(Eq)]")
+        .field_attribute("device.id", "#[doc(alias = \"ident\")]")
+}
+
 #[test_case(configure(), "gadget.rs" ; "strict")]
 #[test_case(configure().operations(["stat"]).unknown_attributes(Unknown::Ignore), "gadget_lenient.rs" ; "lenient")]
+#[test_case(tuned(), "gadget_tuned.rs" ; "tuned")]
 fn the_committed_output_matches_the_generator(builder: Builder, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let spec: Spec = fs::read_to_string(dir.join("gadget.yaml"))

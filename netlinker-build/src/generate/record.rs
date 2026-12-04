@@ -2,12 +2,13 @@ use crate::{
     Error, Unknown,
     generate::{
         encode::encode,
+        rules::Rules,
         shape::{Field, Kind, shape, unsupported},
     },
     resolve::{Resolved, Set},
     spec::{AttrType, Extension},
 };
-use ordermap::{OrderMap, OrderSet};
+use ordermap::{OrderMap, OrderSet, ordermap, orderset};
 use proc_macro2::{Ident, Literal, TokenStream};
 use quote::quote;
 
@@ -16,10 +17,11 @@ pub(crate) struct Record {
     set: String,
     fields: Vec<Field>,
     pads: OrderSet<u16>,
+    attrs: Vec<TokenStream>,
 }
 
-#[derive(Default)]
-pub(crate) struct Records {
+pub(crate) struct Records<'r> {
+    pub(crate) rules: &'r Rules,
     records: OrderMap<String, Record>,
     pub(crate) enums: OrderMap<String, OrderSet<Ident>>,
     encodable: OrderSet<String>,
@@ -55,17 +57,28 @@ fn reserved(x: &Field) -> Result<(), Error> {
     }
 }
 
-impl Records {
+impl<'r> Records<'r> {
+    pub(crate) fn new(rules: &'r Rules) -> Self {
+        Self {
+            rules,
+            records: ordermap! {},
+            enums: ordermap! {},
+            encodable: orderset! {},
+        }
+    }
+
     pub(crate) fn add<X: Extension>(
         &mut self,
         family: &Resolved<'_, X>,
         name: Ident,
+        op: &str,
         set: &Set<'_, X>,
         attrs: &[&str],
     ) -> Result<(), Error> {
-        let fields = self.fields(family, set, attrs, &mut vec![])?;
+        let fields = self.fields(family, set, attrs, &[op], &mut vec![])?;
+        let attrs = self.rules.item(op, false).attrs;
 
-        self.insert(name, set, fields)
+        self.insert(name, set, fields, attrs)
     }
 
     pub(crate) fn fields<X: Extension>(
@@ -73,9 +86,11 @@ impl Records {
         family: &Resolved<'_, X>,
         set: &Set<'_, X>,
         attrs: &[&str],
+        owners: &[&str],
         stack: &mut Vec<String>,
     ) -> Result<Vec<Field>, Error> {
         let set_name = set.spec.name.as_str();
+        let owners = [owners, &[set_name]].concat();
         let mut fields = vec![];
 
         stack.push(set_name.to_owned());
@@ -87,26 +102,29 @@ impl Records {
                 name: (*attr).to_owned(),
             })?;
 
-            let Some(field) = shape(family, set_name, x)? else {
+            let Some(field) = shape(family, self.rules, &owners, set_name, x)? else {
                 continue;
             };
 
             reserved(&field)?;
 
-            match &field.kind {
-                Kind::Enum { def, wire, .. } => {
+            match (&field.kind, &field.def) {
+                (Kind::Scalar { wire, .. }, Some(def)) => {
                     self.enums
                         .entry(def.clone())
                         .or_default()
                         .insert(wire.clone());
                 }
-                Kind::Nest {
-                    set: nested,
-                    record,
-                } => {
+                (
+                    Kind::Nest {
+                        set: nested,
+                        record,
+                    },
+                    _,
+                ) => {
                     self.nest(family, nested, record.clone(), stack)?;
                 }
-                Kind::Scalar { .. } | Kind::Str | Kind::Bytes | Kind::Flag => {}
+                _ => {}
             }
 
             fields.push(field);
@@ -148,9 +166,10 @@ impl Records {
             .map(|x| x.spec.name.as_str())
             .collect();
 
-        let fields = self.fields(family, inner, &attrs, stack)?;
+        let fields = self.fields(family, inner, &attrs, &[], stack)?;
+        let attrs = self.rules.item(nested, false).attrs;
 
-        self.insert(record, inner, fields)
+        self.insert(record, inner, fields, attrs)
     }
 
     fn insert<X: Extension>(
@@ -158,6 +177,7 @@ impl Records {
         name: Ident,
         set: &Set<'_, X>,
         fields: Vec<Field>,
+        attrs: Vec<TokenStream>,
     ) -> Result<(), Error> {
         let set_name = set.spec.name.as_str();
         let key = name.to_string();
@@ -189,6 +209,7 @@ impl Records {
                 set: set_name.to_owned(),
                 fields,
                 pads,
+                attrs,
             },
         );
 
@@ -211,7 +232,7 @@ impl Records {
         fields.iter().any(|x| match &x.kind {
             Kind::Str | Kind::Bytes => true,
             Kind::Nest { record, .. } => self.borrows_record(record),
-            Kind::Scalar { .. } | Kind::Enum { .. } | Kind::Flag => false,
+            Kind::Scalar { .. } | Kind::Flag => false,
         })
     }
 
@@ -234,8 +255,10 @@ impl Records {
 
     pub(crate) fn field_type(&self, x: &Field) -> TokenStream {
         let one = match &x.kind {
+            Kind::Scalar {
+                target: Some(ty), ..
+            } => ty.clone(),
             Kind::Scalar { wire, .. } => quote!(#wire),
-            Kind::Enum { name, .. } => quote!(#name),
             Kind::Str => quote!(&'a str),
             Kind::Bytes => quote!(&'a [u8]),
             Kind::Flag => quote!(bool),
@@ -246,9 +269,10 @@ impl Records {
             }
         };
 
-        match x.multi {
-            true => quote!(::std::vec::Vec<#one>),
-            false => one,
+        match (x.multi, x.optional) {
+            (true, _) => quote!(::std::vec::Vec<#one>),
+            (false, true) => quote!(::core::option::Option<#one>),
+            (false, false) => one,
         }
     }
 
@@ -262,11 +286,13 @@ impl Records {
             encode(&ty, set, &x.fields)
         });
 
+        let attrs = &x.attrs;
         let fields = x.fields.iter().map(|x| {
             let ident = &x.ident;
             let ty = self.field_type(x);
+            let attrs = &x.attrs;
 
-            quote!(pub #ident: #ty)
+            quote!(#(#attrs)* pub #ident: #ty)
         });
 
         let slots = x.fields.iter().map(|x| {
@@ -295,8 +321,12 @@ impl Records {
                 Kind::Bytes => return quote!(#number => #ident.set(attr.bytes())?,),
                 Kind::Str => quote!(attr.str()),
                 Kind::Flag => quote!(attr.flag()),
+                Kind::Scalar {
+                    reader,
+                    target: Some(_),
+                    ..
+                } => quote!(attr.#reader().and_then(::netlinker::convert)),
                 Kind::Scalar { reader, .. } => quote!(attr.#reader()),
-                Kind::Enum { reader, .. } => quote!(attr.#reader().and_then(::netlinker::convert)),
             };
 
             quote!(#number => #ident.put(#read)?,)
@@ -318,15 +348,17 @@ impl Records {
         let inits = x.fields.iter().map(|x| {
             let ident = &x.ident;
 
-            match (&x.kind, x.multi) {
-                (_, true) => quote!(#ident: #ident.into_vec()),
-                (Kind::Flag, false) => quote!(#ident: #ident.present()),
-                (_, false) => quote!(#ident: #ident.required()?),
+            match (&x.kind, x.multi, x.optional) {
+                (_, true, _) => quote!(#ident: #ident.into_vec()),
+                (Kind::Flag, false, _) => quote!(#ident: #ident.present()),
+                (_, false, true) => quote!(#ident: #ident.optional()),
+                (_, false, false) => quote!(#ident: #ident.required()?),
             }
         });
 
         quote! {
             #[derive(Clone, Debug, PartialEq)]
+            #(#attrs)*
             pub struct #name #lifetime {
                 #(#fields,)*
             }

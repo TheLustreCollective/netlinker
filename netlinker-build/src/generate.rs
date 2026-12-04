@@ -3,25 +3,29 @@ mod enums;
 mod names;
 mod record;
 mod request;
+mod rules;
 mod shape;
 
+pub(crate) use crate::generate::rules::Setting;
 use crate::{
     Error, Unknown,
     generate::{
         names::pascal,
         record::Records,
         request::{Mode, Request},
+        rules::Rules,
         shape::unsupported,
     },
     resolve::{Op, Resolved},
     spec::{Extension, Message, Operation, Spec},
 };
 use proc_macro2::{Ident, Literal};
-use quote::quote;
+use quote::{format_ident, quote};
 
 pub(crate) struct Settings<'b> {
     pub(crate) operations: Option<&'b [String]>,
     pub(crate) unknown: Unknown,
+    pub(crate) rules: &'b [(String, Setting)],
 }
 
 struct Side<'s> {
@@ -50,14 +54,14 @@ fn sides<X: Extension>(op: &Operation<X>) -> Vec<Side<'_>> {
         .collect()
 }
 
-fn suffixed(op: &str, mode: Option<Mode>, tail: &str) -> Result<Ident, Error> {
+fn suffixed(base: &Ident, mode: Option<Mode>, tail: &str) -> Ident {
     let mode = match mode {
         None => "",
-        Some(Mode::Do) => "-do",
-        Some(Mode::Dump) => "-dump",
+        Some(Mode::Do) => "Do",
+        Some(Mode::Dump) => "Dump",
     };
 
-    pascal(&format!("{op}{mode}{tail}"))
+    format_ident!("{base}{mode}{tail}")
 }
 
 fn chosen<'r, 's, X: Extension>(
@@ -81,7 +85,7 @@ fn chosen<'r, 's, X: Extension>(
 
 fn operation<X: Extension>(
     family: &Resolved<'_, X>,
-    records: &mut Records,
+    records: &mut Records<'_>,
     requests: &mut Vec<Request>,
     op: &Op<'_, X>,
 ) -> Result<(), Error> {
@@ -101,6 +105,8 @@ fn operation<X: Extension>(
         .and_then(|x| u8::try_from(x).ok())
         .ok_or_else(|| unsupported("command outside 0 to 255", place()))?;
     let sides = sides(spec);
+    let item = records.rules.item(&spec.name, false);
+    let base = item.rename.map_or_else(|| pascal(&spec.name), Ok)?;
     let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
     let set = || set.ok_or_else(|| unsupported("message without an attribute set", place()));
 
@@ -115,9 +121,9 @@ fn operation<X: Extension>(
         let reply = match &x.reply {
             None => None,
             Some(attrs) => {
-                let name = suffixed(&spec.name, split_reply.then_some(x.mode), "")?;
+                let name = suffixed(&base, split_reply.then_some(x.mode), "");
 
-                records.add(family, name.clone(), set()?, attrs)?;
+                records.add(family, name.clone(), &spec.name, set()?, attrs)?;
 
                 Some(name)
             }
@@ -138,13 +144,13 @@ fn operation<X: Extension>(
 
         let fields = match x.request.is_empty() {
             true => vec![],
-            false => records.fields(family, set()?, &x.request, &mut vec![])?,
+            false => records.fields(family, set()?, &x.request, &[&spec.name], &mut vec![])?,
         };
 
         records.encodable(&fields);
 
         requests.push(Request {
-            name: suffixed(&spec.name, split.then_some(x.mode), "-request")?,
+            name: suffixed(&base, split.then_some(x.mode), "Request"),
             set: spec
                 .attribute_set
                 .clone()
@@ -156,6 +162,7 @@ fn operation<X: Extension>(
                 true => vec![x.mode],
                 false => sides.iter().map(|x| x.mode).collect(),
             },
+            attrs: item.attrs.clone(),
         });
     }
 
@@ -167,7 +174,8 @@ pub(crate) fn generate<X: Extension>(
     settings: &Settings<'_>,
 ) -> Result<String, Error> {
     let family = Resolved::new(spec)?;
-    let mut records = Records::default();
+    let rules = Rules::new(settings.rules)?;
+    let mut records = Records::new(&rules);
     let mut requests = vec![];
 
     for op in chosen(&family, settings.operations)? {
@@ -184,11 +192,11 @@ pub(crate) fn generate<X: Extension>(
                 name: def.clone(),
             })?;
 
-            enums::emit(def, wires)
+            enums::emit(&rules, def, wires)
         })
         .collect::<Result<Vec<_>, Error>>()?;
 
-    let marker = pascal(&spec.name)?;
+    let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
     let requests = requests.iter().map(|x| x.emit(&records, &marker));
@@ -207,6 +215,8 @@ pub(crate) fn generate<X: Extension>(
         #(#requests)*
     };
 
+    rules.unused()?;
+
     syn::parse2(file)
         .map(|x| prettyplease::unparse(&x))
         .map_err(|e| Error::Syntax {
@@ -216,7 +226,7 @@ pub(crate) fn generate<X: Extension>(
 
 #[cfg(test)]
 mod tests {
-    use crate::{Error, configure, spec::Spec};
+    use crate::{Builder, Error, configure, spec::Spec};
     use test_case::test_case;
 
     const SPEC: &str = r#"
@@ -300,5 +310,50 @@ operations:
             generate("", "", &["put"]).unwrap_err().to_string(),
             "operations: no operation `put`"
         );
+    }
+
+    fn tuned(builder: Builder) -> String {
+        let spec: Spec = SPEC.parse().unwrap();
+
+        builder
+            .generate(&spec)
+            .map_or_else(|e| e.to_string(), |_| "ok".to_owned())
+    }
+
+    #[test_case(configure().rename("put", "Put"), "setting `put`: the path matches nothing in the output" ; "an unknown item")]
+    #[test_case(configure().rename("top.y", "y"), "setting `top.y`: the path matches nothing in the output" ; "an unknown attribute")]
+    #[test_case(configure().optional("other.inner"), "setting `other.inner`: the path matches nothing in the output" ; "an attribute that the operation does not carry")]
+    #[test_case(configure().extern_path("get", "x::Get"), "setting `get`: the path matches nothing in the output" ; "an extern path on an operation")]
+    #[test_case(configure().rename("a.b.c", "x"), "setting `a.b.c`: a path is `.`, `<set|op>` or `<set|op>.<attribute>`" ; "too many parts")]
+    #[test_case(configure().rename(".x", "x"), "setting `.x`: a path is `.`, `<set|op>` or `<set|op>.<attribute>`" ; "an empty item")]
+    #[test_case(configure().rename("", "x"), "setting ``: a path is `.`, `<set|op>` or `<set|op>.<attribute>`" ; "an empty path")]
+    #[test_case(configure().rename("get", "no name"), "setting `get`: the new name is not a Rust identifier" ; "a bad name")]
+    #[test_case(configure().field_type("top.id", "u32 u32"), "setting `top.id`: the value is not a Rust type" ; "a bad type")]
+    #[test_case(configure().field_type("get", "u32"), "setting `get`: this setting needs a `<set|op>.<attribute>` path" ; "a field type on an item")]
+    #[test_case(configure().type_attribute("top.id", "#[derive(Eq)]"), "setting `top.id`: this setting needs a `.` or `<set|op>` path" ; "a type attribute on a field")]
+    #[test_case(configure().extern_path(".", "x"), "setting `.`: this setting needs the path of a definition" ; "an extern path on the family")]
+    #[test_case(configure().field_attribute("top.id", "derive(Eq)"), "setting `top.id`: the value is not an outer attribute such as `#[derive(Eq)]`" ; "a bad attribute")]
+    #[test_case(configure().field_type("top.inner", "u32"), "setting `top.inner`: field_type needs an integer attribute" ; "a field type on a nest")]
+    #[test_case(configure().optional("get.id").rename("get", "Fetch").rename("inner.x", "y").type_attribute(".", "#[derive(Eq)]"), "ok" ; "settings that match")]
+    fn a_setting_is_checked_against_the_output(builder: Builder, message: &str) {
+        assert_eq!(tuned(builder), message);
+    }
+
+    #[test]
+    fn a_renamed_item_and_field_reach_the_output() {
+        let spec: Spec = SPEC.parse().unwrap();
+        let x = configure()
+            .operations(["get"])
+            .rename("get", "Fetch")
+            .rename("inner", "Core")
+            .rename("top.id", "key")
+            .optional("get.id")
+            .generate(&spec)
+            .unwrap();
+
+        assert!(x.contains("pub struct Fetch {"));
+        assert!(x.contains("pub key: ::core::option::Option<u32>,"));
+        assert!(x.contains("pub inner: Core,"));
+        assert!(x.contains("key: key.optional(),"));
     }
 }

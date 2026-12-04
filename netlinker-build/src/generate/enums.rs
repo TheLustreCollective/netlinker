@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    generate::{names::pascal, shape::unsupported},
+    generate::{names::pascal, rules::Rules, shape::unsupported},
     spec::Definition,
 };
 use ordermap::OrderSet;
@@ -22,9 +22,15 @@ fn fits(value: i64, wire: &Ident) -> bool {
     }
 }
 
-pub(crate) fn emit(def: &Definition, wires: &OrderSet<Ident>) -> Result<TokenStream, Error> {
+pub(crate) fn emit(
+    rules: &Rules,
+    def: &Definition,
+    wires: &OrderSet<Ident>,
+) -> Result<TokenStream, Error> {
     let place = || format!("definition `{}`", def.name);
-    let name = pascal(&def.name)?;
+    let item = rules.item(&def.name, true);
+    let name = item.rename.map_or_else(|| pascal(&def.name), Ok)?;
+    let attrs = item.attrs;
 
     let entries = def
         .values()
@@ -73,6 +79,7 @@ pub(crate) fn emit(def: &Definition, wires: &OrderSet<Ident>) -> Result<TokenStr
 
     Ok(quote! {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #(#attrs)*
         pub enum #name {
             #(#variants,)*
         }

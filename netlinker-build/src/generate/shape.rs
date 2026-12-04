@@ -1,22 +1,20 @@
 use crate::{
     Error,
-    generate::names::{pascal, snake},
+    generate::{
+        names::{pascal, snake},
+        rules::Rules,
+    },
     resolve::{Attr, Resolved},
     spec::{AttrType, ByteOrder, DefinitionType, Extension},
 };
-use proc_macro2::Ident;
-use quote::format_ident;
+use proc_macro2::{Ident, TokenStream};
+use quote::{format_ident, quote};
 
 pub(crate) enum Kind {
     Scalar {
         reader: Ident,
         wire: Ident,
-    },
-    Enum {
-        reader: Ident,
-        wire: Ident,
-        def: String,
-        name: Ident,
+        target: Option<TokenStream>,
     },
     Str,
     Bytes,
@@ -33,6 +31,16 @@ pub(crate) struct Field {
     pub(crate) ident: Ident,
     pub(crate) kind: Kind,
     pub(crate) multi: bool,
+    pub(crate) optional: bool,
+    pub(crate) attrs: Vec<TokenStream>,
+    pub(crate) def: Option<String>,
+}
+
+pub(crate) fn record_name(rules: &Rules, set: &str) -> Result<Ident, Error> {
+    rules
+        .item(set, false)
+        .rename
+        .map_or_else(|| pascal(set), Ok)
 }
 
 pub(crate) fn unsupported(construct: &'static str, place: String) -> Error {
@@ -63,6 +71,8 @@ fn scalar(r#type: AttrType, big: bool) -> Option<(&'static str, &'static str)> {
 
 pub(crate) fn shape<X: Extension>(
     family: &Resolved<'_, X>,
+    rules: &Rules,
+    owners: &[&str],
     set: &str,
     x: &Attr<'_, X>,
 ) -> Result<Option<Field>, Error> {
@@ -99,7 +109,7 @@ pub(crate) fn shape<X: Extension>(
 
             Kind::Nest {
                 set: set.clone(),
-                record: pascal(set)?,
+                record: record_name(rules, set)?,
             }
         }
         AttrType::Uint
@@ -114,23 +124,10 @@ pub(crate) fn shape<X: Extension>(
         | AttrType::S64 => {
             let (reader, wire) =
                 scalar(r#type, big).ok_or_else(|| fail("byte-order on uint or sint"))?;
-            let (reader, wire) = (format_ident!("{reader}"), format_ident!("{wire}"));
-            let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
-
-            match x.property(|x| x.r#enum.as_ref()) {
-                Some(def)
-                    if !flags
-                        && family.definition(def).map(|x| x.r#type)
-                            == Some(DefinitionType::Enum) =>
-                {
-                    Kind::Enum {
-                        reader,
-                        wire,
-                        def: def.clone(),
-                        name: pascal(def)?,
-                    }
-                }
-                _ => Kind::Scalar { reader, wire },
+            Kind::Scalar {
+                reader: format_ident!("{reader}"),
+                wire: format_ident!("{wire}"),
+                target: None,
             }
         }
     };
@@ -141,11 +138,71 @@ pub(crate) fn shape<X: Extension>(
         return Err(fail("multi-attr flag"));
     }
 
+    let settings = rules.field(owners, name);
+    let mut def = None;
+
+    let kind = match (kind, settings.ty) {
+        (Kind::Scalar { reader, wire, .. }, Some((_, ty))) => Kind::Scalar {
+            reader,
+            wire,
+            target: Some(quote!(#ty)),
+        },
+        (_, Some((path, _))) => {
+            return Err(Error::Setting {
+                path,
+                problem: "field_type needs an integer attribute",
+            });
+        }
+        (Kind::Scalar { reader, wire, .. }, None) => {
+            let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+            let target = match x.property(|x| x.r#enum.as_ref()) {
+                Some(name)
+                    if !flags
+                        && family.definition(name).map(|x| x.r#type)
+                            == Some(DefinitionType::Enum) =>
+                {
+                    let item = rules.item(name, true);
+
+                    match item.extern_path {
+                        Some(path) => Some(quote!(#path)),
+                        None => {
+                            let ident = item.rename.map_or_else(|| pascal(name), Ok)?;
+
+                            def = Some(name.clone());
+
+                            Some(quote!(#ident))
+                        }
+                    }
+                }
+                _ => None,
+            };
+
+            Kind::Scalar {
+                reader,
+                wire,
+                target,
+            }
+        }
+        (kind, None) => kind,
+    };
+
+    if let Some(path) = settings.optional.clone()
+        && (multi || matches!(kind, Kind::Flag))
+    {
+        return Err(Error::Setting {
+            path,
+            problem: "optional needs an attribute that is not a flag or multi-attr",
+        });
+    }
+
     Ok(Some(Field {
         attr: name.clone(),
         number: x.value,
-        ident: snake(name)?,
+        ident: settings.rename.map_or_else(|| snake(name), Ok)?,
         kind,
         multi,
+        optional: settings.optional.is_some(),
+        attrs: settings.attrs,
+        def,
     }))
 }

@@ -1,7 +1,11 @@
 use crate::{
     Error,
-    generate::{Settings, generate},
+    generate::{Setting, Settings, generate},
     spec::{Extension, Spec},
+};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +19,15 @@ pub enum Unknown {
 pub struct Builder {
     operations: Option<Vec<String>>,
     unknown: Unknown,
+    rules: Vec<(String, Setting)>,
+    out_dir: Option<PathBuf>,
+}
+
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
+    move |e| Error::Io {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    }
 }
 
 pub fn configure() -> Builder {
@@ -34,12 +47,77 @@ impl Builder {
         self
     }
 
+    fn rule(mut self, path: impl Into<String>, x: Setting) -> Self {
+        self.rules.push((path.into(), x));
+        self
+    }
+
+    #[must_use]
+    pub fn rename(self, path: impl Into<String>, ident: impl Into<String>) -> Self {
+        self.rule(path, Setting::Rename(ident.into()))
+    }
+
+    #[must_use]
+    pub fn field_type(self, path: impl Into<String>, ty: impl Into<String>) -> Self {
+        self.rule(path, Setting::FieldType(ty.into()))
+    }
+
+    #[must_use]
+    pub fn optional(self, path: impl Into<String>) -> Self {
+        self.rule(path, Setting::Optional)
+    }
+
+    #[must_use]
+    pub fn type_attribute(self, path: impl Into<String>, attr: impl Into<String>) -> Self {
+        self.rule(path, Setting::TypeAttribute(attr.into()))
+    }
+
+    #[must_use]
+    pub fn field_attribute(self, path: impl Into<String>, attr: impl Into<String>) -> Self {
+        self.rule(path, Setting::FieldAttribute(attr.into()))
+    }
+
+    #[must_use]
+    pub fn extern_path(self, path: impl Into<String>, rust: impl Into<String>) -> Self {
+        self.rule(path, Setting::ExternPath(rust.into()))
+    }
+
+    #[must_use]
+    pub fn out_dir(mut self, x: impl Into<PathBuf>) -> Self {
+        self.out_dir = Some(x.into());
+        self
+    }
+
+    pub fn compile<X: Extension>(&self, spec: impl AsRef<Path>) -> Result<PathBuf, Error> {
+        let spec = spec.as_ref();
+        let text = std::fs::read_to_string(spec).map_err(io(spec))?;
+        let parsed: Spec<X> = text.parse()?;
+        let out = match &self.out_dir {
+            Some(x) => x.clone(),
+            None => std::env::var_os("OUT_DIR")
+                .map(PathBuf::from)
+                .ok_or(Error::OutDir)?,
+        };
+        let file = out.join(format!("{}.rs", parsed.name));
+
+        std::fs::write(&file, self.generate(&parsed)?).map_err(io(&file))?;
+        writeln!(
+            std::io::stdout(),
+            "cargo::rerun-if-changed={}",
+            spec.display()
+        )
+        .map_err(io(Path::new("stdout")))?;
+
+        Ok(file)
+    }
+
     pub fn generate<X: Extension>(&self, spec: &Spec<X>) -> Result<String, Error> {
         generate(
             spec,
             &Settings {
                 operations: self.operations.as_deref(),
                 unknown: self.unknown,
+                rules: &self.rules,
             },
         )
     }

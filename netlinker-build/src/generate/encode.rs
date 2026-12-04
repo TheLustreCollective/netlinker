@@ -15,13 +15,16 @@ fn put(set: &str, x: &Field, v: &TokenStream) -> TokenStream {
     };
 
     match &x.kind {
-        Kind::Scalar { reader, .. } => {
-            let call = scalar(&reader.to_string(), v.clone());
-
-            quote!(#call #fault)
-        }
-        Kind::Enum { reader, wire, .. } => {
-            let call = scalar(&reader.to_string(), quote!(#wire::from(#v)));
+        Kind::Scalar {
+            reader,
+            wire,
+            target,
+        } => {
+            let v = match target {
+                Some(_) => quote!(#wire::from(#v)),
+                None => v.clone(),
+            };
+            let call = scalar(&reader.to_string(), v);
 
             quote!(#call #fault)
         }
@@ -50,6 +53,15 @@ pub(crate) fn encode(name: &TokenStream, set: &str, fields: &[Field]) -> TokenSt
         let ident = &x.ident;
 
         let nest = matches!(x.kind, Kind::Nest { .. });
+
+        if x.optional {
+            let one = put(set, x, &quote!(x));
+
+            return match nest {
+                true => quote!(if let ::core::option::Option::Some(x) = &self.#ident { #one }),
+                false => quote!(if let ::core::option::Option::Some(x) = self.#ident { #one }),
+            };
+        }
 
         match (x.multi, nest) {
             (true, true) => {

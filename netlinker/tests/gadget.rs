@@ -6,6 +6,30 @@ pub mod lenient {
     include!("fixtures/gadget_lenient.rs");
 }
 
+pub mod tuned {
+    include!("fixtures/gadget_tuned.rs");
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Port(u16);
+
+impl TryFrom<u16> for Port {
+    type Error = u16;
+
+    fn try_from(x: u16) -> Result<Self, u16> {
+        match x {
+            0 => Err(x),
+            _ => Ok(Self(x)),
+        }
+    }
+}
+
+impl From<Port> for u16 {
+    fn from(x: Port) -> Self {
+        x.0
+    }
+}
+
 #[path = "support/gadget.rs"]
 mod support;
 
@@ -318,6 +342,72 @@ fn a_reply_to_a_request_without_one_refuses_attributes() {
         Err(Error::Unknown {
             set: "no reply",
             kind: 4
+        })
+    );
+}
+
+#[test]
+fn the_settings_rename_retype_and_relax_the_output() {
+    let x = device();
+    let bytes = get(&x).concat();
+    let tuned = tuned::Get::decode(&bytes).unwrap();
+
+    assert_eq!(<tuned::Widget as Family>::NAME, "gadget");
+    assert_eq!((tuned.port, tuned.count), (Port(443), x.counter));
+    assert_eq!(tuned.name, Some("eth0"));
+    assert_eq!(
+        tuned.link,
+        tuned::Peer {
+            peer: "up",
+            speed: 10
+        }
+    );
+    assert_eq!(
+        tuned::Status::decode(
+            &stat(&Stat {
+                id: 1,
+                mode: Mode::Gone,
+                counter: 2
+            })
+            .concat()
+        ),
+        Ok(tuned::Status {
+            id: 1,
+            mode: Mode::Gone,
+            count: 2
+        })
+    );
+}
+
+#[test]
+fn an_optional_attribute_may_be_absent_in_a_reply_and_a_request() {
+    let mut xs = get(&device());
+    let mut buf = vec![];
+
+    xs.remove(1);
+
+    assert_eq!(tuned::Get::decode(&xs.concat()).map(|x| x.name), Ok(None));
+
+    tuned::GetDumpRequest { name: None }
+        .encode(&mut buf)
+        .unwrap();
+
+    assert_eq!(buf, []);
+}
+
+#[test]
+fn a_field_type_that_refuses_a_value_is_an_error_that_names_the_attribute() {
+    let bytes = get(&Get {
+        port: 0,
+        ..device()
+    })
+    .concat();
+
+    assert_eq!(
+        tuned::Get::decode(&bytes),
+        Err(Error::Refused {
+            set: "device",
+            attr: "port"
         })
     );
 }

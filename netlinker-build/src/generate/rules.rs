@@ -1,0 +1,209 @@
+use crate::Error;
+use core::{cell::Cell, str::FromStr};
+use proc_macro2::{Ident, TokenStream};
+
+#[derive(Clone, Debug)]
+pub(crate) enum Setting {
+    Rename(String),
+    FieldType(String),
+    Optional,
+    TypeAttribute(String),
+    FieldAttribute(String),
+    ExternPath(String),
+}
+
+enum Path {
+    Family,
+    Item(String),
+    Field(String, String),
+}
+
+enum Rule {
+    Rename(Ident),
+    FieldType(syn::Type),
+    Optional,
+    TypeAttribute(TokenStream),
+    FieldAttribute(TokenStream),
+    ExternPath(syn::Path),
+}
+
+struct Entry {
+    text: String,
+    path: Path,
+    rule: Rule,
+    used: Cell<bool>,
+}
+
+pub(crate) struct Rules {
+    entries: Vec<Entry>,
+}
+
+#[derive(Default)]
+pub(crate) struct FieldRules {
+    pub(crate) rename: Option<Ident>,
+    pub(crate) ty: Option<(String, syn::Type)>,
+    pub(crate) optional: Option<String>,
+    pub(crate) attrs: Vec<TokenStream>,
+}
+
+#[derive(Default)]
+pub(crate) struct ItemRules {
+    pub(crate) rename: Option<Ident>,
+    pub(crate) attrs: Vec<TokenStream>,
+    pub(crate) extern_path: Option<syn::Path>,
+}
+
+fn problem(text: &str, problem: &'static str) -> Error {
+    Error::Setting {
+        path: text.to_owned(),
+        problem,
+    }
+}
+
+fn path(text: &str) -> Result<Path, Error> {
+    let fail = || problem(text, "a path is `.`, `<set|op>` or `<set|op>.<attribute>`");
+
+    match text.split('.').collect::<Vec<_>>().as_slice() {
+        ["", ""] => Ok(Path::Family),
+        [""] => Err(fail()),
+        [item] => Ok(Path::Item((*item).to_owned())),
+        ["", _] | [_, ""] => Err(fail()),
+        [item, attr] => Ok(Path::Field((*item).to_owned(), (*attr).to_owned())),
+        _ => Err(fail()),
+    }
+}
+
+fn attributes(text: &str, value: &str) -> Result<TokenStream, Error> {
+    let bad = || {
+        problem(
+            text,
+            "the value is not an outer attribute such as `#[derive(Eq)]`",
+        )
+    };
+    let tokens = TokenStream::from_str(value).map_err(|_| bad())?;
+
+    syn::parse::Parser::parse2(syn::Attribute::parse_outer, tokens.clone())
+        .map(|_| tokens)
+        .map_err(|_| bad())
+}
+
+fn rule(text: &str, path: &Path, setting: &Setting) -> Result<Rule, Error> {
+    let field = matches!(path, Path::Field(..));
+    let item = matches!(path, Path::Item(_));
+
+    Ok(match setting {
+        Setting::Rename(x) => Rule::Rename(
+            syn::parse_str(x)
+                .map_err(|_| problem(text, "the new name is not a Rust identifier"))?,
+        ),
+        Setting::FieldType(x) if field => Rule::FieldType(
+            syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust type"))?,
+        ),
+        Setting::Optional if field => Rule::Optional,
+        Setting::FieldAttribute(x) if field => Rule::FieldAttribute(attributes(text, x)?),
+        Setting::TypeAttribute(x) if !field => Rule::TypeAttribute(attributes(text, x)?),
+        Setting::ExternPath(x) if item => Rule::ExternPath(
+            syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust path"))?,
+        ),
+        Setting::FieldType(_) | Setting::Optional | Setting::FieldAttribute(_) => {
+            return Err(problem(
+                text,
+                "this setting needs a `<set|op>.<attribute>` path",
+            ));
+        }
+        Setting::TypeAttribute(_) => {
+            return Err(problem(text, "this setting needs a `.` or `<set|op>` path"));
+        }
+        Setting::ExternPath(_) => {
+            return Err(problem(text, "this setting needs the path of a definition"));
+        }
+    })
+}
+
+impl Rules {
+    pub(crate) fn new(settings: &[(String, Setting)]) -> Result<Self, Error> {
+        let entries = settings
+            .iter()
+            .map(|(text, setting)| {
+                let path = path(text)?;
+
+                Ok(Entry {
+                    rule: rule(text, &path, setting)?,
+                    text: text.clone(),
+                    path,
+                    used: Cell::new(false),
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+
+        Ok(Self { entries })
+    }
+
+    fn matching(&self, f: impl Fn(&Path) -> bool) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(move |x| f(&x.path))
+    }
+
+    pub(crate) fn family(&self) -> Option<Ident> {
+        self.matching(|x| matches!(x, Path::Family))
+            .filter_map(|x| match &x.rule {
+                Rule::Rename(name) => {
+                    x.used.set(true);
+
+                    Some(name.clone())
+                }
+                _ => None,
+            })
+            .last()
+    }
+
+    pub(crate) fn item(&self, owner: &str, definition: bool) -> ItemRules {
+        let mut out = ItemRules::default();
+
+        for x in self.matching(|x| match x {
+            Path::Family => true,
+            Path::Item(x) => x == owner,
+            Path::Field(..) => false,
+        }) {
+            match (&x.path, &x.rule) {
+                (Path::Item(_), Rule::Rename(name)) => out.rename = Some(name.clone()),
+                (Path::Item(_), Rule::ExternPath(path)) if definition => {
+                    out.extern_path = Some(path.clone());
+                }
+                (_, Rule::TypeAttribute(attrs)) => out.attrs.push(attrs.clone()),
+                _ => continue,
+            }
+
+            x.used.set(true);
+        }
+
+        out
+    }
+
+    pub(crate) fn field(&self, owners: &[&str], attr: &str) -> FieldRules {
+        let mut out = FieldRules::default();
+
+        for x in self.matching(|x| match x {
+            Path::Field(owner, a) => a == attr && owners.contains(&owner.as_str()),
+            Path::Family | Path::Item(_) => false,
+        }) {
+            match &x.rule {
+                Rule::Rename(name) => out.rename = Some(name.clone()),
+                Rule::FieldType(ty) => out.ty = Some((x.text.clone(), ty.clone())),
+                Rule::Optional => out.optional = Some(x.text.clone()),
+                Rule::FieldAttribute(attrs) => out.attrs.push(attrs.clone()),
+                Rule::TypeAttribute(_) | Rule::ExternPath(_) => continue,
+            }
+
+            x.used.set(true);
+        }
+
+        out
+    }
+
+    pub(crate) fn unused(&self) -> Result<(), Error> {
+        match self.entries.iter().find(|x| !x.used.get()) {
+            Some(x) => Err(problem(&x.text, "the path matches nothing in the output")),
+            None => Ok(()),
+        }
+    }
+}
