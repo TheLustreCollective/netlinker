@@ -1,6 +1,6 @@
 use crate::{Error, Fault};
 
-const HEADER: usize = 4;
+pub(crate) const HEADER: usize = 4;
 const TYPE_MASK: u16 = 0x3fff;
 
 pub(crate) const fn align(len: usize) -> usize {
