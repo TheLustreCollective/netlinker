@@ -5,8 +5,8 @@ edition.workspace = true
 keywords = ["netlink", "genetlink", "ynl", "codegen"]
 license.workspace = true
 name = "netlinker-build"
-publish.workspace = true
 readme = "README.md"
+repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
 
