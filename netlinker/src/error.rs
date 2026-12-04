@@ -92,6 +92,10 @@ pub enum Error {
     },
     #[error("the dump changed while it ran: start it again")]
     Interrupted,
+    #[error("netlink message type {kind} was not expected here")]
+    Unexpected { kind: u16 },
+    #[error("a request of {len} bytes does not fit in a netlink message")]
+    Oversize { len: usize },
 }
 
 fn text(x: Option<&str>) -> String {

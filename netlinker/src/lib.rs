@@ -1,13 +1,16 @@
 #![doc = include_str!("../README.md")]
 
 mod attrs;
+mod client;
 mod error;
 mod family;
 mod slot;
+mod wire;
 mod write;
 
 pub use crate::{
     attrs::{Attr, Attrs},
+    client::{Client, Replies, Transport},
     error::{Error, Fault, convert},
     family::{Decode, Do, Dump, Encode, Family, Request},
     slot::{List, Slot},
