@@ -1,9 +1,9 @@
-mod counts;
-
 use clap::Parser as _;
-use counts::{Error as CountError, ITERATIONS, Id, Row};
 use hotpath::{Format, HotpathGuardBuilder, json::JsonReport};
-use netlinker_bench::{get, routine, set, stat};
+use netlinker_bench::{
+    counts::{self, Error as CountError, ITERATIONS, Id, Row},
+    get, routine, set, stat,
+};
 use std::{
     hint::black_box,
     io::Write as _,

@@ -1,9 +1,6 @@
-#[path = "../benches/decode/counts.rs"]
-mod counts;
-
-use counts::{Id, Row, count, gate};
 use hotpath::json::JsonReport;
 use insta::assert_snapshot;
+use netlinker_bench::counts::{Id, Row, count, gate};
 
 fn committed() -> Vec<Row> {
     serde_json::from_str(include_str!("../benches/decode/counts.json"))

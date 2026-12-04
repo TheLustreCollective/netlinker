@@ -2,19 +2,19 @@ use hotpath::json::JsonReport;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
-pub(crate) const ITERATIONS: u64 = 10;
+pub const ITERATIONS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Id {
+pub enum Id {
     DecodeStat,
     DecodeGet,
     EncodeSet,
 }
 
 impl Id {
-    pub(crate) const ALL: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
+    pub const ALL: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
 
-    pub(crate) fn routine(self) -> &'static str {
+    fn routine(self) -> &'static str {
         match self {
             Self::DecodeStat => "netlinker_bench::routine::decode_stat",
             Self::DecodeGet => "netlinker_bench::routine::decode_get",
@@ -22,7 +22,7 @@ impl Id {
         }
     }
 
-    pub(crate) fn allocations(self) -> u64 {
+    fn allocations(self) -> u64 {
         match self {
             Self::DecodeStat | Self::EncodeSet => 0,
             Self::DecodeGet => 3,
@@ -52,13 +52,13 @@ impl FromStr for Id {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Row {
-    pub(crate) name: String,
-    pub(crate) value: u64,
+pub struct Row {
+    pub name: String,
+    pub value: u64,
 }
 
 impl Row {
-    pub(crate) fn new(id: Id, value: u64) -> Self {
+    pub fn new(id: Id, value: u64) -> Self {
         Self {
             name: format!("{id}/alloc_count"),
             value,
@@ -66,7 +66,7 @@ impl Row {
     }
 }
 
-pub(crate) fn count(report: &JsonReport, id: Id) -> Result<u64, Error> {
+pub fn count(report: &JsonReport, id: Id) -> Result<u64, Error> {
     let routine = id.routine();
 
     let entry = report
@@ -91,7 +91,7 @@ pub(crate) fn count(report: &JsonReport, id: Id) -> Result<u64, Error> {
     })
 }
 
-pub(crate) fn gate(rows: &[Row]) -> Vec<Row> {
+pub fn gate(rows: &[Row]) -> Vec<Row> {
     Id::ALL
         .into_iter()
         .map(|id| Row::new(id, id.allocations() * ITERATIONS))
@@ -100,7 +100,7 @@ pub(crate) fn gate(rows: &[Row]) -> Vec<Row> {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum Error {
+pub enum Error {
     #[error("{0} is not a decode bench id")]
     UnknownId(String),
     #[error("the report has no allocation section")]

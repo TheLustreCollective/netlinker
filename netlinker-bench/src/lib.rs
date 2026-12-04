@@ -1,3 +1,5 @@
+pub mod counts;
+
 use netlinker::{Decode, Encode, Error};
 use netlinker_fixtures::strict::{Get, Link, Mode, SetRequest, Stat};
 use std::hint::black_box;
