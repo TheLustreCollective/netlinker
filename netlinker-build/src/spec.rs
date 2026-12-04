@@ -219,13 +219,28 @@ operations:
             panic!("two attributes");
         };
 
-        assert_eq!(set.name_prefix.as_deref(), Some("sample-device-"));
-        assert_eq!(set.attr_cnt_name.as_deref(), Some("__sample-device-max"));
-        assert_eq!(id.r#type, Some(AttrType::U32));
-        assert_eq!(id.checks.as_ref().unwrap().max, Some(Literal::Int(100)));
-        assert_eq!(id.checks.as_ref().unwrap().unterminated_ok, Some(true));
-        assert_eq!(x.operations.enum_name, Some(Some("sample-cmd".to_owned())));
-        assert_eq!(x.version, Some(2));
+        let checks = id.checks.as_ref().unwrap();
+
+        assert_eq!(
+            (
+                set.name_prefix.as_deref(),
+                set.attr_cnt_name.as_deref(),
+                id.r#type,
+                &checks.max,
+                checks.unterminated_ok,
+                &x.operations.enum_name,
+                x.version,
+            ),
+            (
+                Some("sample-device-"),
+                Some("__sample-device-max"),
+                Some(AttrType::U32),
+                &Some(Literal::Int(100)),
+                Some(true),
+                &Some(Some("sample-cmd".to_owned())),
+                Some(2),
+            )
+        );
     }
 
     #[test]
@@ -236,8 +251,13 @@ operations:
             panic!("one definition");
         };
 
-        assert_eq!(mode.enum_name, Some(None));
-        assert_eq!(x.attribute_sets.first().unwrap().enum_name, None);
+        assert_eq!(
+            (
+                &mode.enum_name,
+                &x.attribute_sets.first().unwrap().enum_name
+            ),
+            (&Some(None), &None)
+        );
     }
 
     #[test]
@@ -253,17 +273,15 @@ operations:
             .collect();
 
         assert_eq!(
-            values,
-            [("idle", 1), ("busy", 2), ("gone", 9), ("last", 10)]
-        );
-
-        assert_eq!(
-            mode.entries.as_deref().unwrap().get(1),
-            Some(&Entry {
-                name: "busy".to_owned(),
-                value: None,
-                doc: Some("Busy.".to_owned()),
-            })
+            (values, mode.entries.as_deref().unwrap().get(1)),
+            (
+                vec![("idle", 1), ("busy", 2), ("gone", 9), ("last", 10)],
+                Some(&Entry {
+                    name: "busy".to_owned(),
+                    value: None,
+                    doc: Some("Busy.".to_owned()),
+                })
+            )
         );
     }
 

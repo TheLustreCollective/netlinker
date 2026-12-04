@@ -147,7 +147,9 @@ proptest! {
         let spec: Spec = text.parse().unwrap();
         let out = configure().generate(&spec);
 
-        prop_assert!(out.is_ok(), "{text}\n{out:?}");
-        prop_assert!(syn::parse_file(&out.unwrap_or_default()).is_ok());
+        prop_assert!(
+            matches!(out.as_deref().map(syn::parse_file), Ok(Ok(_))),
+            "{text}\n{out:?}"
+        );
     }
 }
