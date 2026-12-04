@@ -130,6 +130,10 @@ mod tests {
         x.put(Ok(())).unwrap();
 
         assert!(x.present());
+    }
+
+    #[test]
+    fn a_new_flag_is_absent() {
         assert!(!Slot::<()>::new("import", "inactive").present());
     }
 
