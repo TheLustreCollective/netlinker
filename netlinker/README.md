@@ -112,6 +112,22 @@ The socket is the plain socket of `netlink-sys` under a Tokio `AsyncFd`, so
 `Error::NoRuntime`. The socket has extended acks on, so a kernel error comes
 with its text, and capped acks on, so an error does not echo the request.
 
+`Client::connect_with` opens the socket with `SocketOptions`. A large dump can
+need a receive buffer larger than the kernel default (`net.core.rmem_default`),
+or a read fails with `ENOBUFS`:
+
+```rust,ignore
+use netlinker::{Client, SocketOptions};
+
+let mut genl = Client::connect_with(SocketOptions::default().receive_buffer(4 << 20))?;
+let bytes = genl.transport().receive_buffer()?;
+```
+
+The socket asks first with `SO_RCVBUFFORCE`, which needs `CAP_NET_ADMIN`.
+Without that capability it asks with `SO_RCVBUF`, and the kernel caps the size
+at `net.core.rmem_max` with no error. `Socket::receive_buffer` gives the size
+that the socket got. Linux reports twice the size that was set.
+
 Each datagram takes two system calls. The first peeks at the datagram for its
 length, and the second reads it into the receive buffer of the client, which
 grows to that length when it is too short. No datagram gets a buffer of its

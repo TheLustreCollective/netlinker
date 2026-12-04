@@ -12,7 +12,7 @@ mod wire;
 mod write;
 
 #[cfg(all(feature = "transport", target_os = "linux"))]
-pub use crate::socket::Socket;
+pub use crate::socket::{Socket, SocketOptions};
 pub use crate::{
     attrs::{Attr, Attrs},
     client::{Client, Replies, Transport},
