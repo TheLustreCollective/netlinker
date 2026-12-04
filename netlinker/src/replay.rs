@@ -231,9 +231,10 @@ impl Transport for Replay {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Client, Error, Replay, Sent, put, put_str,
-        toy::{Get, Name, Ping},
+        Client, Error, Replay, Sent, Transport as _, put, put_str,
+        toy::{Get, Name, Ping, names, step, steps},
     };
+    use test_case::test_case;
 
     const TOY: u16 = 0x20;
     const CTRL: u16 = 0x10;
@@ -255,31 +256,40 @@ mod tests {
         }
     }
 
-    async fn names(client: &mut Client<Replay>) -> Result<Vec<String>, Error> {
-        let mut xs = client.dump(&Get).await?;
-        let mut names = vec![];
-
-        while let Some(x) = xs.next().await? {
-            names.push(x.0.to_owned());
-        }
-
-        Ok(names)
-    }
-
     #[tokio::test]
-    async fn a_do_gets_its_reply_and_the_replay_keeps_the_requests() {
+    async fn a_do_gets_its_reply() {
         let mut kernel = Replay::default();
 
-        kernel.family(TOY).reply(&Name("a")).unwrap().ack();
+        kernel.family(TOY).reply(&Name("a")).unwrap();
 
         let mut client = Client::new(kernel);
 
         assert_eq!(client.call(&Get).await, Ok(Name("a")));
-        assert_eq!(client.call(&Ping).await, Ok(()));
+    }
 
+    #[tokio::test]
+    async fn a_do_with_no_reply_gets_its_ack() {
+        let mut kernel = Replay::default();
+
+        kernel.family(TOY).ack();
+
+        let mut client = Client::new(kernel);
+
+        assert_eq!(client.call(&Ping).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn the_replay_keeps_the_requests() {
+        let mut kernel = Replay::default();
         let mut ping = vec![];
 
+        kernel.family(TOY).reply(&Name("a")).unwrap().ack();
         put(&mut ping, 1, &[7]).unwrap();
+
+        let mut client = Client::new(kernel);
+
+        client.call(&Get).await.unwrap();
+        client.call(&Ping).await.unwrap();
 
         assert_eq!(
             client.transport().requests(),
@@ -301,14 +311,13 @@ mod tests {
         );
     }
 
+    #[test_case(Some("no such zone") ; "with a text")]
+    #[test_case(None ; "with no text")]
     #[tokio::test]
-    async fn an_error_carries_its_errno_and_its_text() {
+    async fn an_error_carries_its_errno_and_its_text(text: Option<&str>) {
         let mut kernel = Replay::default();
 
-        kernel
-            .family(TOY)
-            .error(ENOENT, Some("no such zone"))
-            .error(ENOENT, None);
+        kernel.family(TOY).error(ENOENT, text);
 
         let mut client = Client::new(kernel);
 
@@ -316,21 +325,12 @@ mod tests {
             client.call(&Ping).await,
             Err(Error::Kernel {
                 errno: ENOENT,
-                message: Some("no such zone".to_owned()),
-            })
-        );
-
-        assert_eq!(
-            client.call(&Ping).await,
-            Err(Error::Kernel {
-                errno: ENOENT,
-                message: None,
+                message: text.map(str::to_owned),
             })
         );
     }
 
-    #[tokio::test]
-    async fn a_dump_gives_its_records_over_the_parts_as_given() {
+    fn three() -> Replay {
         let mut kernel = Replay::default();
 
         kernel
@@ -338,12 +338,24 @@ mod tests {
             .dump(&[&[Name("a"), Name("b")], &[], &[Name("c")]])
             .unwrap();
 
-        let mut client = Client::new(kernel);
+        kernel
+    }
+
+    #[tokio::test]
+    async fn a_dump_gives_its_records_over_the_parts_as_given() {
+        let mut client = Client::new(three());
 
         assert_eq!(
             names(&mut client).await,
             Ok(vec!["a".into(), "b".into(), "c".into()])
         );
+    }
+
+    #[tokio::test]
+    async fn a_dump_request_carries_the_dump_flags() {
+        let mut client = Client::new(three());
+
+        names(&mut client).await.unwrap();
 
         assert_eq!(
             client.transport().requests().last().map(|x| x.flags),
@@ -358,11 +370,11 @@ mod tests {
         kernel.family(TOY).interrupted(&[&[Name("a")]]).unwrap();
 
         let mut client = Client::new(kernel);
-        let mut xs = client.dump(&Get).await.unwrap();
 
-        assert_eq!(xs.next().await, Ok(Some(Name("a"))));
-        assert_eq!(xs.next().await, Err(Error::Interrupted));
-        assert_eq!(xs.next().await, Ok(None));
+        assert_eq!(
+            steps(&mut client, 3).await,
+            Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)])
+        );
     }
 
     #[tokio::test]
@@ -399,29 +411,22 @@ mod tests {
         );
     }
 
+    #[test_case(&[], 16, 0 ; "no netlink header")]
+    #[test_case(&[16, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 20, 16 ; "no generic header")]
     #[tokio::test]
-    async fn a_request_shorter_than_its_headers_is_an_error() {
+    async fn a_request_shorter_than_its_headers_is_an_error(
+        datagram: &[u8],
+        need: usize,
+        have: usize,
+    ) {
         let mut kernel = Replay::default();
 
         assert_eq!(
-            crate::Transport::send(&mut kernel, &[]).await,
+            kernel.send(datagram).await,
             Err(Error::Truncated {
                 set: "generic netlink request",
-                need: 16,
-                have: 0,
-            })
-        );
-
-        assert_eq!(
-            crate::Transport::send(
-                &mut kernel,
-                &[16, 0, 0, 0, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-            )
-            .await,
-            Err(Error::Truncated {
-                set: "generic netlink request",
-                need: 20,
-                have: 16,
+                need,
+                have,
             })
         );
     }

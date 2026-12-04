@@ -118,6 +118,7 @@ impl From<std::io::Error> for Error {
 #[cfg(test)]
 mod tests {
     use crate::{Error, Fault, convert};
+    use test_case::test_case;
 
     #[test]
     fn a_fault_at_an_attribute_names_it() {
@@ -145,22 +146,18 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_kernel_error_shows_its_errno_and_the_text_when_it_came() {
-        let x = |message: Option<&str>| {
-            Error::Kernel {
-                errno: 2,
-                message: message.map(str::to_owned),
-            }
-            .to_string()
+    #[test_case(None, "the kernel refused the request: errno 2" ; "with no text")]
+    #[test_case(Some("no such zone"), "the kernel refused the request: errno 2, no such zone" ; "with a text")]
+    fn a_kernel_error_shows_its_errno_and_the_text_when_it_came(
+        message: Option<&str>,
+        shown: &str,
+    ) {
+        let x = Error::Kernel {
+            errno: 2,
+            message: message.map(str::to_owned),
         };
 
-        assert_eq!(x(None), "the kernel refused the request: errno 2");
-
-        assert_eq!(
-            x(Some("no such zone")),
-            "the kernel refused the request: errno 2, no such zone"
-        );
+        assert_eq!(x.to_string(), shown);
     }
 
     #[test]
@@ -168,7 +165,6 @@ mod tests {
         const ENOBUFS: i32 = 105;
 
         let x = Error::from(std::io::Error::from_raw_os_error(ENOBUFS));
-        let closed = Error::from(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
 
         assert!(matches!(
             x,
@@ -177,8 +173,13 @@ mod tests {
                 ..
             }
         ));
+    }
 
-        assert_eq!(closed.to_string(), "transport: broken pipe");
+    #[test]
+    fn an_io_error_with_no_os_errno_shows_its_kind() {
+        let x = Error::from(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+
+        assert_eq!(x.to_string(), "transport: broken pipe");
     }
 
     #[test]

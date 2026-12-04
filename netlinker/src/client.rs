@@ -252,9 +252,10 @@ impl<T: Transport, R: Dump> Replies<'_, T, R> {
 mod tests {
     use crate::{
         Client, Error, Replies, Transport, put, put_str,
-        toy::{Beat, Get, Name, Ping},
+        toy::{Beat, Get, Name, Ping, names, step, steps},
     };
     use std::collections::VecDeque;
+    use test_case::test_case;
 
     const TOY: u16 = 0x20;
     const DRUM: u16 = 0x21;
@@ -395,17 +396,6 @@ mod tests {
         })
     }
 
-    async fn names(client: &mut Client<Wire>) -> Result<Vec<String>, Error> {
-        let mut xs = client.dump(&Get).await?;
-        let mut names = vec![];
-
-        while let Some(x) = xs.next().await? {
-            names.push(x.0.to_owned());
-        }
-
-        Ok(names)
-    }
-
     fn header(datagram: &[u8]) -> (u16, u16, u32, [u8; 2]) {
         let x = |at: usize| datagram.get(at).copied().unwrap();
 
@@ -469,7 +459,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_request_carries_family_command_version_and_flags() {
+    async fn each_request_carries_family_flags_sequence_command_and_version() {
         let mut client = kernel([ack(2), done(3, 0, 0, None)]);
 
         client.call(&Ping).await.unwrap();
@@ -485,6 +475,13 @@ mod tests {
                 (TOY, REQUEST | DUMP, 3, [2, 1]),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_request_carries_its_payload_after_the_headers() {
+        let mut client = kernel([ack(2)]);
+
+        client.call(&Ping).await.unwrap();
 
         assert_eq!(
             client.transport.sent.get(1).map(|x| x.get(20..)),
@@ -493,17 +490,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_lookup_asks_for_the_family_by_name_once() {
+    async fn the_lookup_runs_once_for_a_family() {
         let mut client = kernel([ack(2), ack(3)]);
 
         client.call(&Ping).await.unwrap();
         client.call(&Ping).await.unwrap();
 
+        let sent: Vec<_> = client.transport.sent.iter().map(|x| header(x).0).collect();
+
+        assert_eq!(sent, [CTRL, TOY, TOY]);
+    }
+
+    #[tokio::test]
+    async fn the_lookup_asks_for_the_family_by_its_name() {
+        let mut client = kernel([ack(2)]);
         let mut name = vec![];
 
+        client.call(&Ping).await.unwrap();
         put_str(&mut name, 2, "toy").unwrap();
-
-        assert_eq!(client.transport.sent.len(), 3);
 
         assert_eq!(
             client.transport.sent.first().map(|x| x.get(20..)),
@@ -519,13 +523,26 @@ mod tests {
         client.call(&Beat).await.unwrap();
         client.call(&Ping).await.unwrap();
 
-        let sent: Vec<_> = client.transport.sent.iter().map(|x| header(x).0).collect();
+        let sent: Vec<_> = client
+            .transport
+            .sent
+            .iter()
+            .map(|x| {
+                let (family, _, _, command) = header(x);
 
-        assert_eq!(sent, [CTRL, TOY, CTRL, DRUM, TOY]);
+                (family, command)
+            })
+            .collect();
 
         assert_eq!(
-            client.transport.sent.get(3).map(|x| header(x).3),
-            Some([4, 3])
+            sent,
+            [
+                (CTRL, [3, 2]),
+                (TOY, [1, 1]),
+                (CTRL, [3, 2]),
+                (DRUM, [4, 3]),
+                (TOY, [1, 1]),
+            ]
         );
     }
 
@@ -545,32 +562,26 @@ mod tests {
         );
     }
 
+    #[test_case(0, None, None ; "a bare status")]
+    #[test_case(ACK_TLVS, Some("no such zone"), Some("no such zone") ; "a text after the whole request")]
+    #[test_case(ACK_TLVS | CAPPED, Some("no such zone"), Some("no such zone") ; "a text after a capped request")]
+    #[test_case(CAPPED, Some("no such zone"), None ; "a text with no flag for it")]
+    #[test_case(ACK_TLVS, None, None ; "a flag with no text")]
     #[tokio::test]
-    async fn a_kernel_error_carries_its_errno_and_its_text_when_it_came() {
-        let cases = [
-            (0, None, None),
-            (ACK_TLVS, Some("no such zone"), Some("no such zone")),
-            (
-                ACK_TLVS | CAPPED,
-                Some("no such zone"),
-                Some("no such zone"),
-            ),
-            (CAPPED, Some("no such zone"), None),
-            (ACK_TLVS, None, None),
-        ];
+    async fn a_kernel_error_carries_its_errno_and_its_text_when_it_came(
+        flags: u16,
+        text: Option<&str>,
+        message: Option<&str>,
+    ) {
+        let mut client = kernel([error(2, EINVAL, flags, text)]);
 
-        for (flags, text, message) in cases {
-            let mut client = kernel([error(2, EINVAL, flags, text)]);
-
-            assert_eq!(
-                client.call(&Ping).await,
-                Err(Error::Kernel {
-                    errno: EINVAL,
-                    message: message.map(str::to_owned),
-                }),
-                "flags {flags:#x}"
-            );
-        }
+        assert_eq!(
+            client.call(&Ping).await,
+            Err(Error::Kernel {
+                errno: EINVAL,
+                message: message.map(str::to_owned),
+            })
+        );
     }
 
     #[tokio::test]
@@ -581,15 +592,17 @@ mod tests {
             [record(2, "d"), done(2, 0, 0, None)].concat(),
         ]);
 
-        let mut xs = client.dump(&Get).await.unwrap();
-        let mut names = vec![];
-
-        while let Some(x) = xs.next().await.unwrap() {
-            names.push(x.0.to_owned());
-        }
-
-        assert_eq!(names, ["a", "b", "c", "d"]);
-        assert_eq!(xs.next().await, Ok(None));
+        assert_eq!(
+            steps(&mut client, 6).await,
+            Ok(vec![
+                step("a"),
+                step("b"),
+                step("c"),
+                step("d"),
+                Ok(None),
+                Ok(None)
+            ])
+        );
     }
 
     #[tokio::test]
@@ -611,7 +624,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_error_message_ends_a_dump() {
-        let mut client = kernel([error(2, EINVAL, 0, None), ack(3)]);
+        let mut client = kernel([error(2, EINVAL, 0, None)]);
 
         assert_eq!(
             names(&mut client).await,
@@ -620,6 +633,13 @@ mod tests {
                 message: None,
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_request_after_an_error_message_needs_no_drain() {
+        let mut client = kernel([error(2, EINVAL, 0, None), ack(3)]);
+
+        _ = names(&mut client).await;
 
         assert_eq!(client.call(&Ping).await, Ok(()));
     }
@@ -636,28 +656,43 @@ mod tests {
             done(2, 0, DUMP_INTR, None),
         ]);
 
-        let mut xs = client.dump(&Get).await.unwrap();
-
-        assert_eq!(xs.next().await, Ok(Some(Name("a"))));
-        assert_eq!(xs.next().await, Err(Error::Interrupted));
-        assert_eq!(xs.next().await, Ok(Some(Name("c"))));
-        assert_eq!(xs.next().await, Err(Error::Interrupted));
-        assert_eq!(xs.next().await, Ok(None));
+        assert_eq!(
+            steps(&mut client, 5).await,
+            Ok(vec![
+                step("a"),
+                Err(Error::Interrupted),
+                step("c"),
+                Err(Error::Interrupted),
+                Ok(None)
+            ])
+        );
     }
 
-    #[tokio::test]
-    async fn a_left_dump_is_drained_before_the_next_request() {
-        let mut client = kernel([
+    fn left() -> Client<Wire> {
+        kernel([
             [record(2, "a"), record(2, "b")].concat(),
             [record(2, "c"), record_flags(2, "d", DUMP_INTR)].concat(),
             done(2, -EINVAL, 0, None),
             ack(3),
-        ]);
+        ])
+    }
 
-        let mut xs = client.dump(&Get).await.unwrap();
+    #[tokio::test]
+    async fn a_left_dump_is_drained_before_the_next_request() {
+        let mut client = left();
 
-        assert_eq!(xs.next().await, Ok(Some(Name("a"))));
+        client.dump(&Get).await.unwrap().next().await.unwrap();
+
         assert_eq!(client.call(&Ping).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_drain_reads_each_datagram_of_the_left_dump() {
+        let mut client = left();
+
+        client.dump(&Get).await.unwrap().next().await.unwrap();
+        client.call(&Ping).await.unwrap();
+
         assert!(client.transport.incoming.is_empty());
     }
 
@@ -695,86 +730,56 @@ mod tests {
         Error::Truncated { set, need, have }
     }
 
-    #[tokio::test]
-    async fn a_malformed_answer_to_a_do_is_an_error() {
-        let mut short_len = record(2, "a");
+    fn short_len() -> Vec<u8> {
+        let mut x = record(2, "a");
 
-        if let Some(x) = short_len.first_mut() {
+        if let Some(x) = x.first_mut() {
             *x = 8;
         }
 
-        let cases = [
-            (
-                record(2, "a").get(..20).unwrap().to_vec(),
-                truncated("netlink message", 28, 20),
-            ),
-            (short_len, truncated("netlink message", 16, 8)),
-            (
-                [&record(2, "a")[..], &[1, 2, 3]].concat(),
-                truncated("netlink message", 16, 3),
-            ),
-            (
-                message(TOY, 0, 2, &[1, 1]),
-                truncated("generic netlink message", 4, 2),
-            ),
-            (
-                message(ERROR, 0, 2, &[0, 0]),
-                truncated("kernel status", 4, 2),
-            ),
-            (
-                message(ERROR, ACK_TLVS, 2, &(-EINVAL).to_ne_bytes()),
-                truncated("kernel status", 20, 4),
-            ),
-            (
-                message(
-                    ERROR,
-                    ACK_TLVS,
-                    2,
-                    &[&(-EINVAL).to_ne_bytes()[..], &[0; 4]].concat(),
-                ),
-                truncated("kernel status", 20, 8),
-            ),
-            (
-                message(DONE, 0, 2, &0_i32.to_ne_bytes()),
-                Error::Unexpected { kind: DONE },
-            ),
-        ];
+        x
+    }
 
-        for (datagram, e) in cases {
-            let mut client = kernel([datagram]);
+    fn header_only() -> Vec<u8> {
+        record(2, "a").get(..20).unwrap().to_vec()
+    }
 
-            assert_eq!(client.call(&Get).await, Err(e));
-        }
+    #[test_case(header_only(), truncated("netlink message", 28, 20) ; "a length past the end")]
+    #[test_case(short_len(), truncated("netlink message", 16, 8) ; "a length shorter than the header")]
+    #[test_case([&record(2, "a")[..], &[1, 2, 3]].concat(), truncated("netlink message", 16, 3) ; "a tail shorter than a header")]
+    #[test_case(message(TOY, 0, 2, &[1, 1]), truncated("generic netlink message", 4, 2) ; "a short generic header")]
+    #[test_case(message(ERROR, 0, 2, &[0, 0]), truncated("kernel status", 4, 2) ; "a short status")]
+    #[test_case(message(ERROR, ACK_TLVS, 2, &(-EINVAL).to_ne_bytes()), truncated("kernel status", 20, 4) ; "attributes with no request header")]
+    #[test_case(message(ERROR, ACK_TLVS, 2, &[&(-EINVAL).to_ne_bytes()[..], &[0; 4]].concat()), truncated("kernel status", 20, 8) ; "attributes with a short request header")]
+    #[test_case(message(DONE, 0, 2, &0_i32.to_ne_bytes()), Error::Unexpected { kind: DONE } ; "the end of a dump")]
+    #[tokio::test]
+    async fn a_malformed_answer_to_a_do_is_an_error(datagram: Vec<u8>, e: Error) {
+        let mut client = kernel([datagram]);
+
+        assert_eq!(client.call(&Get).await, Err(e));
     }
 
     #[tokio::test]
     async fn a_malformed_part_of_a_dump_is_an_error_at_that_part() {
-        let mut short_len = record(2, "x");
-
-        if let Some(x) = short_len.first_mut() {
-            *x = 8;
-        }
-
         let mut client = kernel([
             [message(TOY, 0, 2, &[1]), record(2, "a")].concat(),
             [message(0x30, 0, 2, &[]), record(2, "b")].concat(),
-            [short_len, record(2, "lost")].concat(),
+            [short_len(), record(2, "lost")].concat(),
             [message(TOY, 0, 2, &[1, 1, 0, 0, 1, 0]), done(2, 0, 0, None)].concat(),
         ]);
 
-        let mut xs = client.dump(&Get).await.unwrap();
-
         assert_eq!(
-            xs.next().await,
-            Err(truncated("generic netlink message", 4, 1))
+            steps(&mut client, 7).await,
+            Ok(vec![
+                Err(truncated("generic netlink message", 4, 1)),
+                step("a"),
+                Err(Error::Unexpected { kind: 0x30 }),
+                step("b"),
+                Err(truncated("netlink message", 16, 8)),
+                Err(truncated("name", 4, 2)),
+                Ok(None)
+            ])
         );
-
-        assert_eq!(xs.next().await, Ok(Some(Name("a"))));
-        assert_eq!(xs.next().await, Err(Error::Unexpected { kind: 0x30 }));
-        assert_eq!(xs.next().await, Ok(Some(Name("b"))));
-        assert_eq!(xs.next().await, Err(truncated("netlink message", 16, 8)));
-        assert_eq!(xs.next().await, Err(truncated("name", 4, 2)));
-        assert_eq!(xs.next().await, Ok(None));
     }
 
     #[tokio::test]
