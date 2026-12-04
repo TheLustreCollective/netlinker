@@ -400,6 +400,19 @@ operations:
         );
     }
 
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 65535 }", "attribute set `top`: attribute `inner` has no value and comes after the largest value, 65535" ; "an attribute after 65535")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 65535 }", "ok" ; "the last attribute at 65535")]
+    fn only_an_attribute_that_needs_a_number_past_65535_is_an_error(
+        from: &str,
+        to: &str,
+        outcome: &str,
+    ) {
+        assert_eq!(
+            generate(from, to, &["get"]).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            outcome
+        );
+    }
+
     fn with_enum(def: &str, edits: &[(&str, &str)], builder: Builder) -> String {
         let definitions = format!(
             "definitions:\n  - {{ name: {def}, type: enum, entries: [red] }}\nattribute-sets:\n"
@@ -480,6 +493,7 @@ operations:
 
     #[test_case("entries: [red]", "value-start: base, entries: [red]", "definition `hue`: value-start by name is not supported" ; "a value start by name")]
     #[test_case("entries: [red]", "entries: ['9']", "`9` cannot be a Rust identifier" ; "an entry name that is no identifier")]
+    #[test_case("entries: [red]", "entries: [{ name: red, value: 9223372036854775807 }, blue]", "definition `hue`: entry `blue` has no value and comes after the largest value, 9223372036854775807" ; "an entry after the largest integer")]
     fn an_enum_that_has_no_rust_form_is_an_error(from: &str, to: &str, message: &str) {
         assert_eq!(with_enum("hue", &[(from, to)], configure()), message);
     }
