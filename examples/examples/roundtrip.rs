@@ -2,9 +2,10 @@ use netlinker::{Decode, Family, Fault, Nest, Request, put, put_str};
 use netlinker_examples::thermostat::{
     Mode, Thermostat, Zone, ZoneDoRequest, ZoneDumpRequest, ZoneSetRequest,
 };
-use std::io::{StdoutLock, Write};
-
-type Result<T = (), E = Box<dyn std::error::Error>> = core::result::Result<T, E>;
+use std::{
+    error::Error,
+    io::{StdoutLock, Write},
+};
 
 const ZONE_ID: u16 = 1;
 const ZONE_NAME: u16 = 2;
@@ -15,7 +16,7 @@ const ZONE_ALERT: u16 = 6;
 const READING_TEMPERATURE: u16 = 1;
 const READING_HUMIDITY: u16 = 2;
 
-fn main() -> Result {
+fn main() -> Result<(), Box<dyn Error>> {
     let mut out = std::io::stdout().lock();
 
     writeln!(
@@ -90,7 +91,7 @@ fn main() -> Result {
     Ok(())
 }
 
-fn request<R: Request>(out: &mut StdoutLock<'_>, x: &R) -> Result {
+fn request<R: Request>(out: &mut StdoutLock<'_>, x: &R) -> Result<(), Box<dyn Error>> {
     let mut payload = vec![];
 
     x.encode(&mut payload)?;
@@ -111,7 +112,7 @@ fn short(path: &str) -> &str {
     path.rsplit("::").next().unwrap_or(path)
 }
 
-fn hex(out: &mut StdoutLock<'_>, bytes: &[u8]) -> Result {
+fn hex(out: &mut StdoutLock<'_>, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     for line in bytes.chunks(16) {
         write!(out, "   ")?;
         for word in line.chunks(4) {
@@ -163,7 +164,7 @@ fn zone_with_mode(mode: u8) -> Result<Vec<u8>, Fault> {
     Ok(buf)
 }
 
-fn refused(out: &mut StdoutLock<'_>, what: &str, payload: &[u8]) -> Result {
+fn refused(out: &mut StdoutLock<'_>, what: &str, payload: &[u8]) -> Result<(), Box<dyn Error>> {
     match Zone::decode(payload) {
         Ok(x) => Err(format!("{what} was accepted: {x:?}").into()),
         Err(e) => Ok(writeln!(out, "{what}: {e}")?),
