@@ -1,41 +1,19 @@
 use netlinker::{Attrs, Decode, Do, Dump, Encode, Error, Family, Request};
 use netlinker_fixtures::{
-    Port, get, lenient, raw, stat,
+    Port, device, get, lenient, raw, stat,
     strict::{
-        self, Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+        self, Get, GetDoRequest, GetDumpRequest, Mode, PeerDo, PeerDoRequest, PeerDump,
         PeerDumpRequest, SetRequest, Stat, StatRequest,
     },
     tuned,
 };
 use test_case::test_case;
 
-fn device() -> Get<'static> {
-    Get {
-        id: 7,
-        name: "eth0",
-        mode: Mode::Busy,
-        online: true,
-        port: 443,
-        counter: 1 << 40,
-        offset: -3,
-        size: 1 << 33,
-        delta: -9,
-        level: 200,
-        tilt: -1,
-        skew: -300,
-        drift: i64::MIN,
-        caps: 3,
-        hash: &[0xde, 0xad],
-        addr: vec![1, 2],
-        alias: vec!["a", "b"],
-        link: Link {
-            peer: "up",
-            speed: 10,
-        },
-        history: vec![Link {
-            peer: "old",
-            speed: 1,
-        }],
+fn counter() -> Stat {
+    Stat {
+        id: 1,
+        mode: Mode::Idle,
+        counter: 2,
     }
 }
 
@@ -81,11 +59,7 @@ fn an_enum_refuses_a_value_that_it_does_not_name() {
 
 #[test]
 fn the_pad_attribute_is_skipped() {
-    let x = Stat {
-        id: 1,
-        mode: Mode::Idle,
-        counter: 2,
-    };
+    let x = counter();
     let mut xs = stat(&x);
 
     xs.insert(1, raw(1, &[]));
@@ -137,11 +111,7 @@ fn a_lenient_record_skips_an_unknown_attribute() {
 #[test_case(None, raw(30, &[]), "device: unknown attribute 30" ; "an extra attribute")]
 #[test_case(None, raw(7, &[0; 8]), "device.counter: more than once" ; "a duplicate")]
 fn a_bad_attribute_is_an_error_that_names_it(at: Option<usize>, bad: Vec<u8>, message: &str) {
-    let mut xs = stat(&Stat {
-        id: 1,
-        mode: Mode::Idle,
-        counter: 2,
-    });
+    let mut xs = stat(&counter());
 
     match at.and_then(|i| xs.get_mut(i)) {
         Some(x) => *x = bad,
@@ -156,11 +126,7 @@ fn a_bad_attribute_is_an_error_that_names_it(at: Option<usize>, bad: Vec<u8>, me
 
 #[test]
 fn a_missing_attribute_is_an_error_that_names_it() {
-    let mut xs = stat(&Stat {
-        id: 1,
-        mode: Mode::Idle,
-        counter: 2,
-    });
+    let mut xs = stat(&counter());
 
     xs.remove(2);
 
@@ -259,12 +225,7 @@ fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
 
 #[test]
 fn each_operation_has_its_command_and_modes() {
-    let stat = stat(&Stat {
-        id: 1,
-        mode: Mode::Idle,
-        counter: 2,
-    })
-    .concat();
+    let stat = stat(&counter()).concat();
     let peer = netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
     let speed = raw(2, &5_u32.to_ne_bytes());
     let full = [peer.clone(), speed].concat();
