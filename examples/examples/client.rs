@@ -6,24 +6,34 @@ use netlinker_examples::thermostat::{
 const THERMOSTAT: u16 = 0x1c;
 const ENOENT: i32 = 2;
 
-fn zone(id: u32, name: &'static str, mode: Mode, alert: Vec<&'static str>) -> Zone<'static> {
-    Zone {
-        id,
-        name,
-        mode,
+fn kernel() -> Result<Replay, Error> {
+    let living = Zone {
+        id: 1,
+        name: "living room",
+        mode: Mode::Heat,
         target: 200,
         sensor: Reading {
             temperature: 195,
             humidity: 40,
         },
-        alert,
-    }
-}
+        alert: vec![],
+    };
 
-fn kernel() -> Result<Replay, Error> {
-    let living = zone(1, "living room", Mode::Heat, vec![]);
-    let kitchen = zone(2, "kitchen", Mode::Auto, vec![]);
-    let cellar = zone(3, "cellar", Mode::Standby, vec!["damp", "cold"]);
+    let kitchen = Zone {
+        id: 2,
+        name: "kitchen",
+        mode: Mode::Auto,
+        ..living.clone()
+    };
+
+    let cellar = Zone {
+        id: 3,
+        name: "cellar",
+        mode: Mode::Standby,
+        alert: vec!["damp", "cold"],
+        ..living.clone()
+    };
+
     let mut x = Replay::default();
 
     x.family(THERMOSTAT)
