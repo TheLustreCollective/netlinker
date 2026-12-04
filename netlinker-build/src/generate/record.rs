@@ -251,6 +251,10 @@ impl<'r> Records<'r> {
         lifetime(self.borrows_record(name), quote!('a))
     }
 
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.records.keys().map(String::as_str)
+    }
+
     pub(crate) fn emit(&self, unknown: Unknown) -> TokenStream {
         self.records
             .values()

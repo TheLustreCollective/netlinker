@@ -209,7 +209,7 @@ pub(crate) fn generate<X: Extension>(
         operation(&family, &mut records, &mut requests, op, settings.server)?;
     }
 
-    let enums = records
+    let (enum_names, enums): (Vec<_>, Vec<_>) = records
         .enums
         .iter()
         .map(|(def, wires)| {
@@ -221,14 +221,16 @@ pub(crate) fn generate<X: Extension>(
 
             enums::emit(&rules, def, wires)
         })
-        .collect::<Result<Vec<_>, Error>>()?;
+        .collect::<Result<Vec<_>, Error>>()?
+        .into_iter()
+        .unzip();
 
     let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
 
     let client = match settings.client {
-        true => Some(client::emit(&records, &marker, &requests)?),
+        true => Some(client::emit(&records, &enum_names, &marker, &requests)?),
         false => None,
     };
 
@@ -490,6 +492,24 @@ operations:
         let x = configure().build_client(false).generate(&spec).unwrap();
 
         assert!(!x.contains("SampleClient"));
+    }
+
+    fn with_client_record(builder: Builder) -> String {
+        let spec: Spec = SPEC
+            .replacen("- name: other", "- name: sample-client", 1)
+            .parse()
+            .unwrap();
+
+        builder
+            .generate(&spec)
+            .map_or_else(|e| e.to_string(), |_| "ok".to_owned())
+    }
+
+    #[test_case(configure(), "`SampleClient` names two different things in the output" ; "a record with the client name")]
+    #[test_case(configure().rename("sample-client", "Other"), "ok" ; "a renamed record")]
+    #[test_case(configure().build_client(false), "ok" ; "no client")]
+    fn the_client_name_is_checked_against_the_record_names(builder: Builder, message: &str) {
+        assert_eq!(with_client_record(builder), message);
     }
 
     fn id_type<'x>(x: &'x str, item: &str) -> Option<&'x str> {

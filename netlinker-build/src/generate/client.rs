@@ -46,10 +46,23 @@ fn method(records: &Records<'_>, x: &Request, mode: Mode, name: &Ident) -> Token
 
 pub(crate) fn emit(
     records: &Records<'_>,
+    enums: &[Ident],
     family: &Ident,
     requests: &[Request],
 ) -> Result<TokenStream, Error> {
     let client = format_ident!("{family}Client");
+
+    let taken = records.names().any(|x| client == x)
+        || enums.contains(&client)
+        || requests.iter().any(|x| x.name == client)
+        || *family == client;
+
+    if taken {
+        return Err(Error::Collision {
+            name: client.to_string(),
+        });
+    }
+
     let mut names = orderset! { "new".to_owned() };
     let mut methods = vec![];
 
