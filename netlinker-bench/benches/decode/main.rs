@@ -103,7 +103,9 @@ fn counts(out: &Path) -> Result<(), Error> {
         })
         .collect::<Result<Vec<_>, Error>>()?;
 
-    std::fs::write(out, serde_json::to_vec_pretty(&rows)?)?;
+    let mut json = serde_json::to_vec_pretty(&rows)?;
+    json.push(b'\n');
+    std::fs::write(out, json)?;
 
     match counts::gate(&rows) {
         changed if changed.is_empty() => Ok(()),
