@@ -14,7 +14,8 @@ pub trait Transport {
 
     /// Replaces the contents of `buf` with the next datagram from the kernel.
     ///
-    /// The client trusts the sender, so a socket drops what another process sent.
+    /// A transport must drop a datagram whose sender port id is not 0. The client
+    /// matches a reply by its sequence number and cannot see the sender.
     fn recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
