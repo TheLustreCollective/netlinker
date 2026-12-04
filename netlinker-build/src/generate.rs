@@ -24,6 +24,7 @@ use quote::{format_ident, quote};
 
 pub(crate) struct Settings<'b> {
     pub(crate) operations: Option<&'b [String]>,
+    pub(crate) server: bool,
     pub(crate) unknown: Unknown,
     pub(crate) rules: &'b [(String, Setting)],
 }
@@ -99,6 +100,7 @@ fn operation<X: Extension>(
     records: &mut Records<'_>,
     requests: &mut Vec<Request>,
     op: &Op<'_, X>,
+    server: bool,
 ) -> Result<(), Error> {
     let spec = op.spec;
     let place = || format!("operation `{}`", spec.name);
@@ -136,6 +138,10 @@ fn operation<X: Extension>(
                 let name = suffixed(&base, split_reply.then_some(x.mode), "");
 
                 records.add(family, name.clone(), &spec.name, set()?, attrs)?;
+
+                if server {
+                    records.encodable_record(&name);
+                }
 
                 Some(name)
             }
@@ -197,7 +203,7 @@ pub(crate) fn generate<X: Extension>(
     let mut requests = vec![];
 
     for op in chosen(&family, settings.operations)? {
-        operation(&family, &mut records, &mut requests, op)?;
+        operation(&family, &mut records, &mut requests, op, settings.server)?;
     }
 
     let enums = records
@@ -398,6 +404,27 @@ operations:
         assert!(x.contains("pub key: ::core::option::Option<u32>,"));
         assert!(x.contains("pub inner: Core,"));
         assert!(x.contains("key: key.optional(),"));
+    }
+
+    fn reply_encoders(builder: Builder) -> [bool; 3] {
+        let spec: Spec = SPEC.parse().unwrap();
+        let x = builder.operations(["get"]).generate(&spec).unwrap();
+
+        ["Get", "Inner", "GetRequest"]
+            .map(|name| x.contains(&format!("impl ::netlinker::Encode for {name} {{")))
+    }
+
+    #[test]
+    fn the_replies_and_their_nests_encode_by_default() {
+        assert_eq!(reply_encoders(configure()), [true, true, true]);
+    }
+
+    #[test]
+    fn build_server_false_leaves_the_reply_encoders_out() {
+        assert_eq!(
+            reply_encoders(configure().build_server(false)),
+            [false, false, true]
+        );
     }
 
     fn id_type<'x>(x: &'x str, item: &str) -> Option<&'x str> {

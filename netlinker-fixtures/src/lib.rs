@@ -6,7 +6,7 @@ mod payload;
 mod port;
 mod sample;
 
-pub use payload::{get, one, raw, stat};
+pub use payload::{attributes, encoded, one, raw};
 pub use port::Port;
 pub use sample::device;
 

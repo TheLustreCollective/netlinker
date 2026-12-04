@@ -1,57 +1,10 @@
-use netlinker::{Decode, Family, Fault, Nest, Request, put, put_str};
+use netlinker::{Attrs, Decode, Encode, Family, Request, put};
 use netlinker_examples::thermostat::{
-    Mode, Thermostat, Zone, ZoneDoRequest, ZoneDumpRequest, ZoneSetRequest,
+    Mode, Reading, Thermostat, Zone, ZoneDoRequest, ZoneDumpRequest, ZoneSetRequest,
 };
 use std::error::Error;
 
-// The generator exports no attribute ids: these are those of `specs/thermostat.yaml`, in order.
-const ZONE_ID: u16 = 1;
-const ZONE_NAME: u16 = 2;
 const ZONE_MODE: u16 = 3;
-const ZONE_TARGET: u16 = 4;
-const ZONE_SENSOR: u16 = 5;
-const ZONE_ALERT: u16 = 6;
-const READING_TEMPERATURE: u16 = 1;
-const READING_HUMIDITY: u16 = 2;
-
-struct KernelReply {
-    id: u32,
-    name: &'static str,
-    mode: u8,
-    target: u32,
-    temperature: i32,
-    humidity: u8,
-    alerts: &'static [&'static str],
-}
-
-impl KernelReply {
-    fn payload(&self) -> Result<Vec<u8>, Fault> {
-        let mut buf = vec![];
-
-        put(&mut buf, ZONE_ID, &self.id.to_ne_bytes())?;
-        put_str(&mut buf, ZONE_NAME, self.name)?;
-        put(&mut buf, ZONE_MODE, &[self.mode])?;
-        put(&mut buf, ZONE_TARGET, &self.target.to_ne_bytes())?;
-
-        let sensor = Nest::begin(&mut buf, ZONE_SENSOR);
-
-        put(
-            &mut buf,
-            READING_TEMPERATURE,
-            &self.temperature.to_ne_bytes(),
-        )?;
-
-        put(&mut buf, READING_HUMIDITY, &[self.humidity])?;
-
-        sensor.end(&mut buf)?;
-
-        for x in self.alerts {
-            put_str(&mut buf, ZONE_ALERT, x)?;
-        }
-
-        Ok(buf)
-    }
-}
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!(
@@ -81,17 +34,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("{}", request("zone-set standby", &standby)?);
 
-    let living = KernelReply {
+    let living = Zone {
         id: 1,
         name: "living room",
-        mode: Mode::Heat.into(),
+        mode: Mode::Heat,
         target: 215,
-        temperature: 198,
-        humidity: 41,
-        alerts: &[],
+        sensor: Reading {
+            temperature: 198,
+            humidity: 41,
+        },
+        alert: vec![],
     };
 
-    let payload = living.payload()?;
+    let payload = encoded(&living)?;
 
     println!(
         "\n2. Decode the reply to the zone-get do request, as the kernel writes it{}",
@@ -102,28 +57,32 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("\n3. Decode a dump: one message for each zone");
 
-    let kitchen = KernelReply {
+    let kitchen = Zone {
         id: 2,
         name: "kitchen",
-        mode: Mode::Auto.into(),
+        mode: Mode::Auto,
         target: 200,
-        temperature: 211,
-        humidity: 55,
-        ..living
+        sensor: Reading {
+            temperature: 211,
+            humidity: 55,
+        },
+        alert: vec![],
     };
 
-    let cellar = KernelReply {
+    let cellar = Zone {
         id: 3,
         name: "cellar",
-        mode: Mode::Standby.into(),
+        mode: Mode::Standby,
         target: 120,
-        temperature: 93,
-        humidity: 78,
-        alerts: &["damp", "cold"],
+        sensor: Reading {
+            temperature: 93,
+            humidity: 78,
+        },
+        alert: vec!["damp", "cold"],
     };
 
     for zone in [&living, &kitchen, &cellar] {
-        let payload = zone.payload()?;
+        let payload = encoded(zone)?;
         let x = Zone::decode(&payload)?;
 
         println!(
@@ -140,11 +99,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("\n4. A reply that does not agree with the spec is an error");
 
-    let mut extra = living.payload()?;
+    let mut extra = encoded(&living)?;
 
     put(&mut extra, 9, &[1])?;
 
-    let garage = KernelReply { mode: 7, ..living }.payload()?;
+    let garage = with_mode(&payload, 7)?;
 
     for (what, payload) in [
         ("one attribute more", extra),
@@ -159,10 +118,33 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn request<R: Request>(operation: &str, x: &R) -> Result<String, netlinker::Error> {
-    let mut payload = vec![];
+fn encoded(x: &impl Encode) -> Result<Vec<u8>, netlinker::Error> {
+    let mut buf = vec![];
 
-    x.encode(&mut payload)?;
+    x.encode(&mut buf)?;
+
+    Ok(buf)
+}
+
+fn with_mode(payload: &[u8], mode: u8) -> Result<Vec<u8>, netlinker::Error> {
+    let mut buf = vec![];
+
+    for x in Attrs::new("zone", payload) {
+        let x = x?;
+
+        let bytes = match x.kind() {
+            ZONE_MODE => &[mode][..],
+            _ => x.bytes(),
+        };
+
+        put(&mut buf, x.kind(), bytes).map_err(|e| e.at("zone", "any"))?;
+    }
+
+    Ok(buf)
+}
+
+fn request<R: Request>(operation: &str, x: &R) -> Result<String, netlinker::Error> {
+    let payload = encoded(x)?;
 
     Ok(format!(
         "{operation}: command {} of `{}`, {} bytes{}",

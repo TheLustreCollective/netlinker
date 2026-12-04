@@ -38,6 +38,20 @@ impl<'a> ::netlinker::Decode<'a> for Status {
         })
     }
 }
+impl ::netlinker::Encode for Status {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        ::netlinker::put(buf, 7, &self.count.to_ne_bytes())
+            .map_err(|e| e.at("device", "counter"))?;
+        ::core::result::Result::Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer<'a> {
     pub peer: &'a str,
@@ -64,6 +78,17 @@ impl<'a> ::netlinker::Decode<'a> for Peer<'a> {
             peer: peer.required()?,
             speed: speed.required()?,
         })
+    }
+}
+impl ::netlinker::Encode for Peer<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 1, self.peer).map_err(|e| e.at("link", "peer"))?;
+        ::netlinker::put(buf, 2, &self.speed.to_ne_bytes())
+            .map_err(|e| e.at("link", "speed"))?;
+        ::core::result::Result::Ok(())
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +187,56 @@ impl<'a> ::netlinker::Decode<'a> for Get<'a> {
             link: link.required()?,
             history: history.into_vec(),
         })
+    }
+}
+impl ::netlinker::Encode for Get<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put_str(buf, 3, self.name).map_err(|e| e.at("device", "name"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        if self.online {
+            ::netlinker::put(buf, 5, &[]).map_err(|e| e.at("device", "online"))?;
+        }
+        ::netlinker::put(buf, 6, &u16::from(self.port).to_be_bytes())
+            .map_err(|e| e.at("device", "port"))?;
+        ::netlinker::put(buf, 7, &self.count.to_ne_bytes())
+            .map_err(|e| e.at("device", "counter"))?;
+        ::netlinker::put(buf, 8, &self.offset.to_ne_bytes())
+            .map_err(|e| e.at("device", "offset"))?;
+        ::netlinker::put_uint(buf, 9, self.size).map_err(|e| e.at("device", "size"))?;
+        ::netlinker::put_sint(buf, 10, self.delta).map_err(|e| e.at("device", "delta"))?;
+        ::netlinker::put(buf, 11, &self.level.to_ne_bytes())
+            .map_err(|e| e.at("device", "level"))?;
+        ::netlinker::put(buf, 12, &self.tilt.to_ne_bytes())
+            .map_err(|e| e.at("device", "tilt"))?;
+        ::netlinker::put(buf, 13, &self.skew.to_ne_bytes())
+            .map_err(|e| e.at("device", "skew"))?;
+        ::netlinker::put(buf, 14, &self.drift.to_ne_bytes())
+            .map_err(|e| e.at("device", "drift"))?;
+        ::netlinker::put(buf, 15, &self.caps.to_ne_bytes())
+            .map_err(|e| e.at("device", "caps"))?;
+        ::netlinker::put(buf, 16, self.hash).map_err(|e| e.at("device", "hash"))?;
+        for x in self.addr.iter().copied() {
+            ::netlinker::put(buf, 17, &x.to_ne_bytes())
+                .map_err(|e| e.at("device", "addr"))?;
+        }
+        for x in self.alias.iter().copied() {
+            ::netlinker::put_str(buf, 18, x).map_err(|e| e.at("device", "alias"))?;
+        }
+        let nest = ::netlinker::Nest::begin(buf, 19);
+        ::netlinker::Encode::encode(&self.link, buf)?;
+        nest.end(buf).map_err(|e| e.at("device", "link"))?;
+        for x in &self.history {
+            let nest = ::netlinker::Nest::begin(buf, 20);
+            ::netlinker::Encode::encode(x, buf)?;
+            nest.end(buf).map_err(|e| e.at("device", "history"))?;
+        }
+        ::core::result::Result::Ok(())
     }
 }
 #[derive(Clone, Debug, PartialEq)]

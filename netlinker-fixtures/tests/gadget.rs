@@ -1,6 +1,6 @@
 use netlinker::{Attrs, Decode, Do, Dump, Encode, Error, Family, Request};
 use netlinker_fixtures::{
-    Port, device, get, lenient, raw, stat,
+    Port, attributes, device, encoded, lenient, raw,
     strict::{
         self, Get, GetDoRequest, GetDumpRequest, Mode, PeerDo, PeerDoRequest, PeerDump,
         PeerDumpRequest, SetRequest, Stat, StatRequest,
@@ -27,7 +27,7 @@ fn the_family_carries_its_name_and_version() {
 fn a_full_reply_decodes_into_its_record() {
     let x = device();
 
-    assert_eq!(Get::decode(&get(&x).concat()), Ok(x));
+    assert_eq!(Get::decode(&encoded(&x)), Ok(x));
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn an_absent_flag_is_false_and_an_absent_list_is_empty() {
         ..device()
     };
 
-    assert_eq!(Get::decode(&get(&x).concat()), Ok(x));
+    assert_eq!(Get::decode(&encoded(&x)), Ok(x));
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn an_enum_refuses_a_value_that_it_does_not_name() {
 #[test]
 fn the_pad_attribute_is_skipped() {
     let x = counter();
-    let mut xs = stat(&x);
+    let mut xs = attributes(&x);
 
     xs.insert(1, raw(1, &[]));
 
@@ -114,7 +114,7 @@ fn a_lenient_record_skips_an_unknown_attribute() {
 #[test_case(None, raw(30, &[]), "device: unknown attribute 30" ; "an extra attribute")]
 #[test_case(None, raw(7, &[0; 8]), "device.counter: more than once" ; "a duplicate")]
 fn a_bad_attribute_is_an_error_that_names_it(at: Option<usize>, bad: Vec<u8>, message: &str) {
-    let mut xs = stat(&counter());
+    let mut xs = attributes(&counter());
 
     match at.and_then(|i| xs.get_mut(i)) {
         Some(x) => *x = bad,
@@ -129,7 +129,7 @@ fn a_bad_attribute_is_an_error_that_names_it(at: Option<usize>, bad: Vec<u8>, me
 
 #[test]
 fn a_missing_attribute_is_an_error_that_names_it() {
-    let mut xs = stat(&counter());
+    let mut xs = attributes(&counter());
 
     xs.remove(2);
 
@@ -201,23 +201,40 @@ fn sent(command: u8, payload: Vec<u8>) -> Sent {
 }
 
 #[test]
-fn a_generic_do_sends_the_request_and_decodes_its_reply() {
-    let reply = get(&device()).concat();
+fn a_generic_do_decodes_its_reply() {
+    let reply = encoded(&device());
     let mut fake = Fake::new(&[&reply]);
 
     assert_eq!(fake.r#do(&GetDoRequest { id: 7 }), Ok(device()));
+}
+
+#[test]
+fn a_generic_do_sends_its_request() {
+    let reply = encoded(&device());
+    let mut fake = Fake::new(&[&reply]);
+
+    fake.r#do(&GetDoRequest { id: 7 }).unwrap();
+
     assert_eq!(fake.sent, [sent(1, raw(2, &7_u32.to_ne_bytes()))]);
 }
 
 #[test]
-fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
-    let one = get(&device()).concat();
-    let two = get(&Get { id: 8, ..device() }).concat();
+fn a_generic_dump_decodes_each_reply() {
+    let one = encoded(&device());
+    let two = encoded(&Get { id: 8, ..device() });
     let mut fake = Fake::new(&[&one, &two]);
 
-    let replies = fake.dump(&GetDumpRequest { name: "eth0" });
+    assert_eq!(
+        fake.dump(&GetDumpRequest { name: "eth0" }),
+        Ok(vec![device(), Get { id: 8, ..device() }])
+    );
+}
 
-    assert_eq!(replies, Ok(vec![device(), Get { id: 8, ..device() }]));
+#[test]
+fn a_generic_dump_sends_its_request() {
+    let mut fake = Fake::new(&[]);
+
+    fake.dump(&GetDumpRequest { name: "eth0" }).unwrap();
 
     assert_eq!(
         fake.sent,
@@ -229,25 +246,39 @@ fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
 }
 
 #[test]
-fn each_operation_has_its_command_and_modes() {
-    let stat = stat(&counter()).concat();
-    let peer = netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
-    let speed = raw(2, &5_u32.to_ne_bytes());
-    let full = [peer.clone(), speed].concat();
-    let mut fake = Fake::new(&[&stat, &full, &[]]);
+fn each_operation_sends_its_command_in_its_mode() {
+    let stat = encoded(&counter());
 
-    assert!(fake.r#do(&StatRequest { id: 1 }).is_ok());
-    assert!(fake.r#do(&PeerDoRequest { peer: "up" }).is_ok());
-    assert_eq!(fake.r#do(&SetRequest::from(&device())), Ok(()));
+    let link = encoded(&PeerDo {
+        peer: "up",
+        speed: 5,
+    });
 
-    let mut fake = Fake::new(&[&peer]);
+    let peer = encoded(&PeerDump { peer: "up" });
+    let set = SetRequest::from(&device());
+    let mut fake = Fake::new(&[&stat, &link, &[], &peer]);
+
+    fake.r#do(&StatRequest { id: 1 }).unwrap();
+    fake.r#do(&PeerDoRequest { peer: "up" }).unwrap();
+    fake.r#do(&set).unwrap();
+    fake.dump(&PeerDumpRequest).unwrap();
 
     assert_eq!(
-        fake.dump(&PeerDumpRequest),
-        Ok(vec![PeerDump { peer: "up" }])
+        fake.sent,
+        [
+            sent(2, raw(2, &1_u32.to_ne_bytes())),
+            sent(
+                3,
+                netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap()),
+            ),
+            sent(4, encoded(&set)),
+            sent(3, vec![]),
+        ]
     );
+}
 
-    assert_eq!(fake.sent, [sent(3, vec![])]);
+#[test]
+fn a_lenient_request_keeps_the_command_of_its_operation() {
     assert_eq!(<lenient::StatRequest as Request>::COMMAND, 2);
 }
 
@@ -256,7 +287,7 @@ fn a_request_writes_its_fields_as_a_reply_would_carry_them() {
     let x = device();
     let wanted = [2, 4, 5, 6, 9, 10, 17, 18, 19];
 
-    let expected: Vec<u8> = get(&x)
+    let expected: Vec<u8> = attributes(&x)
         .into_iter()
         .filter(|x| {
             Attrs::new("device", x)
@@ -285,32 +316,40 @@ fn a_reply_to_a_request_without_one_refuses_attributes() {
 }
 
 #[test]
-fn the_settings_rename_retype_and_relax_the_output() {
+fn a_renamed_family_keeps_the_name_of_its_spec() {
+    assert_eq!(<tuned::Widget as Family>::NAME, "gadget");
+}
+
+#[test]
+fn the_settings_rename_retype_and_relax_the_fields() {
     let x = device();
-    let bytes = get(&x).concat();
+    let bytes = encoded(&x);
     let tuned = tuned::Get::decode(&bytes).unwrap();
 
-    assert_eq!(<tuned::Widget as Family>::NAME, "gadget");
-    assert_eq!((tuned.port, tuned.count), (Port(443), x.counter));
-    assert_eq!(tuned.name, "eth0");
-
     assert_eq!(
-        tuned.link,
-        tuned::Peer {
-            peer: "up",
-            speed: 10
-        }
+        (tuned.port, tuned.count, tuned.name, tuned.link),
+        (
+            Port(443),
+            x.counter,
+            "eth0",
+            tuned::Peer {
+                peer: "up",
+                speed: 10
+            }
+        )
     );
+}
+
+#[test]
+fn a_renamed_record_decodes_the_attributes_of_its_set() {
+    let bytes = encoded(&Stat {
+        id: 1,
+        mode: Mode::Gone,
+        counter: 2,
+    });
 
     assert_eq!(
-        tuned::Status::decode(
-            &stat(&Stat {
-                id: 1,
-                mode: Mode::Gone,
-                counter: 2
-            })
-            .concat()
-        ),
+        tuned::Status::decode(&bytes),
         Ok(tuned::Status {
             id: 1,
             mode: Mode::Gone,
@@ -320,9 +359,8 @@ fn the_settings_rename_retype_and_relax_the_output() {
 }
 
 #[test]
-fn an_optional_request_attribute_may_be_absent_and_its_reply_attribute_stays_required() {
-    let mut xs = get(&device());
-    let mut buf = vec![];
+fn a_reply_attribute_stays_required_when_its_request_attribute_is_optional() {
+    let mut xs = attributes(&device());
 
     xs.remove(1);
 
@@ -333,21 +371,19 @@ fn an_optional_request_attribute_may_be_absent_and_its_reply_attribute_stays_req
             attr: "name"
         })
     );
+}
 
-    tuned::GetDumpRequest { name: None }
-        .encode(&mut buf)
-        .unwrap();
-
-    assert_eq!(buf, []);
+#[test]
+fn an_absent_optional_request_attribute_is_not_written() {
+    assert_eq!(encoded(&tuned::GetDumpRequest { name: None }), []);
 }
 
 #[test]
 fn a_field_type_that_refuses_a_value_is_an_error_that_names_the_attribute() {
-    let bytes = get(&Get {
+    let bytes = encoded(&Get {
         port: 0,
         ..device()
-    })
-    .concat();
+    });
 
     assert_eq!(
         tuned::Get::decode(&bytes),
