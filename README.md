@@ -60,6 +60,8 @@ zone-set standby: command 2 of `thermostat`, 16 bytes
 
 `cargo nt` runs the tests and `cargo ci-clippy` the lints. `cargo ci-coverage`
 runs the tests with line and region coverage (doctests aren't measured).
+On a pull request, `codecov.yml` asks for 90% coverage of the changed lines and
+lets the total fall by 1% at most.
 [`.github/workflows/rust.yml`](.github/workflows/rust.yml) has every CI gate.
 [`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the bench's
 `counts` command once per count feature, and the history of those counts is
