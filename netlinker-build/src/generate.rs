@@ -415,6 +415,17 @@ operations:
         );
     }
 
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, value: 0 }", "attribute `top.id`: the number 0 is only for an unused or pad attribute" ; "a u32 at 0")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, value: 0 }", "attribute `top.on`: the number 0 is only for an unused or pad attribute" ; "a flag at 0")]
+    #[test_case("{ name: id, type: u32 }", "{ name: unspec, type: unused, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "an unused attribute at 0")]
+    #[test_case("{ name: id, type: u32 }", "{ name: pad, type: pad, value: 0 }\n      - { name: id, type: u32 }", "ok" ; "a pad attribute at 0")]
+    fn only_an_unused_or_pad_attribute_has_the_number_0(from: &str, to: &str, outcome: &str) {
+        assert_eq!(
+            generate(from, to, &["get"]).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            outcome
+        );
+    }
+
     fn with_enum(def: &str, edits: &[(&str, &str)], builder: Builder) -> String {
         let definitions = format!(
             "definitions:\n  - {{ name: {def}, type: enum, entries: [red] }}\nattribute-sets:\n"

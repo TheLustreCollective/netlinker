@@ -1,6 +1,8 @@
 use crate::{
     Error,
-    spec::{AttrSet, Attribute, Definition, EnumModel, Extension, Message, Operation, Spec},
+    spec::{
+        AttrSet, AttrType, Attribute, Definition, EnumModel, Extension, Message, Operation, Spec,
+    },
 };
 use ordermap::{OrderMap, ordermap};
 
@@ -234,24 +236,39 @@ impl<'s, X: Extension> Resolved<'s, X> {
     fn check(&self) -> Result<(), Error> {
         for set in self.sets.values() {
             for x in set.attributes.values() {
-                let place = || format!("attribute `{}.{}`", set.spec.name, x.spec.name);
-
-                if let Some(name) = x.property(|x| x.nested_attributes.as_ref())
-                    && !self.sets.contains_key(name.as_str())
-                {
-                    return Err(reference(place(), "attribute set", name));
-                }
-
-                if let Some(name) = x.property(|x| x.r#enum.as_ref())
-                    && !self.definitions.contains_key(name.as_str())
-                {
-                    return Err(reference(place(), "definition", name));
-                }
+                self.check_attribute(set, x)?;
             }
         }
 
         for op in self.operations.values() {
             self.check_operation(op.spec)?;
+        }
+
+        Ok(())
+    }
+
+    fn check_attribute(&self, set: &Set<'s, X>, x: &Attr<'s, X>) -> Result<(), Error> {
+        let place = || format!("attribute `{}.{}`", set.spec.name, x.spec.name);
+
+        if x.value == 0
+            && !matches!(
+                x.property(|x| x.r#type.as_ref()),
+                Some(AttrType::Unused | AttrType::Pad)
+            )
+        {
+            return Err(Error::Reserved { place: place() });
+        }
+
+        if let Some(name) = x.property(|x| x.nested_attributes.as_ref())
+            && !self.sets.contains_key(name.as_str())
+        {
+            return Err(reference(place(), "attribute set", name));
+        }
+
+        if let Some(name) = x.property(|x| x.r#enum.as_ref())
+            && !self.definitions.contains_key(name.as_str())
+        {
+            return Err(reference(place(), "definition", name));
         }
 
         Ok(())

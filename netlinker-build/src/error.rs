@@ -23,6 +23,8 @@ pub enum Error {
         value: u16,
         limit: u16,
     },
+    #[error("{place}: the number 0 is only for an unused or pad attribute")]
+    Reserved { place: String },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]
