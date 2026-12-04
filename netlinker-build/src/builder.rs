@@ -35,7 +35,7 @@ pub fn configure() -> Builder {
     Builder {
         operations: None,
         client: true,
-        server: true,
+        server: false,
         unknown: Unknown::Deny,
         rules: vec![],
         out_dir: None,
@@ -61,7 +61,7 @@ impl Builder {
 
     #[must_use]
     /// Generates `Encode` for the reply records, so a test can script replies
-    /// (default: on).
+    /// (default: off).
     pub const fn build_server(mut self, x: bool) -> Self {
         self.server = x;
 

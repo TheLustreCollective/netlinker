@@ -4,6 +4,7 @@ use test_case::test_case;
 
 fn tuned() -> Builder {
     configure()
+        .build_server(true)
         .operations(["stat", "get"])
         .rename(".", "Widget")
         .rename("stat", "Status")
@@ -16,9 +17,10 @@ fn tuned() -> Builder {
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
 }
 
-#[test_case(configure(), "strict.rs" ; "strict")]
-#[test_case(configure().operations(["stat"]).unknown_attributes(Unknown::Ignore), "lenient.rs" ; "lenient")]
+#[test_case(configure().build_server(true), "strict.rs" ; "strict")]
+#[test_case(configure().build_server(true).operations(["stat"]).unknown_attributes(Unknown::Ignore), "lenient.rs" ; "lenient")]
 #[test_case(tuned(), "tuned.rs" ; "tuned")]
+#[test_case(configure().operations(["stat"]).field_type("device.counter", "super::Count"), "decoded.rs" ; "decoded")]
 fn the_committed_output_matches_the_generator(builder: Builder, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("gadget");
 

@@ -427,15 +427,15 @@ operations:
     }
 
     #[test]
-    fn the_replies_and_their_nests_encode_by_default() {
-        assert_eq!(reply_encoders(configure()), [true, true, true]);
+    fn only_the_requests_encode_by_default() {
+        assert_eq!(reply_encoders(configure()), [false, false, true]);
     }
 
     #[test]
-    fn build_server_false_leaves_the_reply_encoders_out() {
+    fn build_server_true_adds_the_reply_encoders() {
         assert_eq!(
-            reply_encoders(configure().build_server(false)),
-            [false, false, true]
+            reply_encoders(configure().build_server(true)),
+            [true, true, true]
         );
     }
 

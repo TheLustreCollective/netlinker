@@ -23,9 +23,11 @@ no fields makes a method with no argument. `rename` changes the types and
 keeps the method names. Two methods with one name are an error.
 
 Two switches choose the output. `build_client(false)` leaves the client out,
-for code that has its own transport loop. `build_server(false)` leaves out the
+for code that has its own transport loop. `build_server(true)` adds the
 `Encode` of the reply records, which a test needs to script replies, for
-example with `netlinker::Replay`. Both are on by default.
+example with `netlinker::Replay`. The client is on by default, and the reply
+encoders are off. With `build_server(true)`, each `field_type` or
+`extern_path` type in a reply must also give `From<Type> for wire` and `Copy`.
 
 When `do` and `dump` have different replies, the records are `<Op>Do` and
 `<Op>Dump`. When their requests differ, the requests are `<Op>DoRequest` and
@@ -117,7 +119,7 @@ Each setting takes a path:
 | --- | --- | --- |
 | `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
 | `build_client(false)` | — | no `<Family>Client` (default: on) |
-| `build_server(false)` | — | no `Encode` for the reply records (default: on) |
+| `build_server(true)` | — | `Encode` for the reply records too (default: off) |
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
 | `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name and the wire value; a request needs `From<Type> for wire` |

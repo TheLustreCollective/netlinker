@@ -11,7 +11,7 @@ over any `Transport`, and the traits below also work without the client.
 | --- | --- | --- |
 | `Family` | the family marker | `NAME` and `VERSION` for the genetlink header |
 | `Decode<'a>` | a reply record | `decode(payload) -> Result<Self, Error>`, one pass, borrows strings and binaries |
-| `Encode` | a request, and a reply record unless the generator had `build_server(false)` | `encode(&self, &mut Vec<u8>) -> Result<(), Error>` |
+| `Encode` | a request, and a reply record when the generator had `build_server(true)` | `encode(&self, &mut Vec<u8>) -> Result<(), Error>` |
 | `Request` | a request | `Family`, `COMMAND` and the reply type `Reply<'a>` |
 | `Do`, `Dump` | a request | the modes that the operation has |
 
