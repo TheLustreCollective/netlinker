@@ -19,6 +19,8 @@ version = "0.1.0"
 clap = { version = "4", features = ["derive"] }
 hotpath = { version = "0.33", features = ["json"] }
 insta = "1"
+libc = "0.2"
+netlink-sys = { version = "=1.0.0-rc2", default-features = false }
 ordermap = "1"
 prettyplease = "0.3"
 proc-macro2 = "1"
