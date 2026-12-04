@@ -1,0 +1,151 @@
+use crate::{
+    Error,
+    generate::names::{pascal, snake},
+    resolve::{Attr, Resolved},
+    spec::{AttrType, ByteOrder, DefinitionType, Extension},
+};
+use proc_macro2::Ident;
+use quote::format_ident;
+
+pub(crate) enum Kind {
+    Scalar {
+        reader: Ident,
+        wire: Ident,
+    },
+    Enum {
+        reader: Ident,
+        wire: Ident,
+        def: String,
+        name: Ident,
+    },
+    Str,
+    Bytes,
+    Flag,
+    Nest {
+        set: String,
+        record: Ident,
+    },
+}
+
+pub(crate) struct Field {
+    pub(crate) attr: String,
+    pub(crate) number: u16,
+    pub(crate) ident: Ident,
+    pub(crate) kind: Kind,
+    pub(crate) multi: bool,
+}
+
+pub(crate) fn unsupported(construct: &'static str, place: String) -> Error {
+    Error::Unsupported { construct, place }
+}
+
+fn scalar(r#type: AttrType, big: bool) -> Option<(&'static str, &'static str)> {
+    Some(match (r#type, big) {
+        (AttrType::U8, _) => ("u8", "u8"),
+        (AttrType::S8, _) => ("i8", "i8"),
+        (AttrType::U16, false) => ("u16", "u16"),
+        (AttrType::U16, true) => ("u16_be", "u16"),
+        (AttrType::U32, false) => ("u32", "u32"),
+        (AttrType::U32, true) => ("u32_be", "u32"),
+        (AttrType::U64, false) => ("u64", "u64"),
+        (AttrType::U64, true) => ("u64_be", "u64"),
+        (AttrType::S16, false) => ("i16", "i16"),
+        (AttrType::S16, true) => ("i16_be", "i16"),
+        (AttrType::S32, false) => ("i32", "i32"),
+        (AttrType::S32, true) => ("i32_be", "i32"),
+        (AttrType::S64, false) => ("i64", "i64"),
+        (AttrType::S64, true) => ("i64_be", "i64"),
+        (AttrType::Uint, false) => ("uint", "u64"),
+        (AttrType::Sint, false) => ("sint", "i64"),
+        _ => return None,
+    })
+}
+
+pub(crate) fn shape<X: Extension>(
+    family: &Resolved<'_, X>,
+    set: &str,
+    x: &Attr<'_, X>,
+) -> Result<Option<Field>, Error> {
+    let name = &x.spec.name;
+    let fail = |construct| unsupported(construct, format!("attribute `{set}.{name}`"));
+
+    let r#type = *x
+        .property(|x| x.r#type.as_ref())
+        .ok_or_else(|| fail("attribute without a type"))?;
+
+    if x.property(|x| x.r#struct.as_ref()).is_some() {
+        return Err(fail("struct binary"));
+    }
+
+    let big = match x.property(|x| x.byte_order.as_ref()) {
+        None => false,
+        Some(ByteOrder::BigEndian) => true,
+        Some(ByteOrder::LittleEndian) => return Err(fail("byte-order little-endian")),
+    };
+
+    let kind = match r#type {
+        AttrType::Pad => return Ok(None),
+        AttrType::Unused => return Err(fail("unused attribute in a message")),
+        AttrType::Bitfield32 => return Err(fail("bitfield32")),
+        AttrType::IndexedArray => return Err(fail("indexed-array")),
+        AttrType::NestTypeValue => return Err(fail("nest-type-value")),
+        AttrType::Flag => Kind::Flag,
+        AttrType::String => Kind::Str,
+        AttrType::Binary => Kind::Bytes,
+        AttrType::Nest => {
+            let set = x
+                .property(|x| x.nested_attributes.as_ref())
+                .ok_or_else(|| fail("nest without nested-attributes"))?;
+
+            Kind::Nest {
+                set: set.clone(),
+                record: pascal(set)?,
+            }
+        }
+        AttrType::Uint
+        | AttrType::Sint
+        | AttrType::U8
+        | AttrType::U16
+        | AttrType::U32
+        | AttrType::U64
+        | AttrType::S8
+        | AttrType::S16
+        | AttrType::S32
+        | AttrType::S64 => {
+            let (reader, wire) =
+                scalar(r#type, big).ok_or_else(|| fail("byte-order on uint or sint"))?;
+            let (reader, wire) = (format_ident!("{reader}"), format_ident!("{wire}"));
+            let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+
+            match x.property(|x| x.r#enum.as_ref()) {
+                Some(def)
+                    if !flags
+                        && family.definition(def).map(|x| x.r#type)
+                            == Some(DefinitionType::Enum) =>
+                {
+                    Kind::Enum {
+                        reader,
+                        wire,
+                        def: def.clone(),
+                        name: pascal(def)?,
+                    }
+                }
+                _ => Kind::Scalar { reader, wire },
+            }
+        }
+    };
+
+    let multi = x.property(|x| x.multi_attr.as_ref()) == Some(&true);
+
+    if multi && matches!(kind, Kind::Flag) {
+        return Err(fail("multi-attr flag"));
+    }
+
+    Ok(Some(Field {
+        attr: name.clone(),
+        number: x.value,
+        ident: snake(name)?,
+        kind,
+        multi,
+    }))
+}

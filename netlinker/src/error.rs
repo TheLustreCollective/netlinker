@@ -26,6 +26,10 @@ impl Fault {
     }
 }
 
+pub fn convert<W, T: TryFrom<W>>(x: W) -> Result<T, Fault> {
+    T::try_from(x).map_err(|_| Fault::Refused)
+}
+
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

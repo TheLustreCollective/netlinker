@@ -12,11 +12,15 @@ version = "0.1.0"
 [workspace.dependencies]
 insta = "1"
 ordermap = "1"
+prettyplease = "0.3"
+proc-macro2 = "1"
 proptest = "1"
+quote = "1"
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "2.2", default-features = false, features = [
   "deserialize",
 ] }
+syn = { version = "3", features = ["full"] }
 test-case = "3"
 thiserror = "2"
 

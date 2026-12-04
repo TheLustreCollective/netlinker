@@ -10,4 +10,15 @@ pub enum Error {
     },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
+    #[error("{place}: {construct} is not supported")]
+    Unsupported {
+        construct: &'static str,
+        place: String,
+    },
+    #[error("`{name}` cannot be a Rust identifier")]
+    Ident { name: String },
+    #[error("`{name}` names two different things in the output")]
+    Collision { name: String },
+    #[error("generated code does not parse: {message}")]
+    Syntax { message: String },
 }

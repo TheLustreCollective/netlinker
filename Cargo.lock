@@ -270,7 +270,9 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 name = "netlinker"
 version = "0.1.0"
 dependencies = [
+ "netlinker-build",
  "proptest",
+ "test-case",
 ]
 
 [[package]]
@@ -279,8 +281,13 @@ version = "0.1.0"
 dependencies = [
  "insta",
  "ordermap",
+ "prettyplease",
+ "proc-macro2",
+ "proptest",
+ "quote",
  "serde",
  "serde-saphyr",
+ "syn",
  "test-case",
  "thiserror",
 ]
@@ -307,6 +314,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "16a756ddcdeb6c0efc8927bdf0ed112885815a35ba350472a467be5104f01ca1"
 dependencies = [
  "indexmap",
+]
+
+[[package]]
+name = "prettyplease"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
+dependencies = [
+ "proc-macro2",
+ "syn",
 ]
 
 [[package]]

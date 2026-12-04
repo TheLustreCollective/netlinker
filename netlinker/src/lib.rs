@@ -8,7 +8,7 @@ mod write;
 
 pub use crate::{
     attrs::{Attr, Attrs},
-    error::{Error, Fault},
+    error::{Error, Fault, convert},
     family::{Decode, Do, Dump, Encode, Family, Request},
     slot::{List, Slot},
     write::{Nest, put, put_sint, put_str, put_uint},
