@@ -341,6 +341,12 @@ operations:
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: binary, struct: s }", "attribute `inner.x`: struct binary is not supported" ; "struct binary")]
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: u32, byte-order: little-endian }", "attribute `inner.x`: byte-order little-endian is not supported" ; "little endian")]
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: nest, nested-attributes: top }", "attribute set `top`: recursive nest is not supported" ; "recursive nest")]
+    #[test_case("{ name: x, type: u32 }", "{ name: x }", "attribute `inner.x`: attribute without a type is not supported" ; "no type")]
+    #[test_case("{ name: id, type: u32 }", "{ name: id, type: unused }", "attribute `top.id`: unused attribute in a message is not supported" ; "unused")]
+    #[test_case("{ name: x, type: u32 }", "{ name: x, type: nest }", "attribute `inner.x`: nest without nested-attributes is not supported" ; "nest without a set")]
+    #[test_case("{ name: x, type: u32 }", "{ name: x, type: uint, byte-order: big-endian }", "attribute `inner.x`: byte-order on uint or sint is not supported" ; "big endian uint")]
+    #[test_case("{ name: x, type: u32 }", "{ name: x, type: sint, byte-order: big-endian }", "attribute `inner.x`: byte-order on uint or sint is not supported" ; "big endian sint")]
+    #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, multi-attr: true }", "attribute `top.on`: multi-attr flag is not supported" ; "multi attr flag")]
     #[test_case("      do:\n", "      fixed-header: hdr\n      do:\n", "operation `get`: fixed-header is not supported" ; "fixed header")]
     fn an_unsupported_construct_that_an_operation_reaches_is_an_error(
         from: &str,
@@ -372,6 +378,18 @@ operations:
         );
 
         assert!(x.is_ok());
+    }
+
+    #[test]
+    fn a_pad_attribute_has_no_field() {
+        let x = generate(
+            "{ name: on, type: flag }",
+            "{ name: on, type: pad }",
+            &["get"],
+        )
+        .unwrap();
+
+        assert!(!x.contains("pub on:"));
     }
 
     #[test]
@@ -430,6 +448,40 @@ operations:
         message: &str,
     ) {
         assert_eq!(with_enum(def, edits, builder), message);
+    }
+
+    #[test_case("u8", "255", "ok" ; "u8 at its top")]
+    #[test_case("u8", "256", "definition `hue`: `Red` = 256 in u8: enum value wider than its attribute is not supported" ; "u8 over its top")]
+    #[test_case("u16", "65536", "definition `hue`: `Red` = 65536 in u16: enum value wider than its attribute is not supported" ; "u16 over its top")]
+    #[test_case("u32", "4294967296", "definition `hue`: `Red` = 4294967296 in u32: enum value wider than its attribute is not supported" ; "u32 over its top")]
+    #[test_case("u64", "-1", "definition `hue`: `Red` = -1 in u64: enum value wider than its attribute is not supported" ; "u64 below zero")]
+    #[test_case("uint", "-1", "definition `hue`: `Red` = -1 in u64: enum value wider than its attribute is not supported" ; "uint below zero")]
+    #[test_case("s8", "-128", "ok" ; "s8 at its bottom")]
+    #[test_case("s8", "128", "definition `hue`: `Red` = 128 in i8: enum value wider than its attribute is not supported" ; "s8 over its top")]
+    #[test_case("s16", "-32769", "definition `hue`: `Red` = -32769 in i16: enum value wider than its attribute is not supported" ; "s16 below its bottom")]
+    #[test_case("s32", "2147483648", "definition `hue`: `Red` = 2147483648 in i32: enum value wider than its attribute is not supported" ; "s32 over its top")]
+    #[test_case("s64", "-9223372036854775808", "ok" ; "s64 at its bottom")]
+    #[test_case("sint", "-9223372036854775808", "ok" ; "sint at its bottom")]
+    fn an_enum_value_must_fit_the_wire_type_of_its_attribute(
+        r#type: &str,
+        value: &str,
+        message: &str,
+    ) {
+        let r#type = format!("type: {type}, enum");
+        let entries = format!("entries: [{{ name: red, value: {value} }}]");
+
+        let edits = [
+            ("type: u32, enum", r#type.as_str()),
+            ("entries: [red]", entries.as_str()),
+        ];
+
+        assert_eq!(with_enum("hue", &edits, configure()), message);
+    }
+
+    #[test_case("entries: [red]", "value-start: base, entries: [red]", "definition `hue`: value-start by name is not supported" ; "a value start by name")]
+    #[test_case("entries: [red]", "entries: ['9']", "`9` cannot be a Rust identifier" ; "an entry name that is no identifier")]
+    fn an_enum_that_has_no_rust_form_is_an_error(from: &str, to: &str, message: &str) {
+        assert_eq!(with_enum("hue", &[(from, to)], configure()), message);
     }
 
     fn tuned(builder: Builder) -> String {
