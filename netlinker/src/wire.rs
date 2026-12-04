@@ -2,7 +2,7 @@ use crate::{Attrs, Decode, Encode, Error, Slot, attrs::align, put_str};
 use std::ops::Range;
 
 pub(crate) const HEADER: usize = 16;
-const GENL_HEADER: usize = 4;
+pub(crate) const GENL_HEADER: usize = 4;
 const STATUS: usize = 4;
 
 pub(crate) const ERROR: u16 = 2;

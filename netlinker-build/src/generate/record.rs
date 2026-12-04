@@ -286,16 +286,24 @@ impl<'r> Records<'r> {
     }
 
     fn record(&self, x: &Record, unknown: Unknown) -> TokenStream {
+        let lifetime = self.lifetime(&x.name);
+        let declaration = self.declaration(x, &lifetime);
+        let decode = decode(x, &lifetime, unknown);
+
+        let encode = self
+            .encodable
+            .contains(&x.name.to_string())
+            .then(|| encode(&lifetime_of(&x.name, &lifetime), &x.set, &x.fields));
+
+        quote! {
+            #declaration
+            #decode
+            #encode
+        }
+    }
+
+    fn declaration(&self, x: &Record, lifetime: &TokenStream) -> TokenStream {
         let name = &x.name;
-        let set = &x.set;
-        let lifetime = self.lifetime(name);
-
-        let encode = self.encodable.contains(&name.to_string()).then(|| {
-            let ty = lifetime_of(name, &lifetime);
-
-            encode(&ty, set, &x.fields)
-        });
-
         let attrs = &x.attrs;
 
         let fields = x.fields.iter().map(|x| {
@@ -306,95 +314,109 @@ impl<'r> Records<'r> {
             quote!(#(#attrs)* pub #ident: #ty)
         });
 
-        let slots = x.fields.iter().map(|x| {
-            let ident = &x.ident;
-            let attr = &x.attr;
-
-            match x.multi {
-                true => quote!(let mut #ident = ::netlinker::List::new(#set, #attr);),
-                false => quote!(let mut #ident = ::netlinker::Slot::new(#set, #attr);),
-            }
-        });
-
-        let arms = x.fields.iter().map(|x| {
-            let ident = &x.ident;
-            let number = Literal::u16_unsuffixed(x.number);
-
-            let read = match &x.kind {
-                Kind::Nest { record, .. } => {
-                    let value = quote!(<#record as ::netlinker::Decode>::decode(attr.bytes())?);
-
-                    return match x.multi {
-                        true => quote!(#number => #ident.set(#value),),
-                        false => quote!(#number => #ident.set(#value)?,),
-                    };
-                }
-                Kind::Bytes => return quote!(#number => #ident.set(attr.bytes())?,),
-                Kind::Str => quote!(attr.str()),
-                Kind::Flag => quote!(attr.flag()),
-                Kind::Scalar {
-                    reader,
-                    target: Some(_),
-                    ..
-                } => quote!(attr.#reader().and_then(::netlinker::convert)),
-                Kind::Scalar { reader, .. } => quote!(attr.#reader()),
-            };
-
-            quote!(#number => #ident.put(#read)?,)
-        });
-
-        let pads = (!x.pads.is_empty()).then(|| {
-            let pads = x.pads.iter().map(|x| Literal::u16_unsuffixed(*x));
-
-            quote!(#(#pads)|* => {})
-        });
-
-        let other = match unknown {
-            Unknown::Deny => {
-                quote!(kind => return ::core::result::Result::Err(::netlinker::Error::Unknown { set: #set, kind }))
-            }
-            Unknown::Ignore => quote!(_ => {}),
-        };
-
-        let inits = x.fields.iter().map(|x| {
-            let ident = &x.ident;
-
-            match (&x.kind, x.multi, x.optional) {
-                (_, true, _) => quote!(#ident: #ident.into_vec()),
-                (Kind::Flag, false, _) => quote!(#ident: #ident.present()),
-                (_, false, true) => quote!(#ident: #ident.optional()),
-                (_, false, false) => quote!(#ident: #ident.required()?),
-            }
-        });
-
         quote! {
             #[derive(Clone, Debug, PartialEq)]
             #(#attrs)*
             pub struct #name #lifetime {
                 #(#fields,)*
             }
+        }
+    }
+}
 
-            impl<'a> ::netlinker::Decode<'a> for #name #lifetime {
-                fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
-                    #(#slots)*
+fn slot(set: &str, x: &Field) -> TokenStream {
+    let ident = &x.ident;
+    let attr = &x.attr;
 
-                    for attr in ::netlinker::Attrs::new(#set, payload) {
-                        let attr = attr?;
+    match x.multi {
+        true => quote!(let mut #ident = ::netlinker::List::new(#set, #attr);),
+        false => quote!(let mut #ident = ::netlinker::Slot::new(#set, #attr);),
+    }
+}
 
-                        match attr.kind() {
-                            #(#arms)*
-                            #pads
-                            #other,
-                        }
+fn arm(x: &Field) -> TokenStream {
+    let ident = &x.ident;
+    let number = Literal::u16_unsuffixed(x.number);
+
+    let read = match &x.kind {
+        Kind::Nest { record, .. } => {
+            let value = quote!(<#record as ::netlinker::Decode>::decode(attr.bytes())?);
+
+            return match x.multi {
+                true => quote!(#number => #ident.set(#value),),
+                false => quote!(#number => #ident.set(#value)?,),
+            };
+        }
+        Kind::Bytes => return quote!(#number => #ident.set(attr.bytes())?,),
+        Kind::Str => quote!(attr.str()),
+        Kind::Flag => quote!(attr.flag()),
+        Kind::Scalar {
+            reader,
+            target: Some(_),
+            ..
+        } => quote!(attr.#reader().and_then(::netlinker::convert)),
+        Kind::Scalar { reader, .. } => quote!(attr.#reader()),
+    };
+
+    quote!(#number => #ident.put(#read)?,)
+}
+
+fn pad_arm(pads: &OrderSet<u16>) -> Option<TokenStream> {
+    (!pads.is_empty()).then(|| {
+        let pads = pads.iter().map(|x| Literal::u16_unsuffixed(*x));
+
+        quote!(#(#pads)|* => {})
+    })
+}
+
+fn unknown_arm(unknown: Unknown, set: &str) -> TokenStream {
+    match unknown {
+        Unknown::Deny => {
+            quote!(kind => return ::core::result::Result::Err(::netlinker::Error::Unknown { set: #set, kind }))
+        }
+        Unknown::Ignore => quote!(_ => {}),
+    }
+}
+
+fn init(x: &Field) -> TokenStream {
+    let ident = &x.ident;
+
+    match (&x.kind, x.multi, x.optional) {
+        (_, true, _) => quote!(#ident: #ident.into_vec()),
+        (Kind::Flag, false, _) => quote!(#ident: #ident.present()),
+        (_, false, true) => quote!(#ident: #ident.optional()),
+        (_, false, false) => quote!(#ident: #ident.required()?),
+    }
+}
+
+fn decode(x: &Record, lifetime: &TokenStream, unknown: Unknown) -> TokenStream {
+    let name = &x.name;
+    let set = &x.set;
+    let slots = x.fields.iter().map(|x| slot(set, x));
+    let arms = x.fields.iter().map(arm);
+    let pads = pad_arm(&x.pads);
+    let other = unknown_arm(unknown, set);
+    let inits = x.fields.iter().map(init);
+
+    quote! {
+        impl<'a> ::netlinker::Decode<'a> for #name #lifetime {
+            fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
+                #(#slots)*
+
+                for attr in ::netlinker::Attrs::new(#set, payload) {
+                    let attr = attr?;
+
+                    match attr.kind() {
+                        #(#arms)*
+                        #pads
+                        #other,
                     }
-
-                    ::core::result::Result::Ok(Self {
-                        #(#inits,)*
-                    })
                 }
-            }
 
-            #encode
+                ::core::result::Result::Ok(Self {
+                    #(#inits,)*
+                })
+            }
         }
     }
 }

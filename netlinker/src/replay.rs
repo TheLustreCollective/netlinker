@@ -1,8 +1,8 @@
 use crate::{
     Encode, Error, Transport, put, put_str,
     wire::{
-        ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, HEADER, MULTI, Open,
-        frame,
+        ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, GENL_HEADER, HEADER,
+        MULTI, Open, frame,
     },
 };
 use std::collections::VecDeque;
@@ -209,7 +209,7 @@ impl Transport for Replay {
         let (Some((header, _)), [command, version, _, _, payload @ ..]) =
             (datagram.split_first_chunk::<HEADER>(), x.body)
         else {
-            return Err(short(HEADER + 4));
+            return Err(short(HEADER + GENL_HEADER));
         };
 
         self.requests.push(Sent {

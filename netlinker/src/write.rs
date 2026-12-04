@@ -1,8 +1,11 @@
-use crate::{Fault, attrs::align};
+use crate::{
+    Fault,
+    attrs::{ATTR_HEADER, align},
+};
 
 const NESTED: u16 = 0x8000;
 
-fn header(len: usize, kind: u16) -> Result<[u8; 4], Fault> {
+fn header(len: usize, kind: u16) -> Result<[u8; ATTR_HEADER], Fault> {
     let [l0, l1] = u16::try_from(len)
         .map_err(|_| Fault::TooLong { len })?
         .to_ne_bytes();
@@ -17,7 +20,7 @@ fn pad(buf: &mut Vec<u8>) {
 }
 
 pub fn put(buf: &mut Vec<u8>, kind: u16, payload: &[u8]) -> Result<(), Fault> {
-    buf.extend_from_slice(&header(payload.len() + 4, kind)?);
+    buf.extend_from_slice(&header(payload.len() + ATTR_HEADER, kind)?);
     buf.extend_from_slice(payload);
     pad(buf);
 
@@ -25,7 +28,7 @@ pub fn put(buf: &mut Vec<u8>, kind: u16, payload: &[u8]) -> Result<(), Fault> {
 }
 
 pub fn put_str(buf: &mut Vec<u8>, kind: u16, x: &str) -> Result<(), Fault> {
-    buf.extend_from_slice(&header(x.len() + 5, kind)?);
+    buf.extend_from_slice(&header(x.len() + ATTR_HEADER + 1, kind)?);
     buf.extend_from_slice(x.as_bytes());
     buf.push(0);
     pad(buf);
@@ -57,7 +60,7 @@ impl Nest {
     pub fn begin(buf: &mut Vec<u8>, kind: u16) -> Self {
         let start = buf.len();
 
-        buf.extend_from_slice(&[0; 4]);
+        buf.extend_from_slice(&[0; ATTR_HEADER]);
 
         Self { start, kind }
     }
@@ -66,9 +69,9 @@ impl Nest {
         let x = header(buf.len() - self.start, self.kind | NESTED)?;
         let have = buf.len();
 
-        buf.get_mut(self.start..self.start + 4)
+        buf.get_mut(self.start..self.start + ATTR_HEADER)
             .ok_or(Fault::Length {
-                need: self.start + 4,
+                need: self.start + ATTR_HEADER,
                 have,
             })?
             .copy_from_slice(&x);
