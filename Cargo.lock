@@ -532,9 +532,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 name = "netlinker"
 version = "0.1.0"
 dependencies = [
- "netlinker-build",
  "proptest",
- "test-case",
 ]
 
 [[package]]
@@ -545,6 +543,7 @@ dependencies = [
  "hotpath",
  "insta",
  "netlinker",
+ "netlinker-fixtures",
  "serde",
  "serde_json",
  "thiserror",
@@ -565,6 +564,16 @@ dependencies = [
  "syn 3.0.10",
  "test-case",
  "thiserror",
+]
+
+[[package]]
+name = "netlinker-fixtures"
+version = "0.1.0"
+dependencies = [
+ "netlinker",
+ "netlinker-build",
+ "proptest",
+ "test-case",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Port(u16);
+pub struct Port(pub u16);
 
 impl TryFrom<u16> for Port {
     type Error = u16;

@@ -1,16 +1,9 @@
-pub mod strict {
-    include!("../../netlinker/tests/fixtures/gadget.rs");
-}
-
-#[path = "../../netlinker/tests/support/gadget.rs"]
-mod support;
-
 use netlinker::{Decode, Encode, Error};
+use netlinker_fixtures::strict::{Get, Link, Mode, SetRequest, Stat};
 use std::hint::black_box;
-use strict::{Get, Link, Mode, SetRequest, Stat};
 
 pub fn stat() -> Vec<u8> {
-    support::stat(&Stat {
+    netlinker_fixtures::stat(&Stat {
         id: 1,
         mode: Mode::Busy,
         counter: 2,
@@ -49,7 +42,7 @@ pub fn device() -> Get<'static> {
 }
 
 pub fn get() -> Vec<u8> {
-    support::get(&device()).concat()
+    netlinker_fixtures::get(&device()).concat()
 }
 
 pub fn set() -> SetRequest<'static> {

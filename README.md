@@ -6,6 +6,7 @@ Rust code generation for generic netlink families from their YNL specs
 - [`netlinker`](netlinker): the runtime that the generated code uses.
 - [`netlinker-build`](netlinker-build): the generator, for a build script or a small tool.
 - [`netlinker-bench`](netlinker-bench): allocation counts of the generated code (not published).
+- [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
 
 `cargo nt` runs the tests, `cargo ci-clippy` the lints;
 [`.github/workflows/rust.yml`](.github/workflows/rust.yml) lists each gate.

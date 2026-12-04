@@ -1,26 +1,12 @@
-pub mod strict {
-    include!("fixtures/gadget.rs");
-}
-
-pub mod lenient {
-    include!("fixtures/gadget_lenient.rs");
-}
-
-pub mod tuned {
-    include!("fixtures/gadget_tuned.rs");
-}
-
-include!("support/port.rs");
-
-#[path = "support/gadget.rs"]
-mod support;
-
 use netlinker::{Attrs, Decode, Do, Dump, Encode, Error, Family, Request};
-use strict::{
-    Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
-    PeerDumpRequest, SetRequest, Stat, StatRequest,
+use netlinker_fixtures::{
+    Port, get, lenient, raw, stat,
+    strict::{
+        self, Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+        PeerDumpRequest, SetRequest, Stat, StatRequest,
+    },
+    tuned,
 };
-use support::{get, raw, stat};
 use test_case::test_case;
 
 fn device() -> Get<'static> {
@@ -108,7 +94,7 @@ fn the_pad_attribute_is_skipped() {
 
 #[test]
 fn do_and_dump_with_different_replies_get_one_record_each() {
-    let peer = support::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
+    let peer = netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
     let speed = raw(2, &5_u32.to_ne_bytes());
 
     assert_eq!(
@@ -265,7 +251,7 @@ fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
         fake.sent,
         [sent(
             1,
-            support::one(3, |b, k| netlinker::put_str(b, k, "eth0").unwrap())
+            netlinker_fixtures::one(3, |b, k| netlinker::put_str(b, k, "eth0").unwrap())
         )]
     );
 }
@@ -278,7 +264,7 @@ fn each_operation_has_its_command_and_modes() {
         counter: 2,
     })
     .concat();
-    let peer = support::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
+    let peer = netlinker_fixtures::one(1, |b, k| netlinker::put_str(b, k, "up").unwrap());
     let speed = raw(2, &5_u32.to_ne_bytes());
     let full = [peer.clone(), speed].concat();
     let mut fake = Fake::new(&[&stat, &full, &[]]);

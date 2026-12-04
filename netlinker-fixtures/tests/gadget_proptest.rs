@@ -1,27 +1,13 @@
-pub mod strict {
-    include!("fixtures/gadget.rs");
-}
-
-pub mod lenient {
-    include!("fixtures/gadget_lenient.rs");
-}
-
-pub mod tuned {
-    include!("fixtures/gadget_tuned.rs");
-}
-
-include!("support/port.rs");
-
-#[path = "support/gadget.rs"]
-mod support;
-
 use netlinker::{Decode, Encode, Error, Family, put_str};
-use proptest::{collection::vec, prelude::*};
-use strict::{
-    Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
-    PeerDumpRequest, SetRequest, Stat, StatRequest,
+use netlinker_fixtures::{
+    get, lenient, one, raw, stat,
+    strict::{
+        self, Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
+        PeerDumpRequest, SetRequest, Stat, StatRequest,
+    },
+    tuned,
 };
-use support::{get, one, raw, stat};
+use proptest::{collection::vec, prelude::*};
 
 fn header(x: &[u8]) -> [u16; 2] {
     let [l0, l1, t0, t1, ..] = *x else {

@@ -11,9 +11,7 @@ rust-version.workspace = true
 version.workspace = true
 
 [dev-dependencies]
-netlinker-build = { path = "../netlinker-build" }
 proptest.workspace = true
-test-case.workspace = true
 
 [lints]
 workspace = true

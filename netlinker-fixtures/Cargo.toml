@@ -1,0 +1,19 @@
+[package]
+description = "The sample family of the netlinker tests and benchmarks"
+edition.workspace = true
+license.workspace = true
+name = "netlinker-fixtures"
+publish = false
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+netlinker = { path = "../netlinker" }
+
+[dev-dependencies]
+netlinker-build = { path = "../netlinker-build" }
+proptest.workspace = true
+test-case.workspace = true
+
+[lints]
+workspace = true

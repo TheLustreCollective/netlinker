@@ -13,6 +13,7 @@ hotpath-alloc = ["hotpath/hotpath-alloc"]
 [dependencies]
 hotpath.workspace = true
 netlinker = { path = "../netlinker" }
+netlinker-fixtures = { path = "../netlinker-fixtures" }
 
 [dev-dependencies]
 clap.workspace = true

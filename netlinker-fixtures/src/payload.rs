@@ -1,7 +1,7 @@
 use crate::strict::{Get, Link, SetRequest, Stat};
 use netlinker::{Nest, put, put_sint, put_str, put_uint};
 
-pub(crate) fn one(kind: u16, f: impl FnOnce(&mut Vec<u8>, u16)) -> Vec<u8> {
+pub fn one(kind: u16, f: impl FnOnce(&mut Vec<u8>, u16)) -> Vec<u8> {
     let mut buf = vec![];
 
     f(&mut buf, kind);
@@ -9,7 +9,7 @@ pub(crate) fn one(kind: u16, f: impl FnOnce(&mut Vec<u8>, u16)) -> Vec<u8> {
     buf
 }
 
-pub(crate) fn raw(kind: u16, payload: &[u8]) -> Vec<u8> {
+pub fn raw(kind: u16, payload: &[u8]) -> Vec<u8> {
     one(kind, |b, k| put(b, k, payload).expect("a short payload"))
 }
 
@@ -27,7 +27,7 @@ fn link(kind: u16, x: &Link<'_>) -> Vec<u8> {
     })
 }
 
-pub(crate) fn get(x: &Get<'_>) -> Vec<Vec<u8>> {
+pub fn get(x: &Get<'_>) -> Vec<Vec<u8>> {
     let mut xs = vec![
         raw(2, &x.id.to_ne_bytes()),
         text(3, x.name),
@@ -59,7 +59,7 @@ pub(crate) fn get(x: &Get<'_>) -> Vec<Vec<u8>> {
     xs
 }
 
-pub(crate) fn stat(x: &Stat) -> Vec<Vec<u8>> {
+pub fn stat(x: &Stat) -> Vec<Vec<u8>> {
     vec![
         raw(2, &x.id.to_ne_bytes()),
         raw(4, &[u8::from(x.mode)]),
