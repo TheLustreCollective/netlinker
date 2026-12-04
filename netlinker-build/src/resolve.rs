@@ -151,13 +151,23 @@ impl<'s, X: Extension> Set<'s, X> {
             .attributes
             .iter()
             .map(|x| {
-                let real = base.attributes.get(x.name.as_str()).ok_or_else(|| {
-                    reference(
-                        format!("attribute set `{}`", spec.name),
-                        "attribute",
-                        &x.name,
-                    )
-                })?;
+                let place = || format!("attribute set `{}`", spec.name);
+
+                let real = base
+                    .attributes
+                    .get(x.name.as_str())
+                    .ok_or_else(|| reference(place(), "attribute", &x.name))?;
+
+                if let Some(value) = x.value
+                    && value != real.value
+                {
+                    return Err(Error::Renumbered {
+                        place: place(),
+                        name: x.name.clone(),
+                        value,
+                        base: real.value,
+                    });
+                }
 
                 Ok((
                     x.name.as_str(),
@@ -494,6 +504,28 @@ operations:
                 Some(&crate::spec::AttrType::U8),
                 Some("Only here."),
             )
+        );
+    }
+
+    #[test_case("{ name: next, value: 3 }", "attribute set `some`: attribute `next` has the value 3, but its base gives it 11" ; "a different value")]
+    #[test_case("{ name: next, value: 11 }", "[(\"next\", 11), (\"healthy\", 2)]" ; "an equal value")]
+    #[test_case("{ name: next }", "[(\"next\", 11), (\"healthy\", 2)]" ; "no value")]
+    fn a_subset_value_that_differs_from_its_base_is_an_error(to: &str, outcome: &str) {
+        let x = spec(&SETS.replacen("{ name: next }", to, 1));
+
+        assert_eq!(
+            Resolved::new(&x).map_or_else(
+                |e| e.to_string(),
+                |x| format!(
+                    "{:?}",
+                    x.set("some")
+                        .unwrap()
+                        .attributes()
+                        .map(|x| (x.spec.name.as_str(), x.value))
+                        .collect::<Vec<_>>()
+                )
+            ),
+            outcome
         );
     }
 

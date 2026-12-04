@@ -25,6 +25,13 @@ pub enum Error {
     },
     #[error("{place}: the number 0 is only for an unused or pad attribute")]
     Reserved { place: String },
+    #[error("{place}: attribute `{name}` has the value {value}, but its base gives it {base}")]
+    Renumbered {
+        place: String,
+        name: String,
+        value: u16,
+        base: u16,
+    },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]
