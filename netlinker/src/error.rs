@@ -33,7 +33,7 @@ pub fn convert<W: Copy + Into<i128>, T: TryFrom<W>>(x: W) -> Result<T, Fault> {
     T::try_from(x).map_err(|_| Fault::Refused { value: x.into() })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("{set}: truncated, need {need} bytes, have {have}")]
     Truncated {
@@ -83,6 +83,32 @@ pub enum Error {
         set: &'static str,
         attr: &'static str,
     },
+    #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
+    Kernel { errno: i32, message: Option<String> },
+    #[error("transport: {kind}{}", os(*errno))]
+    Transport {
+        kind: std::io::ErrorKind,
+        errno: Option<i32>,
+    },
+    #[error("the dump changed while it ran: start it again")]
+    Interrupted,
+}
+
+fn text(x: Option<&str>) -> String {
+    x.map(|x| format!(", {x}")).unwrap_or_default()
+}
+
+fn os(x: Option<i32>) -> String {
+    x.map(|x| format!(", errno {x}")).unwrap_or_default()
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Transport {
+            kind: e.kind(),
+            errno: e.raw_os_error(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +139,42 @@ mod tests {
             x.map_err(|x| x.to_string()),
             Err("import.state: the target type refuses the value 18446744073709551615".into())
         );
+    }
+
+    #[test]
+    fn a_kernel_error_shows_its_errno_and_the_text_when_it_came() {
+        let x = |message: Option<&str>| {
+            Error::Kernel {
+                errno: 2,
+                message: message.map(str::to_owned),
+            }
+            .to_string()
+        };
+
+        assert_eq!(x(None), "the kernel refused the request: errno 2");
+
+        assert_eq!(
+            x(Some("no such zone")),
+            "the kernel refused the request: errno 2, no such zone"
+        );
+    }
+
+    #[test]
+    fn an_io_error_keeps_its_os_errno() {
+        const ENOBUFS: i32 = 105;
+
+        let x = Error::from(std::io::Error::from_raw_os_error(ENOBUFS));
+        let closed = Error::from(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+
+        assert!(matches!(
+            x,
+            Error::Transport {
+                errno: Some(ENOBUFS),
+                ..
+            }
+        ));
+
+        assert_eq!(closed.to_string(), "transport: broken pipe");
     }
 
     #[test]
