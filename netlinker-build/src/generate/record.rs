@@ -279,6 +279,7 @@ impl<'r> Records<'r> {
         let name = &x.name;
         let set = &x.set;
         let lifetime = self.lifetime(name);
+
         let encode = self.encodable.contains(&name.to_string()).then(|| {
             let ty = lifetime_of(name, &lifetime);
 
@@ -286,6 +287,7 @@ impl<'r> Records<'r> {
         });
 
         let attrs = &x.attrs;
+
         let fields = x.fields.iter().map(|x| {
             let ident = &x.ident;
             let ty = self.field_type(x);

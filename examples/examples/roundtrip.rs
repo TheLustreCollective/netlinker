@@ -34,12 +34,15 @@ impl KernelReply {
         put(&mut buf, ZONE_TARGET, &self.target.to_ne_bytes())?;
 
         let sensor = Nest::begin(&mut buf, ZONE_SENSOR);
+
         put(
             &mut buf,
             READING_TEMPERATURE,
             &self.temperature.to_ne_bytes(),
         )?;
+
         put(&mut buf, READING_HUMIDITY, &[self.humidity])?;
+
         sensor.end(&mut buf)?;
 
         for x in self.alerts {
@@ -58,19 +61,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
 
     println!("\n1. Encode requests");
+
     println!("{}", request("zone-get do", &ZoneDoRequest { id: 1 })?);
     println!("{}", request("zone-get dump", &ZoneDumpRequest)?);
+
     let heat = ZoneSetRequest {
         id: 1,
         mode: Mode::Heat,
         target: Some(215),
     };
+
     println!("{}", request("zone-set heat to 21.5 C", &heat)?);
+
     let standby = ZoneSetRequest {
         id: 1,
         mode: Mode::Standby,
         target: None,
     };
+
     println!("{}", request("zone-set standby", &standby)?);
 
     let living = KernelReply {
@@ -82,14 +90,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         humidity: 41,
         alerts: &[],
     };
+
     let payload = living.payload()?;
+
     println!(
         "\n2. Decode the reply to the zone-get do request, as the kernel writes it{}",
         hex(&payload)
     );
+
     println!("{:#?}", Zone::decode(&payload)?);
 
     println!("\n3. Decode a dump: one message for each zone");
+
     let kitchen = KernelReply {
         id: 2,
         name: "kitchen",
@@ -99,6 +111,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         humidity: 55,
         ..living
     };
+
     let cellar = KernelReply {
         id: 3,
         name: "cellar",
@@ -108,9 +121,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         humidity: 78,
         alerts: &["damp", "cold"],
     };
+
     for zone in [&living, &kitchen, &cellar] {
         let payload = zone.payload()?;
         let x = Zone::decode(&payload)?;
+
         println!(
             "zone {} {:?}: {:?}, target {:.1} C, now {:.1} C at {}% humidity, alerts {:?}",
             x.id,
@@ -124,9 +139,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     println!("\n4. A reply that does not agree with the spec is an error");
+
     let mut extra = living.payload()?;
+
     put(&mut extra, 9, &[1])?;
+
     let garage = KernelReply { mode: 7, ..living }.payload()?;
+
     for (what, payload) in [
         ("one attribute more", extra),
         ("a mode that the enum does not have", garage),
@@ -164,6 +183,7 @@ fn hex(bytes: &[u8]) -> String {
                 4 | 8 | 12 => " ",
                 _ => "",
             };
+
             format!("{gap}{byte:02x}")
         })
         .collect()

@@ -236,6 +236,7 @@ proptest! {
     ) {
         let fixed: Vec<_> = SINGLE.iter().filter_map(|(k, a, w)| w.map(|w| (*k, *a, w))).collect();
         let (k, attr, need) = *which.get(&fixed);
+
         prop_assume!(have != need && xs.iter().any(|x| kind(x) == k));
 
         let ys: Vec<_> = xs
@@ -254,6 +255,7 @@ proptest! {
     #[test]
     fn a_missing_attribute_is_an_error_that_names_it(xs in device(), which in any::<prop::sample::Index>()) {
         let (k, attr, _) = *which.get(&SINGLE);
+
         prop_assume!(k != 5);
 
         let ys: Vec<_> = xs.iter().filter(|x| kind(x) != k).cloned().collect();
@@ -272,6 +274,7 @@ proptest! {
         let (k, attr, _) = *which.get(&SINGLE);
         let mut ys = xs.clone();
         let copy = xs.iter().find(|x| kind(x) == k).cloned();
+
         prop_assume!(copy.is_some());
 
         ys.insert(at.index(ys.len() + 1), copy.unwrap_or_default());
@@ -304,6 +307,7 @@ proptest! {
         prop_assert_eq!(encoded(&StatRequest { id }), id_attr.clone());
         prop_assert_eq!(encoded(&lenient::StatRequest { id }), id_attr);
         prop_assert_eq!(encoded(&GetDumpRequest { name: &name }), name_attr(3));
+
         prop_assert_eq!(
             encoded(&tuned::GetDumpRequest { name: some.then_some(name.as_str()) }),
             match some {
@@ -311,6 +315,7 @@ proptest! {
                 false => vec![],
             }
         );
+
         prop_assert_eq!(encoded(&PeerDoRequest { peer: &name }), name_attr(1));
         prop_assert_eq!(encoded(&PeerDumpRequest), vec![]);
     }

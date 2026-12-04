@@ -155,6 +155,7 @@ pub(crate) fn shape<X: Extension>(
         }
         (Kind::Scalar { reader, wire, .. }, None) => {
             let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+
             let target = match x.property(|x| x.r#enum.as_ref()) {
                 Some(name)
                     if !flags

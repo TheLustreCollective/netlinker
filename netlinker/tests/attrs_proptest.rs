@@ -55,7 +55,9 @@ proptest! {
         let mut buf = vec![];
 
         let x = Nest::begin(&mut buf, kind);
+
         buf.extend_from_slice(&write(&xs));
+
         x.end(&mut buf).unwrap();
 
         let outer: Vec<_> = Attrs::new("outer", &buf).map(Result::unwrap).collect();

@@ -38,17 +38,20 @@ impl Builder {
     #[must_use]
     pub fn operations<S: Into<String>>(mut self, xs: impl IntoIterator<Item = S>) -> Self {
         self.operations = Some(xs.into_iter().map(Into::into).collect());
+
         self
     }
 
     #[must_use]
     pub const fn unknown_attributes(mut self, x: Unknown) -> Self {
         self.unknown = x;
+
         self
     }
 
     fn rule(mut self, path: impl Into<String>, x: Setting) -> Self {
         self.rules.push((path.into(), x));
+
         self
     }
 
@@ -102,6 +105,7 @@ impl Builder {
     #[must_use]
     pub fn out_dir(mut self, x: impl Into<PathBuf>) -> Self {
         self.out_dir = Some(x.into());
+
         self
     }
 
@@ -109,15 +113,18 @@ impl Builder {
         let spec = spec.as_ref();
         let text = std::fs::read_to_string(spec).map_err(io(spec))?;
         let parsed: Spec<X> = text.parse()?;
+
         let out = match &self.out_dir {
             Some(x) => x.clone(),
             None => std::env::var_os("OUT_DIR")
                 .map(PathBuf::from)
                 .ok_or(Error::OutDir)?,
         };
+
         let file = out.join(format!("{}.rs", parsed.name));
 
         std::fs::write(&file, self.generate(&parsed)?).map_err(io(&file))?;
+
         writeln!(
             std::io::stdout(),
             "cargo::rerun-if-changed={}",

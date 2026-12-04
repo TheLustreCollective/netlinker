@@ -115,6 +115,7 @@ fn operation<X: Extension>(
         .request
         .and_then(|x| u8::try_from(x).ok())
         .ok_or_else(|| unsupported("command outside 0 to 255", place()))?;
+
     let parts = parts(spec);
     let item = records.rules.item(&spec.name, false);
     let base = item.rename.map_or_else(|| pascal(&spec.name), Ok)?;
@@ -383,6 +384,7 @@ operations:
     #[test]
     fn a_renamed_item_and_field_reach_the_output() {
         let spec: Spec = SPEC.parse().unwrap();
+
         let x = configure()
             .operations(["get"])
             .rename("get", "Fetch")

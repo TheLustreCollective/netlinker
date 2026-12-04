@@ -47,6 +47,7 @@ fn yaml_attribute(name: &str, x: &Attribute, later: &[String]) -> String {
         "nest" if later.is_empty() => "u32",
         other => other,
     };
+
     let mut line = format!("      - {{ name: {name}, type: {kind}");
 
     if kind == "nest" {
@@ -88,9 +89,11 @@ fn spec() -> impl Strategy<Value = String> {
         .prop_map(|(names, sets, ops, attrs, picks)| {
             let set_names: Vec<String> = names.iter().map(|x| format!("set-{x}")).collect();
             let mut attr_names = attrs.into_iter();
+
             let mut text = String::from(
                 "name: arbitrary\ndoc: An arbitrary family.\ndefinitions:\n  - name: colour\n    type: enum\n    entries: [red, green, blue]\nattribute-sets:\n",
             );
+
             let mut members: Vec<(&str, Vec<String>)> = vec![];
 
             for (i, (set_name, set)) in set_names.iter().zip(&sets).enumerate() {
@@ -110,6 +113,7 @@ fn spec() -> impl Strategy<Value = String> {
 
             for ((set, cut, dump), name) in ops.iter().zip(&names) {
                 let (set_name, all) = set.get(&members);
+
                 let pick = |offset: usize| -> Vec<&str> {
                     all.iter()
                         .zip(picks.iter().cycle().skip(offset))
@@ -117,6 +121,7 @@ fn spec() -> impl Strategy<Value = String> {
                         .map(|(x, _)| x.as_str())
                         .collect()
                 };
+
                 let reply = |xs: Vec<&str>| format!("{{ reply: {{ attributes: [{}] }} }}", xs.join(", "));
                 let offset = cut.index(8);
 

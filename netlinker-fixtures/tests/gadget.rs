@@ -79,7 +79,9 @@ fn do_and_dump_with_different_replies_get_one_record_each() {
             speed: 5
         })
     );
+
     assert_eq!(PeerDump::decode(&peer), Ok(PeerDump { peer: "up" }));
+
     assert_eq!(
         PeerDump::decode(&[peer, speed].concat()),
         Err(Error::Unknown {
@@ -96,6 +98,7 @@ fn a_lenient_record_skips_an_unknown_attribute() {
         mode: lenient::Mode::Gone,
         counter: 2,
     };
+
     let xs = [
         raw(2, &1_u32.to_ne_bytes()),
         raw(99, &[1]),
@@ -164,6 +167,7 @@ impl<'r> Fake<'r> {
         let mut payload = vec![];
 
         request.encode(&mut payload)?;
+
         self.sent.push(Sent {
             family: R::Family::NAME,
             version: R::Family::VERSION,
@@ -214,6 +218,7 @@ fn a_generic_dump_sends_the_request_and_decodes_each_reply() {
     let replies = fake.dump(&GetDumpRequest { name: "eth0" });
 
     assert_eq!(replies, Ok(vec![device(), Get { id: 8, ..device() }]));
+
     assert_eq!(
         fake.sent,
         [sent(
@@ -241,6 +246,7 @@ fn each_operation_has_its_command_and_modes() {
         fake.dump(&PeerDumpRequest),
         Ok(vec![PeerDump { peer: "up" }])
     );
+
     assert_eq!(fake.sent, [sent(3, vec![])]);
     assert_eq!(<lenient::StatRequest as Request>::COMMAND, 2);
 }
@@ -249,6 +255,7 @@ fn each_operation_has_its_command_and_modes() {
 fn a_request_writes_its_fields_as_a_reply_would_carry_them() {
     let x = device();
     let wanted = [2, 4, 5, 6, 9, 10, 17, 18, 19];
+
     let expected: Vec<u8> = get(&x)
         .into_iter()
         .filter(|x| {
@@ -258,6 +265,7 @@ fn a_request_writes_its_fields_as_a_reply_would_carry_them() {
         })
         .collect::<Vec<_>>()
         .concat();
+
     let mut buf = vec![];
 
     SetRequest::from(&x).encode(&mut buf).unwrap();
@@ -285,6 +293,7 @@ fn the_settings_rename_retype_and_relax_the_output() {
     assert_eq!(<tuned::Widget as Family>::NAME, "gadget");
     assert_eq!((tuned.port, tuned.count), (Port(443), x.counter));
     assert_eq!(tuned.name, "eth0");
+
     assert_eq!(
         tuned.link,
         tuned::Peer {
@@ -292,6 +301,7 @@ fn the_settings_rename_retype_and_relax_the_output() {
             speed: 10
         }
     );
+
     assert_eq!(
         tuned::Status::decode(
             &stat(&Stat {

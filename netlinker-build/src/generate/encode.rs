@@ -24,6 +24,7 @@ fn put(set: &str, x: &Field, v: &TokenStream) -> TokenStream {
                 Some(_) => quote!(#wire::from(#v)),
                 None => v.clone(),
             };
+
             let call = scalar(&reader.to_string(), v);
 
             quote!(#call #fault)

@@ -147,7 +147,9 @@ fn counts(out: &Path, callgrind: Option<&Path>) -> Result<(), Error> {
     let bmf = counts::bmf(unit, counts);
 
     let mut json = serde_json::to_vec_pretty(&bmf)?;
+
     json.push(b'\n');
+
     std::fs::write(out, json)?;
 
     match unit {

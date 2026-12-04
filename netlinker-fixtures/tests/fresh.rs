@@ -21,10 +21,12 @@ fn tuned() -> Builder {
 #[test_case(tuned(), "tuned.rs" ; "tuned")]
 fn the_committed_output_matches_the_generator(builder: Builder, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("gadget");
+
     let spec: Spec = fs::read_to_string(dir.join("gadget.yaml"))
         .expect("the fixture spec")
         .parse()
         .expect("a valid fixture spec");
+
     let fresh = builder.generate(&spec).expect("output for the fixture");
     let path = dir.join(file);
 

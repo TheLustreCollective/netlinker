@@ -26,6 +26,7 @@ fn send<R: Request>(socket: &mut Socket, request: &R, flags: u16) -> Result<(), 
     let mut payload = vec![];
 
     request.encode(&mut payload)?;
+
     socket.send(R::Family::NAME, R::Family::VERSION, R::COMMAND, flags, &payload)
 }
 

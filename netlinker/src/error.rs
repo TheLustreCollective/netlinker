@@ -94,6 +94,7 @@ mod tests {
         let x = Fault::Length { need: 4, have: 2 }.at("import", "state");
 
         assert_eq!(x.to_string(), "import.state: length 2, need 4");
+
         assert_eq!(
             Error::Unknown {
                 set: "import",

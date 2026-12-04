@@ -29,6 +29,7 @@ impl Request {
         let command = Literal::u8_unsuffixed(self.command);
         let borrows = records.borrows(&self.fields);
         let own = lifetime(borrows, quote!('a));
+
         let ty = match borrows {
             true => quote!(#name<'_>),
             false => quote!(#name),
@@ -59,6 +60,7 @@ impl Request {
         };
 
         let encode = encode(&ty, &self.set, &self.fields);
+
         let modes = self.modes.iter().map(|x| {
             let mode = format_ident!(
                 "{}",

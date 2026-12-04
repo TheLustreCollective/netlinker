@@ -246,10 +246,12 @@ mod tests {
     fn a_reader_takes_only_its_exact_length() {
         assert_eq!(one(&7_u32.to_ne_bytes()).u32(), Ok(7));
         assert_eq!(one(&[1, 2]).u32(), Err(Fault::Length { need: 4, have: 2 }));
+
         assert_eq!(
             one(&7_u64.to_ne_bytes()).u32(),
             Err(Fault::Length { need: 4, have: 8 })
         );
+
         assert_eq!(one(&[0, 7]).u16_be(), Ok(7));
         assert_eq!(one(&[0xff]).i8(), Ok(-1));
     }
@@ -282,7 +284,9 @@ mod tests {
         let mut buf = vec![];
 
         let x = Nest::begin(&mut buf, 3);
+
         put(&mut buf, 1, &[5]).unwrap();
+
         x.end(&mut buf).unwrap();
 
         let [Ok(outer)]: [_; 1] = walk(&buf).try_into().unwrap() else {
@@ -290,6 +294,7 @@ mod tests {
         };
 
         assert_eq!(outer.kind(), 3);
+
         assert_eq!(
             outer.nested("inner").collect::<Vec<_>>(),
             vec![Ok(Attr {

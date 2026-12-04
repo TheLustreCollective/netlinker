@@ -78,6 +78,7 @@ fn the_committed_output_matches_the_generator() {
         .expect("the spec")
         .parse()
         .expect("a valid spec");
+
     let fresh = configure().generate(&spec).expect("the output");
     let path = "src/netdev.rs";
 
