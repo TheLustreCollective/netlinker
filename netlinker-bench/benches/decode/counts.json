@@ -1,0 +1,14 @@
+[
+  {
+    "name": "decode/stat/alloc_count",
+    "value": 0
+  },
+  {
+    "name": "decode/get/alloc_count",
+    "value": 30
+  },
+  {
+    "name": "encode/set/alloc_count",
+    "value": 0
+  }
+]
