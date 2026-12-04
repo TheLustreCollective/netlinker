@@ -1,8 +1,9 @@
 # netlinker
 
 The runtime for the generic netlink code that
-[`netlinker-build`](../netlinker-build) generates from YNL specs. It has one
-dependency (`thiserror`), no socket and no async.
+[`netlinker-build`](../netlinker-build) generates from YNL specs. Its only
+dependency is `thiserror`. It doesn't open sockets, so it works with any
+transport, sync or async.
 
 ## The generated code and its traits
 
@@ -60,8 +61,8 @@ A record rejects any attribute it doesn't name, unless you generated it with
 
 ## Allocations
 
-A decoder only allocates for `multi-attr` fields that have entries: one `Vec`
-per field, plus whatever it takes to grow. A request encodes into the buffer
+A decoder only allocates for `multi-attr` fields that have entries. Each one
+gets a `Vec`, which grows as entries arrive. A request encodes into the buffer
 you pass in. The `netlinker-bench` crate counts this with hotpath:
 
 ```sh

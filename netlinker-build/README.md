@@ -2,8 +2,9 @@
 
 Generates Rust code for generic netlink families from their YNL specs
 (`Documentation/netlink/specs/*.yaml` in the Linux tree). The output uses the
-[`netlinker`](../netlinker) runtime. It has no socket and no async: you bring
-the transport.
+[`netlinker`](../netlinker) runtime. The generated code only encodes requests
+and decodes replies. Sending them is up to your own netlink transport, sync
+or async.
 
 For each operation you select, the output has:
 
@@ -120,13 +121,13 @@ spec item can't slip through. An `<op>.<attribute>` path applies to both the
 request and the reply of that operation.
 
 `optional_request` and `optional_reply` change one side of an operation. The
-usual case is a dump filter: a request may leave it out, but every reply
-carries the attribute. Either one is an error if the attribute isn't on that
+usual case is a dump filter, which a request may leave out while every reply
+still carries the attribute. Either one is an error if the attribute isn't on that
 side of the operation, if the path names a set (a set's record, nested ones
 included, is a single type shared by requests and replies), or if the
-attribute is a flag or `multi-attr`. `optional` and a one-sided form on the
-same attribute add up: the field is optional on every side that either of
-them names.
+attribute is a flag or `multi-attr`. You can use `optional` and a one-sided
+form on the same attribute. The field is then optional on every side that
+either of them names.
 
 ## Extensions
 
