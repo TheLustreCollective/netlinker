@@ -114,10 +114,11 @@ mod tests {
         let mut x = Slot::<u32>::new("import", "state");
 
         assert_eq!(
-            x.put(Err(Fault::Refused)),
+            x.put(Err(Fault::Refused { value: 9 })),
             Err(Error::Refused {
                 set: "import",
                 attr: "state",
+                value: 9,
             })
         );
     }

@@ -102,7 +102,7 @@ Each setting takes a path:
 | `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
 | `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
 | `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
-| `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name; a request needs `From<Type> for wire` |
+| `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name and the wire value; a request needs `From<Type> for wire` |
 | `optional(path)` | attribute | the field is `Option<_>` in each request and reply that the path matches: absent is `None`, and a request writes it only when it is `Some` |
 | `optional_request(path)` | `<op>.<attribute>` | as `optional`, in the requests of the operation only |
 | `optional_reply(path)` | `<op>.<attribute>` | as `optional`, in the reply records of the operation only |

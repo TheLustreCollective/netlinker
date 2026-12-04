@@ -73,7 +73,8 @@ fn an_enum_refuses_a_value_that_it_does_not_name() {
         Stat::decode(&xs.concat()),
         Err(Error::Refused {
             set: "device",
-            attr: "mode"
+            attr: "mode",
+            value: 9,
         })
     );
 }
@@ -381,7 +382,8 @@ fn a_field_type_that_refuses_a_value_is_an_error_that_names_the_attribute() {
         tuned::Get::decode(&bytes),
         Err(Error::Refused {
             set: "device",
-            attr: "port"
+            attr: "port",
+            value: 0,
         })
     );
 }

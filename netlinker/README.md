@@ -52,7 +52,8 @@ fn dump<R: Dump>(socket: &mut Socket, request: &R, mut each: impl FnMut(R::Reply
 Each decode error names the attribute set and, where there is one, the
 attribute: `device.id: length 2, need 4`, `device: unknown attribute 30`,
 `device.counter: more than once`, `device.mode: missing`. A value that a typed
-field refuses (an enum or a `field_type`) is `Error::Refused`.
+field refuses (an enum or a `field_type`) is `Error::Refused`, which holds the
+wire value: `device.mode: the target type refuses the value 9`.
 
 A record refuses an attribute that it does not name, unless the generator ran
 with `unknown_attributes(Unknown::Ignore)`. Pad attributes are always skipped.
