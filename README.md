@@ -11,12 +11,12 @@ Rust code generation for generic netlink families from their YNL specs
 cargo run --example roundtrip
 ```
 
-[`examples/build.rs`](examples/build.rs) generates the code of
-[`examples/specs/thermostat.yaml`](examples/specs/thermostat.yaml); the
-[example](examples/examples/roundtrip.rs) encodes requests, decodes the
-replies that a kernel would send, and shows the errors of a reply that does
-not agree with the spec. No socket is used, so it runs on each OS. The first
-lines of its output:
+[`examples/build.rs`](examples/build.rs) generates code from
+[`examples/specs/thermostat.yaml`](examples/specs/thermostat.yaml). The
+[example](examples/examples/roundtrip.rs) encodes a few requests, decodes
+replies the way a kernel would send them, and shows the errors you get when a
+reply doesn't match the spec. It never opens a socket, so it runs on any OS.
+The output starts like this:
 
 ```text
 Family `thermostat`, version 1
@@ -38,11 +38,14 @@ ZoneSetRequest: command 2 of `thermostat`, reply `()`, 24 bytes
 - [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
 - [`examples`](examples): a runnable round trip through a small `thermostat` family (not published).
 
-`cargo nt` runs the tests, `cargo ci-clippy` the lints,
-`cargo ci-coverage` the tests with line and region coverage (doctests are not measured);
-[`.github/workflows/rust.yml`](.github/workflows/rust.yml) lists each gate;
-[`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the `counts` command of the bench with each count feature.
-The history of the counts is on the public Bencher page of the project [`netlinker`](https://bencher.dev/perf/netlinker).
+## Development
+
+`cargo nt` runs the tests and `cargo ci-clippy` the lints. `cargo ci-coverage`
+runs the tests with line and region coverage (doctests aren't measured).
+[`.github/workflows/rust.yml`](.github/workflows/rust.yml) has every CI gate.
+[`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the bench's
+`counts` command once per count feature, and the history of those counts is
+public on [Bencher](https://bencher.dev/perf/netlinker).
 
 ## License
 

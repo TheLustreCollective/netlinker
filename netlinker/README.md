@@ -14,9 +14,9 @@ dependency (`thiserror`), no socket and no async.
 | `Request` | a request | `Family`, `COMMAND` and the reply type `Reply<'a>` |
 | `Do`, `Dump` | a request | the modes that the operation has |
 
-The payload is the attribute area of one message: after the netlink header
-and the genetlink header. A transport that you write sends a request and
-decodes its replies with these traits only:
+The payload is the attribute area of one message, the part after the netlink
+and genetlink headers. You write the transport, and these traits are all it
+needs to send a request and decode the replies:
 
 ```rust,ignore
 use netlinker::{Decode, Do, Dump, Error, Family, Request};
@@ -45,24 +45,24 @@ fn dump<R: Dump>(socket: &mut Socket, request: &R, mut each: impl FnMut(R::Reply
 }
 ```
 
-`Socket`, `REQUEST`, `ACK` and `DUMP` stand for your transport.
+`Socket`, `REQUEST`, `ACK` and `DUMP` stand in for your transport.
 
 ## Errors
 
-Each decode error names the attribute set and, where there is one, the
+Every decode error names the attribute set and, when one is involved, the
 attribute: `device.id: length 2, need 4`, `device: unknown attribute 30`,
-`device.counter: more than once`, `device.mode: missing`. A value that a typed
-field refuses (an enum or a `field_type`) is `Error::Refused`, which holds the
-wire value: `device.mode: the target type refuses the value 9`.
+`device.counter: more than once`, `device.mode: missing`. When a typed field
+(an enum or a `field_type`) rejects a value, you get `Error::Refused` with the
+wire value in it: `device.mode: the target type refuses the value 9`.
 
-A record refuses an attribute that it does not name, unless the generator ran
-with `unknown_attributes(Unknown::Ignore)`. Pad attributes are always skipped.
+A record rejects any attribute it doesn't name, unless you generated it with
+`unknown_attributes(Unknown::Ignore)`. Pad attributes are always skipped.
 
 ## Allocations
 
-A decoder allocates only for its non-empty `multi-attr` fields (one `Vec` each, and its growth). A
-request encodes into the buffer that you give it. The `netlinker-bench` crate
-counts this with hotpath:
+A decoder only allocates for `multi-attr` fields that have entries: one `Vec`
+per field, plus whatever it takes to grow. A request encodes into the buffer
+you pass in. The `netlinker-bench` crate counts this with hotpath:
 
 ```sh
 cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts counts.json
@@ -71,5 +71,5 @@ cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts
 ## Wire format
 
 Attribute headers are native endian, 4-byte aligned. `NLA_F_NESTED` is set on
-a nest that a request writes and ignored on read. `uint` and `sint` read 4 or 8
-bytes and write the smallest of the two.
+every nest a request writes and ignored on read. `uint` and `sint` accept 4 or
+8 bytes on read, and write 4 when the value fits.

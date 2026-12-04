@@ -5,7 +5,7 @@ Generates Rust code for generic netlink families from their YNL specs
 [`netlinker`](../netlinker) runtime. It has no socket and no async: you bring
 the transport.
 
-For each chosen operation the output has:
+For each operation you select, the output has:
 
 | spec | Rust |
 | --- | --- |
@@ -22,8 +22,8 @@ When `do` and `dump` have different replies, the records are `<Op>Do` and
 
 Field types: integers keep their width (`uint` is `u64`, `sint` is `i64`),
 `string` is `&str`, `binary` is `&[u8]`, `flag` is `bool`, `multi-attr` is
-`Vec<_>`. A string or a binary borrows from the reply, so such a record has a
-lifetime.
+`Vec<_>`. Strings and binaries borrow from the reply, so a record that has
+one carries a lifetime.
 
 ## In a build script
 
@@ -55,17 +55,17 @@ pub mod netdev {
 }
 ```
 
-`compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` when you do not set
-`out_dir`) and prints `cargo::rerun-if-changed` for the spec.
+`compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` unless you set `out_dir`)
+and prints `cargo::rerun-if-changed` for the spec.
 
-[`examples/build.rs`](../examples/build.rs) is a complete build script with
-two settings, and `cargo run --example roundtrip` runs the code that it
+[`examples/build.rs`](../examples/build.rs) is a complete build script that
+uses two settings, and `cargo run --example roundtrip` runs the code it
 generates.
 
 ## As a committed file
 
-To read and review the output, or to build without the generator, write the
-file once and keep a test that fails when it is stale:
+If you want to read and review the output, or build without the generator,
+write the file once and keep a test that fails when it goes stale:
 
 ```rust,ignore
 // tests/fresh.rs
@@ -88,8 +88,8 @@ fn the_committed_output_matches_the_generator() {
 }
 ```
 
-Include the file with `include!("netdev.rs")` in a module, so that rustfmt
-does not change it.
+Pull the file in with `include!("netdev.rs")` inside a module, so rustfmt
+leaves it alone.
 
 ## Settings
 
@@ -116,22 +116,23 @@ Each setting takes a path:
 | `out_dir(dir)` | — | the directory of `compile` |
 
 A path that matches nothing in the output is an error, so a typo or a renamed
-spec item does not go unseen. A `<op>.<attribute>` path applies to the request
-and to the reply of that operation.
+spec item can't slip through. An `<op>.<attribute>` path applies to both the
+request and the reply of that operation.
 
-`optional_request` and `optional_reply` change one side of an operation, for
-example a dump filter that a request may leave out while each reply carries
-the attribute. Each of them is an error when the attribute is not on that side
-of the operation, when the path names a set (the record of a set, nested ones
-too, is one type for requests and replies), and on a flag or a `multi-attr`
-attribute. `optional` and a one-side form on the same attribute add up: the
-field is optional on each side that one of them names.
+`optional_request` and `optional_reply` change one side of an operation. The
+usual case is a dump filter: a request may leave it out, but every reply
+carries the attribute. Either one is an error if the attribute isn't on that
+side of the operation, if the path names a set (a set's record, nested ones
+included, is a single type shared by requests and replies), or if the
+attribute is a flag or `multi-attr`. `optional` and a one-sided form on the
+same attribute add up: the field is optional on every side that either of
+them names.
 
 ## Extensions
 
-`Spec<X: Extension>` keeps every property of the spec. A property that the
-YNL schema does not know is an error with its line and column. A family that
-adds properties declares them in an `Extension`:
+`Spec<X: Extension>` keeps every property of the spec. A property the YNL
+schema doesn't know is an error that points at its line and column. If your
+family adds properties of its own, declare them in an `Extension`:
 
 ```rust,ignore
 use netlinker_build::spec::{Extension, NoProperties, Spec};
@@ -154,12 +155,12 @@ impl Extension for Keys {
 let spec: Spec<Keys> = text.parse()?;
 ```
 
-The generator ignores the extension properties; they are for your own tools.
+The generator ignores extension properties. They're there for your own tools.
 
 ## Not supported
 
-The generator refuses these constructs when a chosen operation reaches them,
-with an error that names the place:
+The generator rejects these constructs when a selected operation reaches
+them, and the error says where:
 
 - `fixed-header`, `struct` binaries
 - `bitfield32`, `indexed-array`, `nest-type-value`
@@ -169,9 +170,9 @@ with an error that names the place:
 - a command value above 255, `value-start` given by name
 
 The spec model follows the `genetlink-legacy` schema, so a `netlink-raw`
-spec (rtnetlink and similar) does not load.
+spec (rtnetlink and friends) won't load.
 
-Notifications, events and multicast groups are not in version 1. With no
-`operations` call the generator leaves out each operation that has `notify`
-or `event`: a family with notifications still generates its requests and replies. An
-operation of that kind that you name in `operations` is an error.
+Notifications, events and multicast groups aren't in version 1. Without an
+`operations` call, the generator skips every operation that has `notify` or
+`event`, so a family with notifications still gets its requests and replies.
+Naming one of those operations in `operations` is an error.
