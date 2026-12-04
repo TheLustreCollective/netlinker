@@ -1,7 +1,10 @@
-use core::fmt::Debug;
+use core::fmt::{self, Debug};
 use serde::{
-    Deserialize,
-    de::{DeserializeOwned, DeserializeSeed, IntoDeserializer as _, MapAccess},
+    Deserialize, Deserializer,
+    de::{
+        DeserializeOwned, DeserializeSeed, Error as _, IntoDeserializer as _, MapAccess,
+        Unexpected, Visitor,
+    },
 };
 
 pub trait Extension {
@@ -13,9 +16,34 @@ pub trait Extension {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strict;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoProperties {}
+
+impl<'de> Deserialize<'de> for NoProperties {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Empty;
+
+        impl<'de> Visitor<'de> for Empty {
+            type Value = NoProperties;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a mapping with no extra property")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<NoProperties, A::Error> {
+                match map.next_key::<String>()? {
+                    Some(key) => Err(A::Error::invalid_value(
+                        Unexpected::Other(&format!("property `{key}`")),
+                        &"no extra property in this place",
+                    )),
+                    None => Ok(NoProperties {}),
+                }
+            }
+        }
+
+        d.deserialize_map(Empty)
+    }
+}
 
 impl Extension for Strict {
     type AttrSet = NoProperties;

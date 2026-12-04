@@ -64,13 +64,13 @@ fn an_extension_types_the_properties_that_it_adds() {
 #[test]
 fn without_the_extension_the_first_added_property_is_an_error() {
     assert_snapshot!(SPEC.parse::<Spec>().unwrap_err(), @"
-    error: line 6 column 5: unknown field `key-rule`, expected one of 
+    error: line 6 column 5: invalid value: property `key-rule`, expected no extra property in this place
      --> <input>:6:5
       |
     4 | attribute-sets:
     5 |   - name: device
     6 |     key-rule: snake-case
-      |     ^ unknown field `key-rule`, expected one of 
+      |     ^ invalid value: property `key-rule`, expected no extra property in this place
     7 |     attributes:
     8 |       - name: hdr
       |

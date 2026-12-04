@@ -274,13 +274,13 @@ operations:
         );
 
         assert_snapshot!(x.parse::<Spec>().unwrap_err(), @"
-        error: line 25 column 9: unknown field `key`, expected one of 
+        error: line 25 column 9: invalid value: property `key`, expected no extra property in this place
           --> <input>:25:9
            |
         23 |         type: u8
         24 |         enum: mode
         25 |         key: devices
-           |         ^ unknown field `key`, expected one of 
+           |         ^ invalid value: property `key`, expected no extra property in this place
         26 | operations:
         27 |   enum-name: sample-cmd
            |
@@ -292,13 +292,13 @@ operations:
         let x = SPEC.replace("      flags:", "      colour: red\n      flags:");
 
         assert_snapshot!(x.parse::<Spec>().unwrap_err(), @"
-        error: line 31 column 7: unknown field `colour`, expected one of 
+        error: line 31 column 7: invalid value: property `colour`, expected no extra property in this place
           --> <input>:31:7
            |
         29 |       doc: Get one device.
         30 |       attribute-set: device
         31 |       colour: red
-           |       ^ unknown field `colour`, expected one of 
+           |       ^ invalid value: property `colour`, expected no extra property in this place
         32 |       flags: [ admin-perm ]
         33 |       dump:
            |
