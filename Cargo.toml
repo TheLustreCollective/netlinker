@@ -10,6 +10,7 @@ rust-version = "1.89"
 version = "0.1.0"
 
 [workspace.dependencies]
+proptest = "1"
 
 [workspace.lints.rust]
 unreachable_pub = "deny"
