@@ -6,7 +6,6 @@ use netlinker_bench::{
 };
 use std::{
     hint::black_box,
-    io::Write as _,
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus},
 };
@@ -178,10 +177,11 @@ enum Args {
 
 fn main() -> ExitCode {
     let result = match Args::parse_from(std::env::args_os().filter(|x| x != "--bench")) {
-        Args::List => Id::ALL
-            .into_iter()
-            .try_for_each(|x| writeln!(std::io::stdout(), "{x}"))
-            .map_err(Error::from),
+        Args::List => {
+            Id::ALL.into_iter().for_each(|x| println!("{x}"));
+
+            Ok(())
+        }
         Args::Run { id, report } => {
             run(id, &Report(report));
 
@@ -193,7 +193,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            _ = writeln!(std::io::stderr(), "{e}");
+            eprintln!("{e}");
 
             ExitCode::FAILURE
         }
