@@ -104,15 +104,6 @@ jobs:
         with:
           toolchain: "1.95.0"
       - run: cargo +1.95.0 check --workspace --all-targets --locked
-  cargo_bench:
-    name: Cargo Bench
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - run: cargo bench -p netlinker-bench --bench decode -- list
-      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts "$PWD/counts.json"
-      - run: diff <(jq -S . counts.json) <(jq -S . netlinker-bench/benches/decode/counts.json)
   cargo_coverage:
     name: Cargo Coverage
     runs-on: ubuntu-latest

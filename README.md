@@ -40,7 +40,9 @@ ZoneSetRequest: command 2 of `thermostat`, reply `()`, 24 bytes
 
 `cargo nt` runs the tests, `cargo ci-clippy` the lints,
 `cargo ci-coverage` the tests with line and region coverage (doctests are not measured);
-[`.github/workflows/rust.yml`](.github/workflows/rust.yml) lists each gate.
+[`.github/workflows/rust.yml`](.github/workflows/rust.yml) lists each gate;
+[`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the `counts` command of the bench with each count feature.
+The history of the counts is on the public Bencher page of the project [`netlinker`](https://bencher.dev/perf/netlinker).
 
 ## License
 

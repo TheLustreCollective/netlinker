@@ -1,0 +1,77 @@
+name: Bench Track
+
+on:
+  workflow_run:
+    workflows: [Bench]
+    types: [completed]
+
+permissions: {}
+
+# No xtrace: the `bencher run` line holds the GitHub token.
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  track:
+    name: Track
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && (
+        github.event.workflow_run.event == 'pull_request' ||
+        (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bench
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      # The artifact comes from code of the pull request: its number is trusted only when the
+      # open pull request of that number in this repository has the head of the run.
+      - name: Verify the pull request
+        id: pr
+        if: github.event.workflow_run.event == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          number=$(jq -er '.pull_request.number | select(type == "number")' event.json)
+          gh api "repos/$REPO/pulls/$number" > pr.json
+          jq -e --arg sha "$HEAD_SHA" '.state == "open" and .head.sha == $sha' pr.json
+          {
+            echo "number=$number"
+            echo "base_ref=$(jq -r .base.ref pr.json)"
+            echo "base_sha=$(jq -r .base.sha pr.json)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: bencherdev/bencher@v0.6.19
+      - env:
+          BENCHER_API_KEY: ${{ secrets.BENCHER_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          BASE_REF: ${{ steps.pr.outputs.base_ref }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+        run: |
+          args=(--project netlinker --testbed ubuntu-latest --adapter json --file bmf.json --error-on-alert --hash "$HEAD_SHA")
+          case "$EVENT" in
+            push)
+              args+=(--branch main --thresholds-reset
+                --threshold-measure allocations --threshold-metric value --threshold-test percentage
+                --threshold-max-sample-size 1 --threshold-upper-boundary 0.0
+                --threshold-measure instructions --threshold-metric value --threshold-test percentage
+                --threshold-max-sample-size 64 --threshold-upper-boundary 0.05)
+              ;;
+            pull_request)
+              args+=(--branch "pr/$NUMBER" --start-point "$BASE_REF" --start-point-hash "$BASE_SHA"
+                --start-point-clone-thresholds --start-point-reset
+                --ci-number "$NUMBER" --github-actions "$GITHUB_TOKEN")
+              ;;
+          esac
+          bencher run "${args[@]}"
