@@ -80,6 +80,8 @@ text when the kernel sent one. A dump with the interrupted flag gives
 `Replay` is a `Transport` for tests. It answers each request with the next
 answer of its script (a family id, a typed reply, an ack, a kernel error or a
 dump in parts) and keeps the requests that it received.
+A typed reply needs the reply encoders, which the generator writes with
+`build_server(true)`.
 
 ## Errors
 
