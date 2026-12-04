@@ -1,0 +1,16 @@
+name: beacon
+doc: A second family, for the tests of one client over two families.
+version: 3
+attribute-sets:
+  - name: signal
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: id, type: u32 }
+operations:
+  list:
+    - name: flash
+      doc: Flash the beacon once.
+      attribute-set: signal
+      do:
+        request:
+          attributes: [id]

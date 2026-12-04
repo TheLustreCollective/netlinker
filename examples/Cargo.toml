@@ -1,5 +1,5 @@
 [package]
-description = "A runnable round trip through code that netlinker-build generates"
+description = "A client and a round trip through code that netlinker-build generates"
 edition.workspace = true
 license.workspace = true
 name = "netlinker-examples"
@@ -9,6 +9,9 @@ version.workspace = true
 
 [dependencies]
 netlinker = { path = "../netlinker" }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [build-dependencies]
 netlinker-build = { path = "../netlinker-build" }

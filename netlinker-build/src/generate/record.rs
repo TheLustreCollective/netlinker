@@ -216,8 +216,14 @@ impl<'r> Records<'r> {
     }
 
     pub(crate) fn encodable(&mut self, fields: &[Field]) {
-        let mut todo: Vec<String> = nests(fields).collect();
+        self.mark(nests(fields).collect());
+    }
 
+    pub(crate) fn encodable_record(&mut self, name: &Ident) {
+        self.mark(vec![name.to_string()]);
+    }
+
+    fn mark(&mut self, mut todo: Vec<String>) {
         while let Some(name) = todo.pop() {
             if let Some(x) = self.records.get(&name)
                 && self.encodable.insert(name)
@@ -243,6 +249,10 @@ impl<'r> Records<'r> {
 
     fn lifetime(&self, name: &Ident) -> TokenStream {
         lifetime(self.borrows_record(name), quote!('a))
+    }
+
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.records.keys().map(String::as_str)
     }
 
     pub(crate) fn emit(&self, unknown: Unknown) -> TokenStream {

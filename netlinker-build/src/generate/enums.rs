@@ -26,7 +26,7 @@ pub(crate) fn emit(
     rules: &Rules,
     def: &Definition,
     wires: &OrderSet<Ident>,
-) -> Result<TokenStream, Error> {
+) -> Result<(Ident, TokenStream), Error> {
     let place = || format!("definition `{}`", def.name);
     let item = rules.item(&def.name, true);
     let name = item.rename.map_or_else(|| pascal(&def.name), Ok)?;
@@ -77,7 +77,7 @@ pub(crate) fn emit(
 
     let impls = impls.collect::<Result<Vec<_>, Error>>()?;
 
-    Ok(quote! {
+    let tokens = quote! {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #(#attrs)*
         pub enum #name {
@@ -85,5 +85,7 @@ pub(crate) fn emit(
         }
 
         #(#impls)*
-    })
+    };
+
+    Ok((name, tokens))
 }

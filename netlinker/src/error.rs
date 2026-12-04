@@ -33,7 +33,7 @@ pub fn convert<W: Copy + Into<i128>, T: TryFrom<W>>(x: W) -> Result<T, Fault> {
     T::try_from(x).map_err(|_| Fault::Refused { value: x.into() })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("{set}: truncated, need {need} bytes, have {have}")]
     Truncated {
@@ -83,11 +83,47 @@ pub enum Error {
         set: &'static str,
         attr: &'static str,
     },
+    /// The kernel answered with a negative errno, and with a text when it gave one.
+    #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
+    Kernel { errno: i32, message: Option<String> },
+    /// The transport failed. `errno` is the OS error when there is one.
+    #[error("transport: {kind}{}", os(*errno))]
+    Transport {
+        kind: std::io::ErrorKind,
+        errno: Option<i32>,
+    },
+    /// The kernel set the interrupted flag: the records of the dump may be inconsistent.
+    #[error("the dump changed while it ran: start it again")]
+    Interrupted,
+    /// A message type that the request does not expect, such as the end of a dump in a `do`.
+    #[error("netlink message type {kind} was not expected here")]
+    Unexpected { kind: u16 },
+    /// The request is longer than the 32-bit length of a netlink message.
+    #[error("a request of {len} bytes does not fit in a netlink message")]
+    Oversize { len: usize },
+}
+
+fn text(x: Option<&str>) -> String {
+    x.map(|x| format!(", {x}")).unwrap_or_default()
+}
+
+fn os(x: Option<i32>) -> String {
+    x.map(|x| format!(", errno {x}")).unwrap_or_default()
+}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Transport {
+            kind: e.kind(),
+            errno: e.raw_os_error(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::{Error, Fault, convert};
+    use test_case::test_case;
 
     #[test]
     fn a_fault_at_an_attribute_names_it() {
@@ -113,6 +149,42 @@ mod tests {
             x.map_err(|x| x.to_string()),
             Err("import.state: the target type refuses the value 18446744073709551615".into())
         );
+    }
+
+    #[test_case(None, "the kernel refused the request: errno 2" ; "with no text")]
+    #[test_case(Some("no such zone"), "the kernel refused the request: errno 2, no such zone" ; "with a text")]
+    fn a_kernel_error_shows_its_errno_and_the_text_when_it_came(
+        message: Option<&str>,
+        shown: &str,
+    ) {
+        let x = Error::Kernel {
+            errno: 2,
+            message: message.map(str::to_owned),
+        };
+
+        assert_eq!(x.to_string(), shown);
+    }
+
+    #[test]
+    fn an_io_error_keeps_its_os_errno() {
+        const ENOBUFS: i32 = 105;
+
+        let x = Error::from(std::io::Error::from_raw_os_error(ENOBUFS));
+
+        assert!(matches!(
+            x,
+            Error::Transport {
+                errno: Some(ENOBUFS),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn an_io_error_with_no_os_errno_shows_its_kind() {
+        let x = Error::from(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+
+        assert_eq!(x.to_string(), "transport: broken pipe");
     }
 
     #[test]

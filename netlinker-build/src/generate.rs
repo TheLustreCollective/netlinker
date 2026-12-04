@@ -1,3 +1,4 @@
+mod client;
 mod encode;
 mod enums;
 mod names;
@@ -24,6 +25,8 @@ use quote::{format_ident, quote};
 
 pub(crate) struct Settings<'b> {
     pub(crate) operations: Option<&'b [String]>,
+    pub(crate) client: bool,
+    pub(crate) server: bool,
     pub(crate) unknown: Unknown,
     pub(crate) rules: &'b [(String, Setting)],
 }
@@ -99,6 +102,7 @@ fn operation<X: Extension>(
     records: &mut Records<'_>,
     requests: &mut Vec<Request>,
     op: &Op<'_, X>,
+    server: bool,
 ) -> Result<(), Error> {
     let spec = op.spec;
     let place = || format!("operation `{}`", spec.name);
@@ -137,6 +141,10 @@ fn operation<X: Extension>(
 
                 records.add(family, name.clone(), &spec.name, set()?, attrs)?;
 
+                if server {
+                    records.encodable_record(&name);
+                }
+
                 Some(name)
             }
         };
@@ -169,6 +177,7 @@ fn operation<X: Extension>(
 
         requests.push(Request {
             name: suffixed(&base, split.then_some(x.mode), "Request"),
+            operation: spec.name.clone(),
             set: spec
                 .attribute_set
                 .clone()
@@ -197,10 +206,10 @@ pub(crate) fn generate<X: Extension>(
     let mut requests = vec![];
 
     for op in chosen(&family, settings.operations)? {
-        operation(&family, &mut records, &mut requests, op)?;
+        operation(&family, &mut records, &mut requests, op, settings.server)?;
     }
 
-    let enums = records
+    let (enum_names, enums): (Vec<_>, Vec<_>) = records
         .enums
         .iter()
         .map(|(def, wires)| {
@@ -212,11 +221,19 @@ pub(crate) fn generate<X: Extension>(
 
             enums::emit(&rules, def, wires)
         })
-        .collect::<Result<Vec<_>, Error>>()?;
+        .collect::<Result<Vec<_>, Error>>()?
+        .into_iter()
+        .unzip();
 
     let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
+
+    let client = match settings.client {
+        true => Some(client::emit(&records, &enum_names, &marker, &requests)?),
+        false => None,
+    };
+
     let requests = requests.iter().map(|x| x.emit(&records, &marker));
     let records = records.emit(settings.unknown);
 
@@ -231,6 +248,7 @@ pub(crate) fn generate<X: Extension>(
         #(#enums)*
         #records
         #(#requests)*
+        #client
     };
 
     rules.unused()?;
@@ -398,6 +416,100 @@ operations:
         assert!(x.contains("pub key: ::core::option::Option<u32>,"));
         assert!(x.contains("pub inner: Core,"));
         assert!(x.contains("key: key.optional(),"));
+    }
+
+    fn reply_encoders(builder: Builder) -> [bool; 3] {
+        let spec: Spec = SPEC.parse().unwrap();
+        let x = builder.operations(["get"]).generate(&spec).unwrap();
+
+        ["Get", "Inner", "GetRequest"]
+            .map(|name| x.contains(&format!("impl ::netlinker::Encode for {name} {{")))
+    }
+
+    #[test]
+    fn only_the_requests_encode_by_default() {
+        assert_eq!(reply_encoders(configure()), [false, false, true]);
+    }
+
+    #[test]
+    fn build_server_true_adds_the_reply_encoders() {
+        assert_eq!(
+            reply_encoders(configure().build_server(true)),
+            [true, true, true]
+        );
+    }
+
+    const DUMP: &str = "        reply:\n          attributes: [id, inner, on]\n";
+
+    fn with_dump(other: &str) -> Spec {
+        SPEC.replacen(DUMP, &format!("{DUMP}      dump:\n{DUMP}"), 1)
+            .replacen("- name: other", &format!("- name: {other}"), 1)
+            .parse()
+            .unwrap()
+    }
+
+    fn methods(x: &str) -> Vec<&str> {
+        x.lines()
+            .filter_map(|x| x.trim().strip_prefix("pub async fn "))
+            .filter_map(|x| x.split(['(', '<']).next())
+            .collect()
+    }
+
+    #[test]
+    fn the_client_has_one_method_for_each_operation_and_mode_and_none_for_events() {
+        let x = configure().generate(&with_dump("other")).unwrap();
+
+        assert_eq!(methods(&x), ["get", "get_dump", "other"]);
+    }
+
+    #[test]
+    fn a_method_name_that_another_operation_has_is_an_error() {
+        assert_eq!(
+            configure()
+                .generate(&with_dump("get-dump"))
+                .unwrap_err()
+                .to_string(),
+            "`get_dump` names two different things in the output"
+        );
+    }
+
+    #[test]
+    fn a_rename_changes_the_types_of_a_method_and_keeps_its_name() {
+        let spec: Spec = SPEC.parse().unwrap();
+
+        let x = configure()
+            .operations(["get"])
+            .rename("get", "Fetch")
+            .generate(&spec)
+            .unwrap();
+
+        assert!(x.contains("pub async fn get(\n        &mut self,\n        request: &FetchRequest,\n    ) -> ::core::result::Result<Fetch, ::netlinker::Error> {"));
+    }
+
+    #[test]
+    fn build_client_false_leaves_the_client_out() {
+        let spec: Spec = SPEC.parse().unwrap();
+        let x = configure().build_client(false).generate(&spec).unwrap();
+
+        assert!(!x.contains("SampleClient"));
+    }
+
+    fn with_client_record(builder: Builder) -> String {
+        let spec: Spec = SPEC
+            .replacen("- name: other", "- name: sample-client", 1)
+            .parse()
+            .unwrap();
+
+        builder
+            .generate(&spec)
+            .map_or_else(|e| e.to_string(), |_| "ok".to_owned())
+    }
+
+    #[test_case(configure(), "`SampleClient` names two different things in the output" ; "a record with the client name")]
+    #[test_case(configure().rename("sample-client", "Other"), "ok" ; "a renamed record")]
+    #[test_case(configure().build_client(false), "ok" ; "no client")]
+    fn the_client_name_is_checked_against_the_record_names(builder: Builder, message: &str) {
+        assert_eq!(with_client_record(builder), message);
     }
 
     fn id_type<'x>(x: &'x str, item: &str) -> Option<&'x str> {

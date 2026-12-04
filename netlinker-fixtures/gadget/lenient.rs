@@ -57,6 +57,20 @@ impl<'a> ::netlinker::Decode<'a> for Stat {
         })
     }
 }
+impl ::netlinker::Encode for Stat {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        ::netlinker::put(buf, 7, &self.counter.to_ne_bytes())
+            .map_err(|e| e.at("device", "counter"))?;
+        ::core::result::Result::Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatRequest {
     pub id: u32,
@@ -77,3 +91,17 @@ impl ::netlinker::Request for StatRequest {
     const COMMAND: u8 = 2;
 }
 impl ::netlinker::Do for StatRequest {}
+pub struct GadgetClient<'c, T> {
+    inner: &'c mut ::netlinker::Client<T>,
+}
+impl<'c, T: ::netlinker::Transport> GadgetClient<'c, T> {
+    pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+        Self { inner }
+    }
+    pub async fn stat(
+        &mut self,
+        request: &StatRequest,
+    ) -> ::core::result::Result<Stat, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+}

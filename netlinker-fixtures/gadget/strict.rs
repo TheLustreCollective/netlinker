@@ -165,6 +165,56 @@ impl<'a> ::netlinker::Decode<'a> for Get<'a> {
         })
     }
 }
+impl ::netlinker::Encode for Get<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put_str(buf, 3, self.name).map_err(|e| e.at("device", "name"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        if self.online {
+            ::netlinker::put(buf, 5, &[]).map_err(|e| e.at("device", "online"))?;
+        }
+        ::netlinker::put(buf, 6, &self.port.to_be_bytes())
+            .map_err(|e| e.at("device", "port"))?;
+        ::netlinker::put(buf, 7, &self.counter.to_ne_bytes())
+            .map_err(|e| e.at("device", "counter"))?;
+        ::netlinker::put(buf, 8, &self.offset.to_ne_bytes())
+            .map_err(|e| e.at("device", "offset"))?;
+        ::netlinker::put_uint(buf, 9, self.size).map_err(|e| e.at("device", "size"))?;
+        ::netlinker::put_sint(buf, 10, self.delta).map_err(|e| e.at("device", "delta"))?;
+        ::netlinker::put(buf, 11, &self.level.to_ne_bytes())
+            .map_err(|e| e.at("device", "level"))?;
+        ::netlinker::put(buf, 12, &self.tilt.to_ne_bytes())
+            .map_err(|e| e.at("device", "tilt"))?;
+        ::netlinker::put(buf, 13, &self.skew.to_ne_bytes())
+            .map_err(|e| e.at("device", "skew"))?;
+        ::netlinker::put(buf, 14, &self.drift.to_ne_bytes())
+            .map_err(|e| e.at("device", "drift"))?;
+        ::netlinker::put(buf, 15, &self.caps.to_ne_bytes())
+            .map_err(|e| e.at("device", "caps"))?;
+        ::netlinker::put(buf, 16, self.hash).map_err(|e| e.at("device", "hash"))?;
+        for x in self.addr.iter().copied() {
+            ::netlinker::put(buf, 17, &x.to_ne_bytes())
+                .map_err(|e| e.at("device", "addr"))?;
+        }
+        for x in self.alias.iter().copied() {
+            ::netlinker::put_str(buf, 18, x).map_err(|e| e.at("device", "alias"))?;
+        }
+        let nest = ::netlinker::Nest::begin(buf, 19);
+        ::netlinker::Encode::encode(&self.link, buf)?;
+        nest.end(buf).map_err(|e| e.at("device", "link"))?;
+        for x in &self.history {
+            let nest = ::netlinker::Nest::begin(buf, 20);
+            ::netlinker::Encode::encode(x, buf)?;
+            nest.end(buf).map_err(|e| e.at("device", "history"))?;
+        }
+        ::core::result::Result::Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stat {
     pub id: u32,
@@ -198,6 +248,20 @@ impl<'a> ::netlinker::Decode<'a> for Stat {
         })
     }
 }
+impl ::netlinker::Encode for Stat {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::netlinker::put(buf, 4, &u8::from(self.mode).to_ne_bytes())
+            .map_err(|e| e.at("device", "mode"))?;
+        ::netlinker::put(buf, 7, &self.counter.to_ne_bytes())
+            .map_err(|e| e.at("device", "counter"))?;
+        ::core::result::Result::Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct PeerDo<'a> {
     pub peer: &'a str,
@@ -226,6 +290,17 @@ impl<'a> ::netlinker::Decode<'a> for PeerDo<'a> {
         })
     }
 }
+impl ::netlinker::Encode for PeerDo<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 1, self.peer).map_err(|e| e.at("link", "peer"))?;
+        ::netlinker::put(buf, 2, &self.speed.to_ne_bytes())
+            .map_err(|e| e.at("link", "speed"))?;
+        ::core::result::Result::Ok(())
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct PeerDump<'a> {
     pub peer: &'a str,
@@ -246,6 +321,15 @@ impl<'a> ::netlinker::Decode<'a> for PeerDump<'a> {
             }
         }
         ::core::result::Result::Ok(Self { peer: peer.required()? })
+    }
+}
+impl ::netlinker::Encode for PeerDump<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 1, self.peer).map_err(|e| e.at("link", "peer"))?;
+        ::core::result::Result::Ok(())
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -389,3 +473,52 @@ impl ::netlinker::Request for SetRequest<'_> {
     const COMMAND: u8 = 4;
 }
 impl ::netlinker::Do for SetRequest<'_> {}
+pub struct GadgetClient<'c, T> {
+    inner: &'c mut ::netlinker::Client<T>,
+}
+impl<'c, T: ::netlinker::Transport> GadgetClient<'c, T> {
+    pub fn new(inner: &'c mut ::netlinker::Client<T>) -> Self {
+        Self { inner }
+    }
+    pub async fn get(
+        &mut self,
+        request: &GetDoRequest,
+    ) -> ::core::result::Result<Get<'_>, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn get_dump<'r>(
+        &mut self,
+        request: &GetDumpRequest<'r>,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, GetDumpRequest<'r>>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(request).await
+    }
+    pub async fn stat(
+        &mut self,
+        request: &StatRequest,
+    ) -> ::core::result::Result<Stat, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn peer(
+        &mut self,
+        request: &PeerDoRequest<'_>,
+    ) -> ::core::result::Result<PeerDo<'_>, ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+    pub async fn peer_dump(
+        &mut self,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, PeerDumpRequest>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(&PeerDumpRequest).await
+    }
+    pub async fn set(
+        &mut self,
+        request: &SetRequest<'_>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        self.inner.call(request).await
+    }
+}

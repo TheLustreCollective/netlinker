@@ -8,16 +8,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unknown {
-    #[default]
     Deny,
     Ignore,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Builder {
     operations: Option<Vec<String>>,
+    client: bool,
+    server: bool,
     unknown: Unknown,
     rules: Vec<(String, Setting)>,
     out_dir: Option<PathBuf>,
@@ -31,13 +32,38 @@ fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
 }
 
 pub fn configure() -> Builder {
-    Builder::default()
+    Builder {
+        operations: None,
+        client: true,
+        server: false,
+        unknown: Unknown::Deny,
+        rules: vec![],
+        out_dir: None,
+    }
 }
 
 impl Builder {
     #[must_use]
     pub fn operations<S: Into<String>>(mut self, xs: impl IntoIterator<Item = S>) -> Self {
         self.operations = Some(xs.into_iter().map(Into::into).collect());
+
+        self
+    }
+
+    #[must_use]
+    /// Generates `<Family>Client` with one async method for each operation and mode
+    /// (default: on).
+    pub const fn build_client(mut self, x: bool) -> Self {
+        self.client = x;
+
+        self
+    }
+
+    #[must_use]
+    /// Generates `Encode` for the reply records, so a test can script replies
+    /// (default: off).
+    pub const fn build_server(mut self, x: bool) -> Self {
+        self.server = x;
 
         self
     }
@@ -140,6 +166,8 @@ impl Builder {
             spec,
             &Settings {
                 operations: self.operations.as_deref(),
+                client: self.client,
+                server: self.server,
                 unknown: self.unknown,
                 rules: &self.rules,
             },

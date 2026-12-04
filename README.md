@@ -9,15 +9,30 @@ Rust code generation for generic netlink families from their YNL specs
 ## Try it
 
 ```sh
+cargo run --example client
 cargo run --example roundtrip
 ```
 
 [`examples/build.rs`](examples/build.rs) generates code from
 [`examples/specs/thermostat.yaml`](examples/specs/thermostat.yaml). The
-[example](examples/examples/roundtrip.rs) encodes a few requests, decodes
-replies the way a kernel would send them, and shows the errors you get when a
-reply doesn't match the spec. It never opens a socket, so it runs on any OS.
-The output starts like this:
+[client example](examples/examples/client.rs) calls the generated
+`ThermostatClient` over `Replay`, a transport that answers from a script of
+typed replies. Neither example opens a socket, so both run on any OS. The
+client prints:
+
+```text
+zone 1 "living room" is in Heat mode
+zone 1 "living room": alerts []
+zone 2 "kitchen": alerts []
+zone 3 "cellar": alerts ["damp", "cold"]
+zone 1 is set to heat to 21.5 C
+zone 99: errno 2, Some("no such zone")
+```
+
+The [round trip example](examples/examples/roundtrip.rs) encodes a few
+requests, decodes replies the way a kernel would send them, and shows the
+errors you get when a reply doesn't match the spec. Its output starts like
+this:
 
 ```text
 Family `thermostat`, version 1
@@ -39,7 +54,7 @@ zone-set standby: command 2 of `thermostat`, 16 bytes
 - [`netlinker-build`](netlinker-build): the generator, for a build script or a small tool.
 - [`netlinker-bench`](netlinker-bench): allocation and instruction counts of the generated code (not published).
 - [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
-- [`examples`](examples): a runnable round trip through a small `thermostat` family (not published).
+- [`examples`](examples): a client and a round trip through a small `thermostat` family (not published).
 
 ## Development
 

@@ -2,22 +2,21 @@ pub mod counts;
 
 use netlinker::{Decode, Encode, Error};
 use netlinker_fixtures::{
-    device,
+    device, encoded,
     strict::{Get, Mode, SetRequest, Stat},
 };
 use std::hint::black_box;
 
 pub fn stat() -> Vec<u8> {
-    netlinker_fixtures::stat(&Stat {
+    encoded(&Stat {
         id: 1,
         mode: Mode::Busy,
         counter: 2,
     })
-    .concat()
 }
 
 pub fn get() -> Vec<u8> {
-    netlinker_fixtures::get(&device()).concat()
+    encoded(&device())
 }
 
 pub fn set() -> SetRequest<'static> {

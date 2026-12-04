@@ -1,6 +1,6 @@
-use netlinker::{Decode, Encode, Error, Family, put_str};
+use netlinker::{Decode, Error, Family, put_str};
 use netlinker_fixtures::{
-    get, lenient, one, raw, stat,
+    attributes, encoded, lenient, one, raw,
     strict::{
         self, Get, GetDoRequest, GetDumpRequest, Link, Mode, PeerDo, PeerDoRequest, PeerDump,
         PeerDumpRequest, SetRequest, Stat, StatRequest,
@@ -60,7 +60,7 @@ fn device() -> impl Strategy<Value = Vec<Vec<u8>>> {
                 (id, name, mode, online, port, counter, offset, size, delta),
                 (level, tilt, skew, drift, caps, hash, addr, alias, link, history),
             )| {
-                get(&Get {
+                attributes(&Get {
                     id,
                     name: &name,
                     mode: Mode::try_from(mode).expect("a mode from 1 to 3"),
@@ -96,7 +96,7 @@ fn device() -> impl Strategy<Value = Vec<Vec<u8>>> {
 
 fn counter() -> impl Strategy<Value = Vec<Vec<u8>>> {
     (any::<u32>(), 1..=3_u8, any::<u64>()).prop_map(|(id, mode, counter)| {
-        stat(&Stat {
+        attributes(&Stat {
             id,
             mode: Mode::try_from(mode).expect("a mode from 1 to 3"),
             counter,
@@ -140,14 +140,6 @@ fn regroup(shuffled: &[Vec<u8>], original: &[Vec<u8>]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn encoded(x: &impl Encode) -> Vec<u8> {
-    let mut buf = vec![];
-
-    x.encode(&mut buf).expect("a short request");
-
-    buf
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1_000))]
 
@@ -166,7 +158,72 @@ proptest! {
         let payload = xs.concat();
         let x = Get::decode(&payload).unwrap();
 
-        prop_assert_eq!(get(&x), xs);
+        prop_assert_eq!(attributes(&x), xs);
+    }
+
+    #[test]
+    fn each_reply_record_decodes_to_what_it_encodes(
+        xs in device(),
+        id in any::<u32>(),
+        mode in 1..=3_u8,
+        counter in any::<u64>(),
+        peer in text(),
+        speed in any::<u32>(),
+    ) {
+        let payload = xs.concat();
+        let get = Get::decode(&payload).unwrap();
+        let tuned = tuned::Get::decode(&payload);
+
+        prop_assume!(tuned.is_ok());
+
+        let tuned = tuned.unwrap();
+        let mode = Mode::try_from(mode).expect("a mode from 1 to 3");
+        let stat = Stat { id, mode, counter };
+        let status = tuned::Status { id, mode, count: counter };
+        let link = Link { peer: &peer, speed };
+        let lenient = lenient::Stat { id, mode: lenient::Mode::try_from(u8::from(mode)).expect("the same modes"), counter };
+
+        let peer_do = PeerDo { peer: &peer, speed };
+        let peer_dump = PeerDump { peer: &peer };
+
+        let bytes = [
+            encoded(&get),
+            encoded(&tuned),
+            encoded(&stat),
+            encoded(&status),
+            encoded(&lenient),
+            encoded(&link),
+            encoded(&tuned.link),
+            encoded(&peer_do),
+            encoded(&peer_dump),
+        ];
+
+        let [a, b, c, d, e, f, g, h, i] = &bytes;
+
+        prop_assert_eq!(
+            (
+                Get::decode(a),
+                tuned::Get::decode(b),
+                Stat::decode(c),
+                tuned::Status::decode(d),
+                lenient::Stat::decode(e),
+                Link::decode(f),
+                tuned::Peer::decode(g),
+                PeerDo::decode(h),
+                PeerDump::decode(i),
+            ),
+            (
+                Ok(get.clone()),
+                Ok(tuned.clone()),
+                Ok(stat),
+                Ok(status),
+                Ok(lenient),
+                Ok(link.clone()),
+                Ok(tuned.link.clone()),
+                Ok(peer_do.clone()),
+                Ok(peer_dump.clone()),
+            )
+        );
     }
 
     #[test]
