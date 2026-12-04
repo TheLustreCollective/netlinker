@@ -1,5 +1,5 @@
 [package]
-description = "Allocation counts of the generated netlinker code"
+description = "Allocation and instruction counts of the generated netlinker code"
 edition.workspace = true
 license.workspace = true
 name = "netlinker-bench"
@@ -9,6 +9,7 @@ version.workspace = true
 
 [features]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
+hotpath-callgrind = ["hotpath/hotpath-callgrind"]
 
 [dependencies]
 hotpath.workspace = true

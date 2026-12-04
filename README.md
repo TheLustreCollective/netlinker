@@ -34,7 +34,7 @@ ZoneSetRequest: command 2 of `thermostat`, reply `()`, 24 bytes
 
 - [`netlinker`](netlinker): the runtime that the generated code uses.
 - [`netlinker-build`](netlinker-build): the generator, for a build script or a small tool.
-- [`netlinker-bench`](netlinker-bench): allocation counts of the generated code (not published).
+- [`netlinker-bench`](netlinker-bench): allocation and instruction counts of the generated code (not published).
 - [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
 - [`examples`](examples): a runnable round trip through a small `thermostat` family (not published).
 

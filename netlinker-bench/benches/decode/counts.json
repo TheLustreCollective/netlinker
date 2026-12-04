@@ -1,14 +1,29 @@
-[
-  {
-    "name": "decode/stat/alloc_count",
-    "value": 0
-  },
-  {
-    "name": "decode/get/alloc_count",
-    "value": 30
-  },
-  {
-    "name": "encode/set/alloc_count",
-    "value": 0
-  }
-]
+{
+  "decode/stat": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 0
+        }
+      }
+    }
+  ],
+  "decode/get": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 30
+        }
+      }
+    }
+  ],
+  "encode/set": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 0
+        }
+      }
+    }
+  ]
+}
