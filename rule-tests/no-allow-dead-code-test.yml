@@ -1,0 +1,22 @@
+id: no-allow-dead-code
+valid:
+  # Other allow attributes are fine — only dead_code is disallowed.
+  - |
+    #[allow(unused)]
+    fn f() {}
+  # Function without a blanket dead_code silencer.
+  - |
+    fn f() {}
+  # cfg-gated attribute is unrelated.
+  - |
+    #[cfg(test)]
+    fn f() {}
+invalid:
+  # Standalone attribute on a function.
+  - |
+    #[allow(dead_code)]
+    fn f() {}
+  # On a struct.
+  - |
+    #[allow(dead_code)]
+    struct S;

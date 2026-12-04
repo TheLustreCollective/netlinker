@@ -1,0 +1,28 @@
+id: no-path-qualified-ordermap
+valid:
+  # Bare macro form is correct.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = ordermap! {};
+    }
+  # Populated bare form.
+  - |
+    fn f() {
+        let m = ordermap! { k => v };
+    }
+invalid:
+  # Path-qualified, empty.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = ordermap::ordermap! {};
+    }
+  # Path-qualified, populated.
+  - |
+    fn f() {
+        let m = ordermap::ordermap! { k => v };
+    }
+  # Path-qualified with bracket delimiter.
+  - |
+    fn f() {
+        let m = ordermap::ordermap![];
+    }

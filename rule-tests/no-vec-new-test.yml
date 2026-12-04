@@ -1,0 +1,28 @@
+id: no-vec-new
+valid:
+  # Preferred macro form.
+  - |
+    fn f() {
+        let xs: Vec<u32> = vec![];
+    }
+  # Pre-sized allocation — Vec::new() is not the right fix here.
+  - |
+    fn f() {
+        let xs: Vec<u32> = Vec::with_capacity(10);
+    }
+  # A method called `new` on something that isn't `Vec`.
+  - |
+    fn f() {
+        let m = MyThing::new();
+    }
+invalid:
+  # Direct construction at a let binding.
+  - |
+    fn f() {
+        let xs: Vec<u32> = Vec::new();
+    }
+  # As an argument to another function.
+  - |
+    fn f() {
+        consume(Vec::new());
+    }

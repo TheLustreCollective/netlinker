@@ -1,0 +1,79 @@
+pub enum Gadget {}
+impl ::netlinker::Family for Gadget {
+    const NAME: &'static str = "gadget";
+    const VERSION: u8 = 2;
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    Idle,
+    Busy,
+    Gone,
+}
+impl ::core::convert::TryFrom<u8> for Mode {
+    type Error = u8;
+    fn try_from(x: u8) -> ::core::result::Result<Self, u8> {
+        match x {
+            1 => ::core::result::Result::Ok(Self::Idle),
+            2 => ::core::result::Result::Ok(Self::Busy),
+            3 => ::core::result::Result::Ok(Self::Gone),
+            x => ::core::result::Result::Err(x),
+        }
+    }
+}
+impl ::core::convert::From<Mode> for u8 {
+    fn from(x: Mode) -> Self {
+        match x {
+            Mode::Idle => 1,
+            Mode::Busy => 2,
+            Mode::Gone => 3,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stat {
+    pub id: u32,
+    pub mode: Mode,
+    pub counter: u64,
+}
+impl<'a> ::netlinker::Decode<'a> for Stat {
+    fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
+        let mut id = ::netlinker::Slot::new("device", "id");
+        let mut mode = ::netlinker::Slot::new("device", "mode");
+        let mut counter = ::netlinker::Slot::new("device", "counter");
+        for attr in ::netlinker::Attrs::new("device", payload) {
+            let attr = attr?;
+            match attr.kind() {
+                2 => id.put(attr.u32())?,
+                4 => mode.put(attr.u8().and_then(::netlinker::convert))?,
+                7 => counter.put(attr.u64())?,
+                1 => {}
+                _ => {}
+            }
+        }
+        ::core::result::Result::Ok(Self {
+            id: id.required()?,
+            mode: mode.required()?,
+            counter: counter.required()?,
+        })
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatRequest {
+    pub id: u32,
+}
+impl ::netlinker::Encode for StatRequest {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put(buf, 2, &self.id.to_ne_bytes())
+            .map_err(|e| e.at("device", "id"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for StatRequest {
+    type Family = Gadget;
+    type Reply<'r> = Stat;
+    const COMMAND: u8 = 2;
+}
+impl ::netlinker::Do for StatRequest {}

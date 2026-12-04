@@ -1,0 +1,38 @@
+id: no-ordermap-new
+valid:
+  # Preferred macro form.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = ordermap! {};
+    }
+  # Pre-sized allocation — OrderMap::new() is not the right fix here.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = OrderMap::with_capacity(4);
+    }
+  # A method called `new` on something unrelated.
+  - |
+    fn f() {
+        let m = HashMap::new();
+    }
+  # `default()` on an unrelated type is fine.
+  - |
+    fn f() {
+        let m = HashMap::default();
+    }
+invalid:
+  # Direct construction at a let binding.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = OrderMap::new();
+    }
+  # As an argument.
+  - |
+    fn f() {
+        consume(OrderMap::new());
+    }
+  # `default()` is the same anti-pattern.
+  - |
+    fn f() {
+        let m: OrderMap<K, V> = OrderMap::default();
+    }

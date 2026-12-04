@@ -1,0 +1,29 @@
+{
+  "decode/stat": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 0
+        }
+      }
+    }
+  ],
+  "decode/get": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 30
+        }
+      }
+    }
+  ],
+  "encode/set": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 0
+        }
+      }
+    }
+  ]
+}

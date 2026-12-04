@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: no-vec-new
+language: Rust
+severity: error
+message: |
+  Use `vec![]` instead of `Vec::new()`.
+rule:
+  pattern: 'Vec::new()'
+fix: 'vec![]'

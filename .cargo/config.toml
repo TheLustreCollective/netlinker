@@ -1,0 +1,10 @@
+[alias]
+ci-clippy = "clippy --all-targets --all-features --locked"
+ci-coverage = "llvm-cov nextest --workspace --exclude netlinker-examples --exclude-from-report netlinker-bench --exclude-from-report netlinker-fixtures --all-features --tests --examples"
+ci-feature-powerset = "hack check --feature-powerset"
+nt = "nextest run --all-features --tests --examples"
+
+[build]
+rustdocflags = ["-Dunreachable-pub", "-Dwarnings"]
+rustflags = ["-Dunreachable-pub"]
+warnings = "deny"

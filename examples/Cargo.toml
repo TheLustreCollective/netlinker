@@ -1,0 +1,17 @@
+[package]
+description = "A runnable round trip through code that netlinker-build generates"
+edition.workspace = true
+license.workspace = true
+name = "netlinker-examples"
+publish = false
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+netlinker = { path = "../netlinker" }
+
+[build-dependencies]
+netlinker-build = { path = "../netlinker-build" }
+
+[lints]
+workspace = true

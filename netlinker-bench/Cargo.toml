@@ -1,0 +1,31 @@
+[package]
+description = "Allocation and instruction counts of the generated netlinker code"
+edition.workspace = true
+license.workspace = true
+name = "netlinker-bench"
+publish = false
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+hotpath-alloc = ["hotpath/hotpath-alloc"]
+hotpath-callgrind = ["hotpath/hotpath-callgrind"]
+
+[dependencies]
+hotpath.workspace = true
+netlinker = { path = "../netlinker" }
+netlinker-fixtures = { path = "../netlinker-fixtures" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+clap.workspace = true
+insta.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+harness = false
+name = "decode"
+
+[lints]
+workspace = true

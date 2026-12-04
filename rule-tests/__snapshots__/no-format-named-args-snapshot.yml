@@ -1,0 +1,53 @@
+id: no-format-named-args
+snapshots:
+  ? |
+    fn f() {
+        let s = format!("hello {name}", name = user.name());
+    }
+  : labels:
+    - source: format!("hello {name}", name = user.name())
+      style: primary
+      start: 21
+      end: 64
+    - source: format
+      style: secondary
+      start: 21
+      end: 27
+    - source: ("hello {name}", name = user.name())
+      style: secondary
+      start: 28
+      end: 64
+  ? |
+    fn f() {
+        println!("value = {v}", v = compute());
+    }
+  : labels:
+    - source: println!("value = {v}", v = compute())
+      style: primary
+      start: 13
+      end: 51
+    - source: println
+      style: secondary
+      start: 13
+      end: 20
+    - source: ("value = {v}", v = compute())
+      style: secondary
+      start: 21
+      end: 51
+  ? |
+    fn f() {
+        writeln!(out, "{v}", v = compute()).ok();
+    }
+  : labels:
+    - source: writeln!(out, "{v}", v = compute())
+      style: primary
+      start: 13
+      end: 48
+    - source: writeln
+      style: secondary
+      start: 13
+      end: 20
+    - source: (out, "{v}", v = compute())
+      style: secondary
+      start: 21
+      end: 48

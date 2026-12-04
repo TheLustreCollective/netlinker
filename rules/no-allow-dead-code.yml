@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/rule.json
+
+id: no-allow-dead-code
+language: Rust
+severity: error
+message: |
+  Remove `#[allow(dead_code)]`. Delete the unused item instead.
+rule:
+  pattern: '#[allow(dead_code)]'
