@@ -23,11 +23,45 @@ fn the_family_carries_its_name_and_version() {
     assert_eq!(<lenient::Gadget as Family>::VERSION, 2);
 }
 
-#[test]
-fn a_full_reply_decodes_into_its_record() {
-    let x = device();
+fn link(peer: &[u8], speed: u32) -> Vec<u8> {
+    [raw(1, peer), raw(2, &speed.to_ne_bytes())].concat()
+}
 
-    assert_eq!(Get::decode(&encoded(&x)), Ok(x));
+fn hand_built_device() -> Vec<u8> {
+    [
+        raw(2, &7_u32.to_ne_bytes()),
+        raw(3, b"eth0\0"),
+        raw(4, &[2]),
+        raw(5, &[]),
+        raw(6, &443_u16.to_be_bytes()),
+        raw(7, &(1_u64 << 40).to_ne_bytes()),
+        raw(8, &(-3_i32).to_ne_bytes()),
+        raw(9, &(1_u64 << 33).to_ne_bytes()),
+        raw(10, &(-9_i32).to_ne_bytes()),
+        raw(11, &[200]),
+        raw(12, &(-1_i8).to_ne_bytes()),
+        raw(13, &(-300_i16).to_ne_bytes()),
+        raw(14, &i64::MIN.to_ne_bytes()),
+        raw(15, &3_u32.to_ne_bytes()),
+        raw(16, &[0xde, 0xad]),
+        raw(17, &1_u32.to_ne_bytes()),
+        raw(17, &2_u32.to_ne_bytes()),
+        raw(18, b"a\0"),
+        raw(18, b"b\0"),
+        raw(0x8000 | 19, &link(b"up\0", 10)),
+        raw(0x8000 | 20, &link(b"old\0", 1)),
+    ]
+    .concat()
+}
+
+#[test]
+fn a_hand_built_reply_decodes_into_the_sample_record() {
+    assert_eq!(Get::decode(&hand_built_device()), Ok(device()));
+}
+
+#[test]
+fn the_sample_record_encodes_into_the_hand_built_reply() {
+    assert_eq!(encoded(&device()), hand_built_device());
 }
 
 #[test]
