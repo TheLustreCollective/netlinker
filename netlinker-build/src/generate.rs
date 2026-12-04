@@ -97,6 +97,26 @@ fn chosen<'r, 's, X: Extension>(
     }
 }
 
+fn place<X: Extension>(x: &Operation<X>) -> String {
+    format!("operation `{}`", x.name)
+}
+
+fn command<X: Extension>(family: &Resolved<'_, X>, op: &Op<'_, X>) -> Result<u8, Error> {
+    let spec = op.spec;
+
+    if let Some(construct) = asynchronous(spec) {
+        return Err(unsupported(construct, place(spec)));
+    }
+
+    if spec.fixed_header.is_some() || family.spec.operations.fixed_header.is_some() {
+        return Err(unsupported("fixed-header", place(spec)));
+    }
+
+    op.request
+        .and_then(|x| u8::try_from(x).ok())
+        .ok_or_else(|| unsupported("command outside 0 to 255", place(spec)))
+}
+
 fn operation<X: Extension>(
     family: &Resolved<'_, X>,
     records: &mut Records<'_>,
@@ -105,26 +125,12 @@ fn operation<X: Extension>(
     server: bool,
 ) -> Result<(), Error> {
     let spec = op.spec;
-    let place = || format!("operation `{}`", spec.name);
-
-    if let Some(construct) = asynchronous(spec) {
-        return Err(unsupported(construct, place()));
-    }
-
-    if spec.fixed_header.is_some() || family.spec.operations.fixed_header.is_some() {
-        return Err(unsupported("fixed-header", place()));
-    }
-
-    let command = op
-        .request
-        .and_then(|x| u8::try_from(x).ok())
-        .ok_or_else(|| unsupported("command outside 0 to 255", place()))?;
-
+    let command = command(family, op)?;
     let parts = parts(spec);
     let item = records.rules.item(&spec.name, false);
     let base = item.rename.map_or_else(|| pascal(&spec.name), Ok)?;
     let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
-    let set = || set.ok_or_else(|| unsupported("message without an attribute set", place()));
+    let set = || set.ok_or_else(|| unsupported("message without an attribute set", place(spec)));
 
     let split_reply = matches!(
         parts.as_slice(),

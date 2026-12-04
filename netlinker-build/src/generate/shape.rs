@@ -69,16 +69,11 @@ fn scalar(r#type: AttrType, big: bool) -> Option<(&'static str, &'static str)> {
     })
 }
 
-pub(crate) fn shape<X: Extension>(
-    family: &Resolved<'_, X>,
+fn wire_kind<X: Extension>(
     rules: &Rules,
-    op: Option<(&str, Side)>,
-    set: &str,
     x: &Attr<'_, X>,
-) -> Result<Option<Field>, Error> {
-    let name = &x.spec.name;
-    let fail = |construct| unsupported(construct, format!("attribute `{set}.{name}`"));
-
+    fail: &impl Fn(&'static str) -> Error,
+) -> Result<Option<Kind>, Error> {
     let r#type = *x
         .property(|x| x.r#type.as_ref())
         .ok_or_else(|| fail("attribute without a type"))?;
@@ -132,6 +127,78 @@ pub(crate) fn shape<X: Extension>(
         }
     };
 
+    Ok(Some(kind))
+}
+
+fn configured_type(kind: Kind, (path, ty): (String, syn::Type)) -> Result<Kind, Error> {
+    match kind {
+        Kind::Scalar { reader, wire, .. } => Ok(Kind::Scalar {
+            reader,
+            wire,
+            target: Some(quote!(#ty)),
+        }),
+        _ => Err(Error::Setting {
+            path,
+            problem: "field_type needs an integer attribute",
+        }),
+    }
+}
+
+fn enum_type<X: Extension>(
+    family: &Resolved<'_, X>,
+    rules: &Rules,
+    x: &Attr<'_, X>,
+    kind: Kind,
+) -> Result<(Kind, Option<String>), Error> {
+    let Kind::Scalar { reader, wire, .. } = kind else {
+        return Ok((kind, None));
+    };
+
+    let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+
+    let (target, def) = match x.property(|x| x.r#enum.as_ref()) {
+        Some(name)
+            if !flags
+                && family.definition(name).map(|x| x.r#type) == Some(DefinitionType::Enum) =>
+        {
+            let item = rules.item(name, true);
+
+            match item.extern_path {
+                Some(path) => (Some(quote!(#path)), None),
+                None => {
+                    let ident = item.rename.map_or_else(|| pascal(name), Ok)?;
+
+                    (Some(quote!(#ident)), Some(name.clone()))
+                }
+            }
+        }
+        _ => (None, None),
+    };
+
+    Ok((
+        Kind::Scalar {
+            reader,
+            wire,
+            target,
+        },
+        def,
+    ))
+}
+
+pub(crate) fn shape<X: Extension>(
+    family: &Resolved<'_, X>,
+    rules: &Rules,
+    op: Option<(&str, Side)>,
+    set: &str,
+    x: &Attr<'_, X>,
+) -> Result<Option<Field>, Error> {
+    let name = &x.spec.name;
+    let fail = |construct| unsupported(construct, format!("attribute `{set}.{name}`"));
+
+    let Some(kind) = wire_kind(rules, x, &fail)? else {
+        return Ok(None);
+    };
+
     let multi = x.property(|x| x.multi_attr.as_ref()) == Some(&true);
 
     if multi && matches!(kind, Kind::Flag) {
@@ -139,52 +206,10 @@ pub(crate) fn shape<X: Extension>(
     }
 
     let settings = rules.field(op, set, name)?;
-    let mut def = None;
 
-    let kind = match (kind, settings.ty) {
-        (Kind::Scalar { reader, wire, .. }, Some((_, ty))) => Kind::Scalar {
-            reader,
-            wire,
-            target: Some(quote!(#ty)),
-        },
-        (_, Some((path, _))) => {
-            return Err(Error::Setting {
-                path,
-                problem: "field_type needs an integer attribute",
-            });
-        }
-        (Kind::Scalar { reader, wire, .. }, None) => {
-            let flags = x.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
-
-            let target = match x.property(|x| x.r#enum.as_ref()) {
-                Some(name)
-                    if !flags
-                        && family.definition(name).map(|x| x.r#type)
-                            == Some(DefinitionType::Enum) =>
-                {
-                    let item = rules.item(name, true);
-
-                    match item.extern_path {
-                        Some(path) => Some(quote!(#path)),
-                        None => {
-                            let ident = item.rename.map_or_else(|| pascal(name), Ok)?;
-
-                            def = Some(name.clone());
-
-                            Some(quote!(#ident))
-                        }
-                    }
-                }
-                _ => None,
-            };
-
-            Kind::Scalar {
-                reader,
-                wire,
-                target,
-            }
-        }
-        (kind, None) => kind,
+    let (kind, def) = match settings.ty {
+        Some(ty) => (configured_type(kind, ty)?, None),
+        None => enum_type(family, rules, x, kind)?,
     };
 
     if let Some(path) = settings.optional.clone()
