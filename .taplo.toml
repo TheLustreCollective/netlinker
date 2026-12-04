@@ -1,4 +1,4 @@
-exclude = ["**/.git/**", "**/.claude/**"]
+exclude = ["**/.claude/**", "**/.git/**", "target/**"]
 
 
 [formatting]
