@@ -27,6 +27,11 @@ async fn a_do_gets_the_id_of_nlctrl() {
 }
 
 #[tokio::test]
+async fn each_socket_gets_its_own_port() {
+    assert_ne!(socket().transport().port(), socket().transport().port());
+}
+
+#[tokio::test]
 async fn a_dump_lists_nlctrl() {
     let mut genl = socket();
     let mut nlctrl = NlctrlClient::new(&mut genl);
