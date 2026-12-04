@@ -22,6 +22,7 @@ defaults:
 jobs:
   release:
     name: Release
+    if: github.repository == 'TheLustreCollective/netlinker'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -37,7 +38,7 @@ jobs:
           # A job that publishes builds nothing from a cache that other runs wrote.
           cache: false
       - run: cargo test --locked --all-features -p netlinker -p netlinker-build
-      - uses: release-plz/action@v0.5
+      - uses: release-plz/action@v0.5.149
         with:
           command: release
         env:
