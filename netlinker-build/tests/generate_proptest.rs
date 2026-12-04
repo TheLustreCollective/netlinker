@@ -6,7 +6,9 @@ const TYPES: [&str; 14] = [
     "binary", "nest",
 ];
 
-const RESERVED: [&str; 5] = ["attr", "payload", "self", "super", "crate"];
+const RESERVED: [&str; 6] = ["attr", "payload", "self", "super", "crate", "new"];
+
+const SUFFIXES: [&str; 3] = ["-do", "-dump", "-set"];
 
 #[derive(Clone, Debug)]
 struct Attribute {
@@ -18,9 +20,10 @@ struct Attribute {
 }
 
 fn words(n: usize) -> impl Strategy<Value = Vec<String>> {
-    prop::collection::btree_set("[a-z][a-z-]{0,6}[a-z]", n).prop_map(|xs| {
+    prop::collection::btree_set("[a-z](-?[a-z]){1,6}", n).prop_map(|xs| {
         xs.into_iter()
             .filter(|x| !RESERVED.contains(&x.as_str()))
+            .filter(|x| !SUFFIXES.iter().any(|s| x.ends_with(s)))
             .collect()
     })
 }
@@ -87,7 +90,7 @@ fn spec() -> impl Strategy<Value = String> {
             attrs.len() >= sets.iter().map(Vec::len).sum()
         })
         .prop_map(|(names, sets, ops, attrs, picks)| {
-            let set_names: Vec<String> = names.iter().map(|x| format!("set-{x}")).collect();
+            let set_names: Vec<String> = names.iter().map(|x| format!("{x}-set")).collect();
             let mut attr_names = attrs.into_iter();
 
             let mut text = String::from(
