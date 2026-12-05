@@ -446,6 +446,12 @@ const TYPES: [&str; 14] = [
     "binary", "nest",
 ];
 
+const FILLER: [&str; 2] = ["pad", "unused"];
+
+fn kind() -> impl Strategy<Value = &'static str> {
+    prop_oneof![7 => select(&TYPES[..]), 1 => select(&FILLER[..])]
+}
+
 const CHECKS: [&str; 9] = [
     "{ max: 3 }",
     "{ min: -2, max: 5 }",
@@ -563,10 +569,10 @@ struct Attribute {
     doc: Option<String>,
 }
 
-fn attribute() -> impl Strategy<Value = Attribute> {
+fn attribute(kind: impl Strategy<Value = &'static str>) -> impl Strategy<Value = Attribute> {
     (
         name(),
-        select(&TYPES[..]),
+        kind,
         any::<Index>(),
         option::of((select(&CHECKS[..]), any::<Index>())),
         any::<bool>(),
@@ -599,14 +605,15 @@ fn sets() -> impl Strategy<Value = Vec<Set>> {
         option::of(name()),
         option::of(name()),
         option::of(doc()),
-        vec(attribute(), 1..4),
+        attribute(select(&TYPES[..])),
+        vec(attribute(kind()), 0..3),
     )
-        .prop_map(|(name, prefix, tag, doc, attributes)| Set {
+        .prop_map(|(name, prefix, tag, doc, first, rest)| Set {
             name,
             prefix,
             tag,
             doc,
-            attributes,
+            attributes: [first].into_iter().chain(rest).collect(),
         });
 
     vec(one, 1..3)

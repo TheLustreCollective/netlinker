@@ -385,6 +385,24 @@ fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), E
     }
 }
 
+fn filler(
+    place: String,
+    mode: &'static str,
+    attributes: &[&Attr<'_, Strict>],
+) -> Result<(), Error> {
+    let filler = attributes.iter().all(|a| {
+        matches!(
+            a.property(|x| x.r#type.as_ref()),
+            Some(AttrType::Pad | AttrType::Unused)
+        )
+    });
+
+    match filler {
+        true => Err(Error::Filler { place, mode }),
+        false => Ok(()),
+    }
+}
+
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
     name: Ident,
@@ -431,7 +449,9 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                         name: name.clone(),
                     })
                 })
-                .collect::<Result<_, Error>>()?;
+                .collect::<Result<Vec<_>, Error>>()?;
+
+            filler(place(), mode, &attributes)?;
 
             let op_name = lower(&op.spec.name);
 

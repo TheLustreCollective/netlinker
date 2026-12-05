@@ -58,6 +58,10 @@ pub enum Error {
         mode: &'static str,
         attribute: String,
     },
+    #[error(
+        "{place}: the `{mode}` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request"
+    )]
+    Filler { place: String, mode: &'static str },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,

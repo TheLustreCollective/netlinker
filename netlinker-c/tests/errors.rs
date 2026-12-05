@@ -110,6 +110,7 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: interval\n    attributes:", Output::Uapi, "enum interval {" ; "an enum that starts with a keyword")]
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int-x\n    attributes:", Output::Uapi, "enum int_x {" ; "an enum that holds a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: INT\n  list:", Output::Uapi, "enum INT {" ; "a keyword in upper case")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: pad }", Output::Policy, "\t[TINY_A_ID] = { .type = NLA_U32, }," ; "a request with a pad and another attribute")]
 #[test_case("attributes: [ id, name ] } } }", "attributes: [ id, name ] }, reply: { attributes: [ id, id ] } } }", Output::Policy, "\t[TINY_A_ID] = { .type = NLA_U32, }," ; "a reply that names one attribute two times")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
@@ -204,6 +205,22 @@ fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, m
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
         Err(message.to_owned())
+    );
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_request_with_only_filler_attributes_is_refused(x: Output) {
+    let text = RELAY.replacen(
+        "attributes:\n      - { name: id, type: u32 }",
+        "attributes:\n      - { name: id, type: u32 }\n      - { name: gap, type: pad }\n      - { name: old, type: unused }",
+        1,
+    );
+
+    assert_eq!(
+        generate(&text.replacen("attributes: [ id ]", "attributes: [ gap, old ]", 1), x)
+            .map_err(|e| e.to_string()),
+        Err("operation `get`: the `do` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request".to_owned())
     );
 }
 
