@@ -364,7 +364,10 @@ fn definition(word: &str) -> Option<String> {
 #[test_case(Output::Uapi, definition ; "the enum tag of a definition")]
 #[test_case(Output::Family, |x| in_place("PRE", x) ; "the start function of a dump")]
 #[test_case(Output::Family, |x| in_place("POST", x) ; "the done function of a dump")]
-fn each_keyword_as_a_whole_c_name_is_refused(x: Output, spec: fn(&str) -> Option<String>) {
+fn each_keyword_or_reserved_word_as_a_whole_c_name_is_refused(
+    x: Output,
+    spec: fn(&str) -> Option<String>,
+) {
     let accepted: Vec<(&str, String)> = KEYWORDS
         .iter()
         .filter_map(|word| Some((*word, spec(word)?)))
@@ -372,7 +375,10 @@ fn each_keyword_as_a_whole_c_name_is_refused(x: Output, spec: fn(&str) -> Option
             let generated = Source::parse("tiny.yaml", text)
                 .and_then(|source| configure().generate(&source, x));
 
-            !matches!(generated, Err(Error::Keyword { .. }))
+            !matches!(
+                generated,
+                Err(Error::Keyword { .. } | Error::Reserved { .. })
+            )
         })
         .collect();
 
@@ -411,13 +417,14 @@ const PLAIN: [&str; 32] = [
     "mask", "state", "event", "reset", "dump", "list", "path", "node", "zone", "rate",
 ];
 
-const GNU: [&str; 6] = [
+const GNU: [&str; 7] = [
     "asm",
     "typeof",
     "__attribute__",
     "__int128",
     "_BitInt",
     "_Float128",
+    "__func__",
 ];
 
 const SHAPES: [&str; 9] = [

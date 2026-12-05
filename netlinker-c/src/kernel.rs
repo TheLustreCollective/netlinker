@@ -390,10 +390,10 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let policies = policies(x)?;
     let family = lower(&spec.name);
 
-    let guard = Ident::new(
-        "the include guard of the family header".to_owned(),
-        format!("_{}_NL_FAMILY_H", x.upper()),
-    )?;
+    let place = "the include guard of the family header";
+
+    let guard = Ident::new(place.to_owned(), format!("{}_NL_FAMILY_H", x.upper()))?
+        .behind(place.to_owned(), "_");
 
     let record_name = Ident::new(
         "the family record".to_owned(),

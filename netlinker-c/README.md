@@ -125,11 +125,16 @@ attributes is an error of the same headers, because its policy is empty. The pol
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a
-keyword of C (C99 to C23) or of GNU C (`asm`, `__attribute__`, `__int128`),
-for example `enum-name: int` or `pre: while`, is an error; C is case-sensitive, so `INT` or
-`int-x` is not a keyword. The generator checks each C name that it writes in
-its final spelling; each other C name has a fixed part or is upper case, so it
-is never a keyword. An enum value
+keyword of C (C99 to C23) or of GNU C (`asm`), for example `enum-name: int`
+or `pre: while`, is an error; C is case-sensitive, so `INT` or `int-x` is not a
+keyword. A C name that starts with text of the spec is an error when it starts
+with `__` or with `_` and a capital letter, because C keeps these names for the
+compiler (`_Bool`, `__attribute__`, `__func__`): for example `pre: __walk`,
+`enum-name: _Commands`, `name-prefix: _x-`, or the family `_x`, which starts
+`_X_CMD_GET`. The include guards and the `__<PREFIX>MAX` counts start with
+fixed text of the generator and keep the kernel form. The generator checks each
+C name that it writes in its final spelling; each other C name has a fixed part
+or is upper case, so it is never a keyword. An enum value
 and the count after the last entry must fit a C `int`. Some plain keys are not
 supported yet and are an error: `async-prefix`, `async-enum`, a definition with
 `header` or a `scope` other than `uapi`, and `indexed-array` or

@@ -557,12 +557,12 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
 }
 
 pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
-    let guard = Ident::new(
-        "the include guard of the policy header".to_owned(),
-        format!("_{}_NL_POLICY_H", x.upper()),
-    )?;
-
     let policies = policies(x)?;
+
+    let place = "the include guard of the policy header";
+
+    let guard = Ident::new(place.to_owned(), format!("{}_NL_POLICY_H", x.upper()))?
+        .behind(place.to_owned(), "_");
 
     unique(
         [guard.clone()]

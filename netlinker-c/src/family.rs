@@ -39,7 +39,7 @@ impl Prefix {
     }
 
     pub(crate) fn count(&self, place: String) -> Result<Ident, Error> {
-        Ident::new(place, format!("__{}{}", self.0, upper("max")))
+        Ok(self.max(place.clone())?.behind(place, "__"))
     }
 }
 

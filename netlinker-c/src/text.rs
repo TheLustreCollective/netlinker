@@ -4,23 +4,7 @@ use std::{
     fmt,
 };
 
-const KEYWORDS: [&str; 62] = [
-    "_Alignas",
-    "_Alignof",
-    "_Atomic",
-    "_BitInt",
-    "_Bool",
-    "_Complex",
-    "_Decimal128",
-    "_Decimal32",
-    "_Decimal64",
-    "_Generic",
-    "_Imaginary",
-    "_Noreturn",
-    "_Static_assert",
-    "_Thread_local",
-    "__attribute__",
-    "__int128",
+const KEYWORDS: [&str; 46] = [
     "alignas",
     "alignof",
     "asm",
@@ -87,13 +71,27 @@ pub(crate) struct Ident {
     c: String,
 }
 
+fn reserved(c: &str) -> bool {
+    c.starts_with("__")
+        || c.strip_prefix('_')
+            .is_some_and(|x| x.starts_with(|x: char| x.is_ascii_uppercase()))
+}
+
 impl Ident {
     pub(crate) fn new(place: String, c: String) -> Result<Self, Error> {
         spelled(&place, &c)?;
 
-        match KEYWORDS.contains(&c.as_str()) {
-            true => Err(Error::Keyword { place, name: c }),
-            false => Ok(Self { place, c }),
+        match (KEYWORDS.contains(&c.as_str()), reserved(&c)) {
+            (true, _) => Err(Error::Keyword { place, name: c }),
+            (false, true) => Err(Error::Reserved { place, name: c }),
+            (false, false) => Ok(Self { place, c }),
+        }
+    }
+
+    pub(crate) fn behind(&self, place: String, fixed: &'static str) -> Self {
+        Self {
+            place,
+            c: format!("{fixed}{}", self.c),
         }
     }
 }

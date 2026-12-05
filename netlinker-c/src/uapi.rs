@@ -18,9 +18,11 @@ struct Max {
 
 impl Max {
     fn new(prefix: &Prefix, place: &str) -> Result<Self, Error> {
+        let max = prefix.max(format!("the max of {place}"))?;
+
         Ok(Self {
-            count: prefix.count(format!("the count of {place}"))?,
-            max: prefix.max(format!("the max of {place}"))?,
+            count: max.behind(format!("the count of {place}"), "__"),
+            max,
         })
     }
 }
@@ -398,11 +400,10 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let commands = commands(x)?;
     let sets = sets(x).collect::<Result<Vec<_>, Error>>()?;
 
+    let guard = format!("the include guard of `{}`", x.header);
+
     let header = Header {
-        guard: Ident::new(
-            format!("the include guard of `{}`", x.header),
-            format!("_UAPI_{}", x.header.guard()),
-        )?,
+        guard: Ident::new(guard.clone(), format!("UAPI_{}", x.header.guard()))?.behind(guard, "_"),
         blocks: [head]
             .into_iter()
             .chain(definitions)

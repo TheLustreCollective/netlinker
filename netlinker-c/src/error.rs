@@ -27,6 +27,10 @@ pub enum Error {
     Name { place: String, name: String },
     #[error("{place}: the C name `{name}` is a keyword of C; choose another name")]
     Keyword { place: String, name: String },
+    #[error(
+        "{place}: the C name `{name}` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name"
+    )]
+    Reserved { place: String, name: String },
     #[error("{place}: no {kind} `{name}`")]
     Reference {
         place: String,
