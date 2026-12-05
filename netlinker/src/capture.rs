@@ -7,7 +7,7 @@ pub(crate) enum Direction {
     Received,
 }
 
-#[cfg(feature = "capture")]
+#[cfg(feature = "replay")]
 impl TryFrom<u8> for Direction {
     type Error = u8;
 
@@ -20,6 +20,7 @@ impl TryFrom<u8> for Direction {
     }
 }
 
+#[cfg(all(feature = "record", target_os = "linux"))]
 impl From<Direction> for u8 {
     fn from(x: Direction) -> Self {
         match x {

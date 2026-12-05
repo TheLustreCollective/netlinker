@@ -2,12 +2,12 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod attrs;
-#[cfg(any(feature = "capture", feature = "transport"))]
+#[cfg(any(all(feature = "record", target_os = "linux"), feature = "replay"))]
 mod capture;
 mod client;
 mod error;
 mod family;
-#[cfg(feature = "transport")]
+#[cfg(all(feature = "record", target_os = "linux"))]
 mod record;
 mod replay;
 mod slot;
@@ -16,7 +16,7 @@ mod socket;
 mod wire;
 mod write;
 
-#[cfg(feature = "transport")]
+#[cfg(all(feature = "record", target_os = "linux"))]
 pub use crate::record::Record;
 #[cfg(all(feature = "transport", target_os = "linux"))]
 pub use crate::socket::{Socket, SocketOptions};

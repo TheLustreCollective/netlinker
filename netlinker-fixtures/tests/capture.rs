@@ -1,18 +1,13 @@
-use netlinker::{Client, Error, Record, Replay, Transport};
+use netlinker::{Client, Error, Replay, Transport};
 use netlinker_fixtures::{
     Step,
     capture::{Entry, HEAD, RECEIVED, SENT, Tap, capture, entry},
     datagram::{ACK, CTRL, ERROR, REQUEST, generic, message},
-    device, peers, raw, step, steps,
+    device, peers, raw, steps,
     strict::{PeerDo, PeerDoRequest, PeerDump, PeerDumpRequest, SetRequest},
 };
-use std::{
-    io::{self, ErrorKind},
-    pin::Pin,
-    task::{Context, Poll},
-};
+use std::io::ErrorKind;
 use test_case::test_case;
-use tokio::io::AsyncWrite;
 
 const GADGET: u16 = 0x20;
 const ENOENT: i32 = 2;
@@ -74,114 +69,12 @@ async fn session<T: Transport>(client: &mut Client<T>) -> Seen {
     }
 }
 
-fn scripted() -> Seen {
-    Seen {
-        link: Ok(("a".into(), 10)),
-        peers: Ok(vec!["a".into(), "b".into(), "c".into()]),
-        refused: Err(Error::Kernel {
-            errno: ENOENT,
-            message: Some("no such zone".into()),
-        }),
-        interrupted: Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)]),
-        after_left_dump: Ok(()),
-    }
-}
-
 async fn tapped() -> Vec<Entry> {
     let mut client = Client::new(Tap::new(kernel()));
 
     session(&mut client).await;
 
     client.transport().log.clone()
-}
-
-async fn replayed(bytes: &[u8]) -> Seen {
-    let mut client = Client::new(Replay::from_capture(bytes).expect("a whole capture"));
-
-    session(&mut client).await
-}
-
-async fn recorded() -> (Seen, Vec<u8>) {
-    let record = Record::start(kernel(), vec![])
-        .await
-        .expect("a sink in memory");
-    let mut client = Client::new(record);
-    let seen = session(&mut client).await;
-    let (_, bytes) = client
-        .into_transport()
-        .finish()
-        .await
-        .expect("a sink in memory");
-
-    (seen, bytes)
-}
-
-#[tokio::test]
-async fn a_record_passes_each_result_through() {
-    let (seen, _) = recorded().await;
-
-    assert_eq!(seen, scripted());
-}
-
-#[tokio::test]
-async fn a_record_writes_each_datagram_that_passes_in_the_capture_format() {
-    let (_, bytes) = recorded().await;
-
-    assert_eq!(bytes, capture(&tapped().await));
-}
-
-#[tokio::test]
-async fn a_recording_of_a_do_dumps_an_error_and_a_left_dump_replays_as_it_ran() {
-    let (_, bytes) = recorded().await;
-
-    assert_eq!(replayed(&bytes).await, scripted());
-}
-
-struct Full(usize);
-
-impl AsyncWrite for Full {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        _: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        let n = buf.len().min(self.0);
-
-        self.0 -= n;
-
-        Poll::Ready(match n {
-            0 => Err(ErrorKind::StorageFull.into()),
-            n => Ok(n),
-        })
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-}
-
-async fn failure(room: usize) -> Option<Error> {
-    match Record::start(kernel(), Full(room)).await {
-        Ok(x) => Client::new(x).call(&set()).await.err(),
-        Err(e) => Some(e),
-    }
-}
-
-#[test_case(0 ; "at the start")]
-#[test_case(HEAD ; "at the first request")]
-#[tokio::test]
-async fn a_sink_error_reaches_the_caller(room: usize) {
-    assert_eq!(
-        failure(room).await,
-        Some(Error::Sink {
-            kind: ErrorKind::StorageFull,
-            errno: None,
-        })
-    );
 }
 
 #[tokio::test]
@@ -334,4 +227,123 @@ async fn a_capture_cut_at_each_byte_replays_its_whole_entries_then_runs_out() {
     }
 
     assert_eq!(wrong, Vec::<usize>::new());
+}
+
+#[cfg(target_os = "linux")]
+mod record {
+    use super::{ENOENT, Seen, kernel, session, set, tapped};
+    use netlinker::{Client, Error, Record, Replay};
+    use netlinker_fixtures::{
+        capture::{HEAD, capture},
+        step,
+    };
+    use std::{
+        io::{self, ErrorKind},
+        pin::Pin,
+        task::{Context, Poll},
+    };
+    use test_case::test_case;
+    use tokio::io::AsyncWrite;
+
+    fn scripted() -> Seen {
+        Seen {
+            link: Ok(("a".into(), 10)),
+            peers: Ok(vec!["a".into(), "b".into(), "c".into()]),
+            refused: Err(Error::Kernel {
+                errno: ENOENT,
+                message: Some("no such zone".into()),
+            }),
+            interrupted: Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)]),
+            after_left_dump: Ok(()),
+        }
+    }
+
+    async fn replayed(bytes: &[u8]) -> Seen {
+        let mut client = Client::new(Replay::from_capture(bytes).expect("a whole capture"));
+
+        session(&mut client).await
+    }
+
+    async fn recorded() -> (Seen, Vec<u8>) {
+        let record = Record::start(kernel(), vec![])
+            .await
+            .expect("a sink in memory");
+        let mut client = Client::new(record);
+        let seen = session(&mut client).await;
+        let (_, bytes) = client
+            .into_transport()
+            .finish()
+            .await
+            .expect("a sink in memory");
+
+        (seen, bytes)
+    }
+
+    #[tokio::test]
+    async fn a_record_passes_each_result_through() {
+        let (seen, _) = recorded().await;
+
+        assert_eq!(seen, scripted());
+    }
+
+    #[tokio::test]
+    async fn a_record_writes_each_datagram_that_passes_in_the_capture_format() {
+        let (_, bytes) = recorded().await;
+
+        assert_eq!(bytes, capture(&tapped().await));
+    }
+
+    #[tokio::test]
+    async fn a_recording_of_a_do_dumps_an_error_and_a_left_dump_replays_as_it_ran() {
+        let (_, bytes) = recorded().await;
+
+        assert_eq!(replayed(&bytes).await, scripted());
+    }
+
+    struct Full(usize);
+
+    impl AsyncWrite for Full {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            let n = buf.len().min(self.0);
+
+            self.0 -= n;
+
+            Poll::Ready(match n {
+                0 => Err(ErrorKind::StorageFull.into()),
+                n => Ok(n),
+            })
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    async fn failure(room: usize) -> Option<Error> {
+        match Record::start(kernel(), Full(room)).await {
+            Ok(x) => Client::new(x).call(&set()).await.err(),
+            Err(e) => Some(e),
+        }
+    }
+
+    #[test_case(0 ; "at the start")]
+    #[test_case(HEAD ; "at the first request")]
+    #[tokio::test]
+    async fn a_sink_error_reaches_the_caller(room: usize) {
+        assert_eq!(
+            failure(room).await,
+            Some(Error::Sink {
+                kind: ErrorKind::StorageFull,
+                errno: None,
+            })
+        );
+    }
 }

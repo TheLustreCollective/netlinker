@@ -6,7 +6,7 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 /// A [`Transport`] that passes each datagram to the transport it wraps and
 /// appends it to a capture in `W`, which `Replay::from_capture` of the
-/// `capture` feature replays.
+/// `replay` feature replays.
 pub struct Record<T, W> {
     transport: T,
     sink: W,

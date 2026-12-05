@@ -15,17 +15,24 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
-capture = []
-transport = ["dep:libc", "dep:netlink-sys", "dep:tokio"]
+capture = ["record", "replay"]
+record = ["dep:tokio", "tokio/io-util"]
+replay = []
+transport = [
+  "dep:libc",
+  "dep:netlink-sys",
+  "dep:tokio",
+  "tokio/net",
+  "tokio/rt",
+]
 
 [dependencies]
 thiserror.workspace = true
-tokio = { workspace = true, optional = true, features = ["io-util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true, optional = true }
 netlink-sys = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["net", "rt"] }
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
