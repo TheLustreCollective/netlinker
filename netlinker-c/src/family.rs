@@ -73,12 +73,25 @@ impl<'s> Family<'s> {
 
         plain::check(&source.spec)?;
 
+        let resolved = Resolved::new(&source.spec)?;
+
+        resolved
+            .operations()
+            .filter_map(|op| op.request.map(|n| (op, n)))
+            .try_for_each(|(op, n)| {
+                byte(
+                    format!("operation `{}`", op.spec.name),
+                    "the command number",
+                    i64::from(n),
+                )
+            })?;
+
         Ok(Self {
             source,
             licence,
             path,
             header: header(&source.spec)?,
-            resolved: Resolved::new(&source.spec)?,
+            resolved,
         })
     }
 
@@ -165,6 +178,19 @@ fn text(lines: Vec<String>) -> String {
     x.push('\n');
 
     x
+}
+
+pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), Error> {
+    match u8::try_from(value) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Error::Range {
+            place,
+            what,
+            value,
+            min: 0,
+            max: i64::from(u8::MAX),
+        }),
+    }
 }
 
 pub(crate) const fn unsupported(place: String, construct: &'static str) -> Error {

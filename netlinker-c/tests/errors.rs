@@ -150,6 +150,35 @@ fn a_doc_with_a_line_break_and_a_tab_is_written() {
     );
 }
 
+fn operations(count: u16) -> String {
+    (2..=count).fold(TINY.to_owned(), |text, n| {
+        format!("{text}    - {{ name: op{n}, doc: Op., attribute-set: tiny, do: {{ request: {{ attributes: [ id ] }} }} }}\n")
+    })
+}
+
+#[test_case(256, Output::Uapi, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the uapi header")]
+#[test_case(256, Output::Policy, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the policy header")]
+#[test_case(256, Output::Family, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the family header")]
+#[test_case(255, Output::Family, "the count of the operations: `.resv_start_op` is 256, outside 0..=255" ; "a resv_start_op above one byte")]
+fn a_command_that_does_not_fit_one_byte_is_refused(count: u16, x: Output, message: &str) {
+    assert_eq!(
+        generate(&operations(count), x).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(255, Output::Uapi, "\tTINY_CMD_OP255," ; "the largest command in the uapi header")]
+#[test_case(255, Output::Policy, "/* TINY_CMD_OP255 - do */" ; "the largest command in the policy header")]
+#[test_case(254, Output::Family, "\t\t.cmd = TINY_CMD_OP254," ; "the largest command in the family header")]
+fn the_largest_command_is_written(count: u16, x: Output, line: &str) {
+    assert_eq!(
+        generate(&operations(count), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
 #[test]
 fn a_spec_path_with_a_line_break_is_refused() {
     let x = Source::parse("specs*\\\n/ int x; /*.yaml", TINY)

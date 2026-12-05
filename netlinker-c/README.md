@@ -114,6 +114,9 @@ names its place: another `protocol`, a key that the plain schema does not have
 `unterminated-ok`, `c-family-name`), and an explicit `value` of an attribute or
 an operation that makes a gap or a 0. The values stop at 16383 for an attribute
 and at 65535 for an operation, so an entry after the largest value is an error.
+A generic netlink message holds the command in one byte, so a command number
+above 255 is an error of each output; the family header takes 254 operations at
+most, because its `.resv_start_op`, the count of the commands, is one byte too.
 A name that occurs more than once in one list of the spec is an error (an
 attribute set, an attribute of a set, an operation, a definition, an entry of a
 definition, a multicast group), and so are two different names that give one C

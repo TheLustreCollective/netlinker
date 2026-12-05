@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, lower, unsupported},
+    family::{Family, byte, lower, unsupported},
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
 };
@@ -315,6 +315,17 @@ fn record(
 ) -> Result<Vec<String>, Error> {
     let family = x.upper();
     let place = || format!("the family `{}`", x.spec().name);
+    let count = "the count of the operations";
+
+    byte(
+        count.to_owned(),
+        "`.resv_start_op`",
+        x.resolved
+            .operations()
+            .filter_map(|op| op.request)
+            .max()
+            .map_or(0, |n| i64::from(n) + 1),
+    )?;
 
     let fields = [
         Some(Field::plain(
@@ -331,10 +342,7 @@ fn record(
         Some(Field::plain("n_ops", Value::Size(table.clone()))),
         Some(Field {
             name: "resv_start_op",
-            value: Value::Name(
-                x.commands()
-                    .count("the count of the operations".to_owned())?,
-            ),
+            value: Value::Name(x.commands().count(count.to_owned())?),
             guard: guards.resv_start_op,
         }),
     ];
