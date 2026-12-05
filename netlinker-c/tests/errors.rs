@@ -185,11 +185,13 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
 #[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
 #[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name")]
-#[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
-#[test_case("pre: walk_start", "post: \"walk*/start\"", "operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
-#[test_case("pre: walk_start", "pre: 'walk\"start'", "operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]
-#[test_case("pre: walk_start", "post: \"walk>start\"", "operation `walk`: `walk>start` cannot be part of a C identifier" ; "a hook with a greater-than mark")]
-#[test_case("pre: walk_start", "pre: walk-start", "operation `walk`: `walk-start` cannot be part of a C identifier" ; "a hook with a hyphen")]
+#[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "the `dump.pre` of operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
+#[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
+#[test_case("pre: walk_start", "pre: 'walk\"start'", "the `dump.pre` of operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]
+#[test_case("pre: walk_start", "post: \"walk>start\"", "the `dump.post` of operation `walk`: `walk>start` cannot be part of a C identifier" ; "a hook with a greater-than mark")]
+#[test_case("pre: walk_start", "pre: walk-start", "the `dump.pre` of operation `walk`: `walk-start` cannot be part of a C identifier" ; "a hook with a hyphen")]
+#[test_case("pre: walk_start", "pre: while", "the `dump.pre` of operation `walk`: the C name `while` is a keyword of C; choose another name" ; "a pre that is a keyword")]
+#[test_case("pre: walk_start", "post: do", "the `dump.post` of operation `walk`: the C name `do` is a keyword of C; choose another name" ; "a post that is a keyword")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x.h\\nint y;\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x.h\nint y;`, {PATH}") ; "a header with a line break")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x*/.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x*/.h`, {PATH}") ; "a header with the end mark of a comment")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ 'x\".h' ] }", &format!("the spec: `kernel-family.headers` gives the header `x\".h`, {PATH}") ; "a header with a quotation mark")]
@@ -199,6 +201,17 @@ fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, m
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
         Err(message.to_owned())
+    );
+}
+
+#[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
+#[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
+fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
+    assert_eq!(
+        generate(&RELAY.replacen(from, to, 1), Output::Family)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
     );
 }
 

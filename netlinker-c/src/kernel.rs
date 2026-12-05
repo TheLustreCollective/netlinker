@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, Name, lower, path, unique, unsupported},
+    family::{Family, Name, bare, lower, path, unique, unsupported},
     plain::identifier,
     policy::{Policy, policies},
 };
@@ -140,9 +140,20 @@ fn joined<T: Copy>(xs: Option<&Vec<T>>, name: fn(T) -> &'static str) -> Option<S
     (!xs.is_empty()).then(|| xs.join(" | "))
 }
 
-fn hook(place: impl Fn() -> String, x: Option<&String>) -> Result<Option<String>, Error> {
-    x.map(|name| identifier(&place, name).map(|()| name.clone()))
-        .transpose()
+fn hook(op: &Operation<Strict>, key: &str, x: Option<&String>) -> Result<Option<String>, Error> {
+    x.map(|c| {
+        let name = Name {
+            place: format!("the `dump.{key}` of operation `{}`", op.name),
+            c: c.clone(),
+        };
+
+        identifier(|| name.place.clone(), &name.c)?;
+
+        bare(&name)?;
+
+        Ok(name.c)
+    })
+    .transpose()
 }
 
 fn checked(op: &Operation<Strict>) -> Result<(), Error> {
@@ -195,11 +206,9 @@ fn entry(
 ) -> Result<Option<Entry>, Error> {
     checked(op)?;
 
-    let place = || format!("operation `{}`", op.name);
-
     let dump = op.dump.as_ref();
-    let start = hook(place, dump.and_then(|x| x.pre.as_ref()))?;
-    let done = hook(place, dump.and_then(|x| x.post.as_ref()))?;
+    let start = hook(op, "pre", dump.and_then(|x| x.pre.as_ref()))?;
+    let done = hook(op, "post", dump.and_then(|x| x.post.as_ref()))?;
 
     let doit = op.r#do.as_ref().map(|_| Handler::new(x, op, Mode::Do));
     let dumpit = dump.map(|_| Handler::new(x, op, Mode::Dump));
