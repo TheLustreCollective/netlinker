@@ -160,9 +160,12 @@ fn set(x: &AttrSet<Strict>) -> Result<(), Error> {
 
     match x.subset_of {
         Some(_) => Ok(()),
-        None => (1..=u16::MAX)
-            .zip(&x.attributes)
-            .try_for_each(|(expected, a)| value(place, &a.name, a.value, expected)),
+        None => numbered(
+            place,
+            &x.attributes,
+            |a| &a.name,
+            |a, expected| value(place, &a.name, a.value, expected),
+        ),
     }
 }
 
@@ -214,10 +217,36 @@ fn operations(x: &Operations<Strict>) -> Result<(), Error> {
         ident(place, name)?;
     }
 
-    for (expected, op) in (1..=u16::MAX).zip(&x.list) {
-        operation(op)?;
+    numbered(
+        place,
+        &x.list,
+        |op| &op.name,
+        |op, expected| {
+            operation(op)?;
 
-        value(place, &op.name, op.value, expected)?;
+            value(place, &op.name, op.value, expected)
+        },
+    )
+}
+
+fn numbered<T>(
+    place: impl Fn() -> String,
+    list: &[T],
+    name: impl Fn(&T) -> &str,
+    mut each: impl FnMut(&T, u16) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let mut next = Some(1);
+
+    for x in list {
+        let expected = next.ok_or_else(|| Error::TooMany {
+            place: place(),
+            name: name(x).to_owned(),
+            max: u16::MAX,
+        })?;
+
+        each(x, expected)?;
+
+        next = expected.checked_add(1);
     }
 
     Ok(())
@@ -258,5 +287,94 @@ fn value(
             expected,
         }),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::plain::check;
+    use netlinker_build::spec::{Operation, Spec, Strict};
+
+    const TINY: &str = "name: tiny
+doc: A tiny family.
+attribute-sets:
+  - name: tiny
+    attributes:
+      - { name: a1, type: u32 }
+operations:
+  list:
+    - { name: o1, doc: D. }
+";
+
+    fn tiny() -> Spec {
+        TINY.parse().expect("a valid spec")
+    }
+
+    fn operation(spec: &Spec, name: String, value: Option<u16>) -> Operation<Strict> {
+        let mut x = spec.operations.list.first().expect("one operation").clone();
+
+        x.name = name;
+        x.value = value;
+
+        x
+    }
+
+    fn operations(count: u32, last: Operation<Strict>) -> Spec {
+        let mut spec = tiny();
+
+        let list: Vec<_> = (2..count)
+            .map(|n| operation(&spec, format!("o{n}"), None))
+            .chain([last])
+            .collect();
+
+        spec.operations.list.extend(list);
+
+        spec
+    }
+
+    #[test]
+    fn an_operation_after_the_largest_value_is_refused_before_its_name_is_checked() {
+        let last = operation(&tiny(), "x\n*/ int y; /*".to_owned(), Some(1));
+
+        assert_eq!(
+            check(&operations(65_536, last)).map_err(|e| e.to_string()),
+            Err("operations: `x\n*/ int y; /*` comes after the largest value, 65535".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_operation_at_the_largest_value_passes() {
+        let last = operation(&tiny(), "last".to_owned(), Some(u16::MAX));
+
+        assert_eq!(
+            check(&operations(65_535, last)).map_err(|e| e.to_string()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn an_attribute_after_the_largest_value_is_refused() {
+        let mut spec = tiny();
+
+        let attributes = spec
+            .attribute_sets
+            .first_mut()
+            .map(|x| &mut x.attributes)
+            .expect("one attribute set");
+
+        let first = attributes.first().expect("one attribute").clone();
+
+        attributes.extend((2..=65_536).map(|n| {
+            let mut x = first.clone();
+
+            x.name = format!("a{n}");
+
+            x
+        }));
+
+        assert_eq!(
+            check(&spec).map_err(|e| e.to_string()),
+            Err("attribute set `tiny`: `a65536` comes after the largest value, 65535".to_owned())
+        );
     }
 }

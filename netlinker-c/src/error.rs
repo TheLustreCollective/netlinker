@@ -15,6 +15,12 @@ pub enum Error {
         value: u16,
         expected: u16,
     },
+    #[error("{place}: `{name}` comes after the largest value, {max}")]
+    TooMany {
+        place: String,
+        name: String,
+        max: u16,
+    },
     #[error("{place}: the attribute has no type")]
     NoType { place: String },
     #[error("{place}: `{name}` cannot be part of a C identifier")]

@@ -66,15 +66,17 @@ Only the plain `genetlink` level is accepted. Each of these is an error that
 names its place: another `protocol`, a key that the plain schema does not have
 (for example `version`, `attr-cnt-name`, `attr-max-name`, `max-by-define`,
 `unterminated-ok`, `c-family-name`), and an explicit `value` of an attribute or
-an operation that makes a gap or a 0. Two attribute sets with one name are an
-error, and so are two names that give one C name: for example the entries
-`foo-bar` and `foo_bar`, or an entry `max` in an enum with `render-max`. The
-policy header checks only its own names (its include guard and each policy
-array), so a policy-only run gives no error of the uAPI header; a name that
-both headers define is not found. An enum value and the count after the last
-entry must fit a C `int`. Some plain keys are not supported yet and are an error:
-`async-prefix`, `async-enum`, a definition with `header` or a `scope` other
-than `uapi`, and `indexed-array` or `nest-type-value` in a policy.
+an operation that makes a gap or a 0. The values stop at 16383 for an attribute
+and at 65535 for an operation, so an entry after the largest value is an error.
+Two attribute sets with one name are an error, and so are two names that give
+one C name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
+in an enum with `render-max`. The policy header checks only its own names (its
+include guard and each policy array), so a policy-only run gives no error of
+the uAPI header; a name that both headers define is not found. An enum value
+and the count after the last entry must fit a C `int`. Some plain keys are not
+supported yet and are an error: `async-prefix`, `async-enum`, a definition with
+`header` or a `scope` other than `uapi`, and `indexed-array` or
+`nest-type-value` in a policy.
 
 Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
