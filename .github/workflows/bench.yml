@@ -32,14 +32,14 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - run: sudo apt-get update && sudo apt-get install -y valgrind
-      # The replay ids need the capture feature, which changes the code of each other id: one build for each.
+      # The replay ids need the replay feature, which changes the code of each other id: one build for each.
       - run: cargo bench -p netlinker-bench --bench decode -- list
-      - run: cargo bench -p netlinker-bench --bench decode --features capture -- list
+      - run: cargo bench -p netlinker-bench --bench decode --features replay -- list
       - run: cargo bench -p netlinker-bench --bench decode --features hotpath-alloc -- counts "$PWD/allocations.json"
-      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-alloc,capture -- counts "$PWD/replay-allocations.json"
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-alloc,replay -- counts "$PWD/replay-allocations.json"
       - run: diff <(jq -S -s add allocations.json replay-allocations.json) <(jq -S . netlinker-bench/benches/decode/counts.json)
       - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind -- counts "$PWD/instructions.json" --callgrind "$PWD/callgrind"
-      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind,capture -- counts "$PWD/replay-instructions.json" --callgrind "$PWD/callgrind"
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind,replay -- counts "$PWD/replay-instructions.json" --callgrind "$PWD/callgrind"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

@@ -31,9 +31,9 @@ enum Error {
         "this build has hotpath-alloc and hotpath-callgrind; each count needs a build of its own"
     )]
     TwoCounters,
-    #[cfg(not(feature = "capture"))]
-    #[error("{0} needs a build with the feature capture")]
-    NoCapture(Id),
+    #[cfg(not(feature = "replay"))]
+    #[error("{0} needs a build with the feature replay")]
+    NoReplay(Id),
     #[error("{id}: the run failed with {status}")]
     Run { id: Id, status: ExitStatus },
     #[error("the allocation counts differ from what the bench holds: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))]
@@ -62,7 +62,7 @@ impl Report {
     }
 }
 
-#[cfg(feature = "capture")]
+#[cfg(feature = "replay")]
 fn replay(report: &Report, requests: usize) -> Result<(), Error> {
     use netlinker_bench::replay::{routine, session};
     use std::sync::Arc;
@@ -92,12 +92,12 @@ fn run(id: Id, report: &Report) -> Result<(), Error> {
 
             report.measure(|| (&x, Vec::with_capacity(256)), routine::encode_set);
         }
-        #[cfg(feature = "capture")]
+        #[cfg(feature = "replay")]
         Id::ReplayTen => replay(report, 10)?,
-        #[cfg(feature = "capture")]
+        #[cfg(feature = "replay")]
         Id::ReplayThousand => replay(report, 1000)?,
-        #[cfg(not(feature = "capture"))]
-        Id::ReplayTen | Id::ReplayThousand => return Err(Error::NoCapture(id)),
+        #[cfg(not(feature = "replay"))]
+        Id::ReplayTen | Id::ReplayThousand => return Err(Error::NoReplay(id)),
     }
 
     Ok(())

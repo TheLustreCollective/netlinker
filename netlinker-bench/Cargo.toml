@@ -8,9 +8,9 @@ rust-version.workspace = true
 version.workspace = true
 
 [features]
-capture = ["netlinker/capture"]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
 hotpath-callgrind = ["hotpath/hotpath-callgrind"]
+replay = ["netlinker/replay"]
 
 [dependencies]
 hotpath.workspace = true
@@ -30,7 +30,7 @@ name = "decode"
 
 [[test]]
 name = "replay"
-required-features = ["capture"]
+required-features = ["replay"]
 
 [lints]
 workspace = true

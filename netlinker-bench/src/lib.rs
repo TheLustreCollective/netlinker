@@ -1,5 +1,5 @@
 pub mod counts;
-#[cfg(feature = "capture")]
+#[cfg(feature = "replay")]
 pub mod replay;
 
 use netlinker::{Decode, Encode, Error};

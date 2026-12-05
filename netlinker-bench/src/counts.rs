@@ -23,11 +23,11 @@ impl Id {
         Self::ReplayThousand,
     ];
 
-    /// The ids that this build runs. A replay needs the `capture` feature of
+    /// The ids that this build runs. A replay needs the `replay` feature of
     /// netlinker, which changes the code of each other id.
-    #[cfg(not(feature = "capture"))]
+    #[cfg(not(feature = "replay"))]
     pub const BUILT: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
-    #[cfg(feature = "capture")]
+    #[cfg(feature = "replay")]
     pub const BUILT: [Self; 2] = [Self::ReplayTen, Self::ReplayThousand];
 
     fn routine(self) -> &'static str {
