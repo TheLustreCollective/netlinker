@@ -148,7 +148,10 @@ session to a Tokio `AsyncWrite` sink you pass in. Each datagram goes to the sink
 as it passes, so nothing is kept in memory. `Record::start` writes the capture
 header. `Record::finish` flushes the sink and hands back the transport and the
 sink. If a write to the sink fails, the request in progress returns
-`Error::Sink`. Transport errors aren't recorded.
+`Error::Sink`. After that, the recorder refuses every later call with the same
+`Error::Sink`, `finish` too, because the capture isn't complete. If you drop a
+request while it writes to the sink, you get `Error::Sink` with `WriteZero`.
+Transport errors aren't recorded.
 
 The scripted `Replay` needs no feature. The `replay` feature adds
 `Replay::from_capture`, which replays a recorded capture on any OS, and the

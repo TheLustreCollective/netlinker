@@ -232,15 +232,16 @@ async fn a_capture_cut_at_each_byte_replays_its_whole_entries_then_runs_out() {
 #[cfg(target_os = "linux")]
 mod record {
     use super::{ENOENT, Seen, kernel, session, set, tapped};
-    use netlinker::{Client, Error, Record, Replay};
+    use netlinker::{Client, Error, Record, Replay, Transport};
     use netlinker_fixtures::{
         capture::{HEAD, capture},
+        datagram::{ACK, CTRL, REQUEST, generic},
         step,
     };
     use std::{
         io::{self, ErrorKind},
-        pin::Pin,
-        task::{Context, Poll},
+        pin::{Pin, pin},
+        task::{Context, Poll, Waker},
     };
     use test_case::test_case;
     use tokio::io::AsyncWrite;
@@ -300,22 +301,32 @@ mod record {
         assert_eq!(replayed(&bytes).await, scripted());
     }
 
-    struct Full(usize);
+    #[derive(Clone, Copy)]
+    enum Then {
+        Fails,
+        Stalls,
+    }
 
-    impl AsyncWrite for Full {
+    struct Room {
+        left: usize,
+        then: Then,
+    }
+
+    impl AsyncWrite for Room {
         fn poll_write(
             mut self: Pin<&mut Self>,
             _: &mut Context<'_>,
             buf: &[u8],
         ) -> Poll<io::Result<usize>> {
-            let n = buf.len().min(self.0);
+            let n = buf.len().min(self.left);
 
-            self.0 -= n;
+            self.left -= n;
 
-            Poll::Ready(match n {
-                0 => Err(ErrorKind::StorageFull.into()),
-                n => Ok(n),
-            })
+            match (n, self.then) {
+                (0, Then::Fails) => Poll::Ready(Err(ErrorKind::StorageFull.into())),
+                (0, Then::Stalls) => Poll::Pending,
+                (n, _) => Poll::Ready(Ok(n)),
+            }
         }
 
         fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -327,8 +338,20 @@ mod record {
         }
     }
 
+    const fn full(left: usize) -> Room {
+        Room {
+            left,
+            then: Then::Fails,
+        }
+    }
+
+    const FULL: Error = Error::Sink {
+        kind: ErrorKind::StorageFull,
+        errno: None,
+    };
+
     async fn failure(room: usize) -> Option<Error> {
-        match Record::start(kernel(), Full(room)).await {
+        match Record::start(kernel(), full(room)).await {
             Ok(x) => Client::new(x).call(&set()).await.err(),
             Err(e) => Some(e),
         }
@@ -338,12 +361,81 @@ mod record {
     #[test_case(HEAD ; "at the first request")]
     #[tokio::test]
     async fn a_sink_error_reaches_the_caller(room: usize) {
+        assert_eq!(failure(room).await, Some(FULL));
+    }
+
+    struct Lent<'a>(&'a mut Replay);
+
+    impl Transport for Lent<'_> {
+        async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+            self.0.send(datagram).await
+        }
+
+        async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+            self.0.recv(buf).await
+        }
+    }
+
+    fn request() -> Vec<u8> {
+        generic(CTRL, REQUEST | ACK, 1, &[])
+    }
+
+    fn acks() -> Replay {
+        let mut x = Replay::default();
+
+        x.ack().ack();
+
+        x
+    }
+
+    async fn failed(kernel: &mut Replay) -> Record<Lent<'_>, Room> {
+        let mut x = Record::start(Lent(kernel), full(HEAD))
+            .await
+            .expect("room for the header");
+
+        x.send(&request()).await.expect_err("no room for the entry");
+
+        x
+    }
+
+    #[tokio::test]
+    async fn after_a_sink_error_a_send_does_not_reach_the_transport() {
+        let mut kernel = acks();
+        let second = failed(&mut kernel).await.send(&request()).await;
+
+        assert_eq!((second, kernel.requests().len()), (Err(FULL), 1));
+    }
+
+    #[tokio::test]
+    async fn after_a_sink_error_finish_gives_the_error() {
+        let mut kernel = acks();
+
+        assert_eq!(failed(&mut kernel).await.finish().await.err(), Some(FULL));
+    }
+
+    fn once<F: Future>(x: F) -> Poll<F::Output> {
+        pin!(x).poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    #[tokio::test]
+    async fn a_send_dropped_inside_its_entry_leaves_a_record_that_refuses_the_next_call() {
+        let room = Room {
+            left: HEAD + 1,
+            then: Then::Stalls,
+        };
+        let mut x = Record::start(acks(), room)
+            .await
+            .expect("room for the header");
+
         assert_eq!(
-            failure(room).await,
-            Some(Error::Sink {
-                kind: ErrorKind::StorageFull,
-                errno: None,
-            })
+            (once(x.send(&request())), once(x.send(&request()))),
+            (
+                Poll::Pending,
+                Poll::Ready(Err(Error::Sink {
+                    kind: ErrorKind::WriteZero,
+                    errno: None,
+                }))
+            )
         );
     }
 }
