@@ -70,6 +70,11 @@ and are an error: `async-prefix`, `async-enum`, a definition with `header` or
 a `scope` other than `uapi`, and `indexed-array` or `nest-type-value` in a
 policy.
 
+Text of the spec that goes into C must stay in its place. `uapi-header` is a
+plain relative path of letters, digits and `. / _ -`, the SPDX line has only
+the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
+and a string `const` has no control character; each other value is an error.
+
 `licence("<SPDX>")` makes the first line of the spec,
 `# SPDX-License-Identifier: <SPDX>`, a requirement.
 

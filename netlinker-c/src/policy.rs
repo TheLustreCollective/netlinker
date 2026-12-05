@@ -482,7 +482,7 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
         String::new(),
         "#include <net/netlink.h>".to_owned(),
         String::new(),
-        format!("#include <{}>", x.uapi_header()),
+        format!("#include <{}>", x.header),
     ]);
 
     for p in &policies {

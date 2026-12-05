@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, Prefix, flags, guard, lower, text, unsupported, upper, values},
+    family::{Family, Prefix, comment, flags, guard, lower, text, unsupported, upper, values},
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
@@ -31,7 +31,7 @@ fn wrap(head: String, doc: &str) -> Vec<String> {
     let mut lines = vec![];
     let mut line = format!(" * {head}");
 
-    for word in doc.split_whitespace().map(|x| x.replace("*/", "* /")) {
+    for word in doc.split_whitespace().map(comment) {
         if columns(&line) + 1 + word.len() > WIDTH && !line.ends_with('\t') {
             lines.push(line);
 
@@ -120,7 +120,11 @@ fn int(place: impl Fn() -> String, what: &'static str, value: i64) -> Result<i64
     }
 }
 
-fn quoted(x: &str) -> String {
+fn quoted(place: impl Fn() -> String, x: &str) -> Result<String, Error> {
+    if x.chars().any(char::is_control) {
+        return Err(unsupported(place(), "a control character in a string"));
+    }
+
     let body: String = x
         .chars()
         .flat_map(|c| match c {
@@ -129,7 +133,7 @@ fn quoted(x: &str) -> String {
         })
         .collect();
 
-    format!("\"{body}\"")
+    Ok(format!("\"{body}\""))
 }
 
 fn definition<'s>(
@@ -155,7 +159,9 @@ fn definition<'s>(
         DefinitionType::Const => {
             return match &d.value {
                 Some(Literal::Int(v)) => Ok(vec![format!("#define {name}\t{v}")]),
-                Some(Literal::Name(v)) => Ok(vec![format!("#define {name}\t{}", quoted(v))]),
+                Some(Literal::Name(v)) => {
+                    Ok(vec![format!("#define {name}\t{}", quoted(place, v)?)])
+                }
                 None => Err(unsupported(place(), "a `const` with no `value`")),
             };
         }
@@ -258,7 +264,7 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
 
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
     let family = x.upper();
-    let guard = format!("_UAPI_{}", guard(&x.uapi_header()));
+    let guard = format!("_UAPI_{}", guard(&x.header));
 
     let mut out = x.preamble();
 
@@ -267,7 +273,10 @@ pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> 
         format!("#ifndef {guard}"),
         format!("#define {guard}"),
         String::new(),
-        format!("#define {family}_FAMILY_NAME\t{}", quoted(&x.spec().name)),
+        format!(
+            "#define {family}_FAMILY_NAME\t{}",
+            quoted(|| "the spec".to_owned(), &x.spec().name)?
+        ),
         format!("#define {family}_FAMILY_VERSION\t1"),
     ]);
 

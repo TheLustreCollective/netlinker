@@ -1,0 +1,5 @@
+---
+source: netlinker-c/tests/uapi.rs
+expression: x.lines().nth(1).unwrap_or_default()
+---
+/* Generated from specs* /sample.yaml by netlinker-c. Do not edit. */

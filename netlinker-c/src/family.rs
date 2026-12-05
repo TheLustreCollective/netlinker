@@ -6,6 +6,8 @@ use netlinker_build::{
 
 pub(crate) struct Family<'s> {
     pub(crate) source: &'s Source,
+    pub(crate) licence: Option<String>,
+    pub(crate) header: String,
     pub(crate) resolved: Resolved<'s, Strict>,
 }
 
@@ -37,9 +39,27 @@ impl Prefix {
     }
 }
 
-fn licence(source: &Source, required: Option<&str>) -> Result<(), Error> {
-    match (required, &source.licence) {
-        (None, _) => Ok(()),
+pub(crate) fn comment(x: &str) -> String {
+    x.replace("*/", "* /")
+}
+
+fn spdx(x: &str) -> Result<String, Error> {
+    match x
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || " .-+:()".contains(c))
+    {
+        true => Ok(x.to_owned()),
+        false => Err(Error::Spdx {
+            found: x.to_owned(),
+        }),
+    }
+}
+
+fn licence(source: &Source, required: Option<&str>) -> Result<Option<String>, Error> {
+    let found = source.licence.as_deref().map(spdx).transpose()?;
+
+    match (required, &found) {
+        (None, _) => Ok(found),
         (Some(required), None) => Err(Error::NoLicence {
             required: required.to_owned(),
         }),
@@ -47,18 +67,39 @@ fn licence(source: &Source, required: Option<&str>) -> Result<(), Error> {
             found: found.clone(),
             required: required.to_owned(),
         }),
-        (Some(_), Some(_)) => Ok(()),
+        (Some(_), Some(_)) => Ok(found),
+    }
+}
+
+fn header(spec: &Spec) -> Result<String, Error> {
+    let (key, value) = match &spec.uapi_header {
+        Some(x) => ("uapi-header", x.clone()),
+        None => ("name", format!("linux/{}.h", spec.name)),
+    };
+
+    let plain = value.split('/').all(|part| {
+        !matches!(part, "" | "." | "..")
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    });
+
+    match plain {
+        true => Ok(value),
+        false => Err(Error::Header { key, value }),
     }
 }
 
 impl<'s> Family<'s> {
     pub(crate) fn new(source: &'s Source, required: Option<&str>) -> Result<Self, Error> {
-        licence(source, required)?;
+        let licence = licence(source, required)?;
 
         plain::check(&source.spec)?;
 
         Ok(Self {
             source,
+            licence,
+            header: header(&source.spec)?,
             resolved: Resolved::new(&source.spec)?,
         })
     }
@@ -71,16 +112,8 @@ impl<'s> Family<'s> {
         upper(&self.spec().name)
     }
 
-    pub(crate) fn uapi_header(&self) -> String {
-        self.spec()
-            .uapi_header
-            .clone()
-            .unwrap_or_else(|| format!("linux/{}.h", self.spec().name))
-    }
-
     pub(crate) fn preamble(&self) -> Vec<String> {
         let licence = self
-            .source
             .licence
             .iter()
             .map(|x| format!("/* SPDX-License-Identifier: {x} */"));
@@ -88,7 +121,7 @@ impl<'s> Family<'s> {
         licence
             .chain([format!(
                 "/* Generated from {} by netlinker-c. Do not edit. */",
-                self.source.path
+                comment(&self.source.path)
             )])
             .collect()
     }

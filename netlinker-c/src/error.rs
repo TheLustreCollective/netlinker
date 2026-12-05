@@ -48,6 +48,14 @@ pub enum Error {
     NoLicence { required: String },
     #[error("the SPDX line of the spec is `{found}`, but `{required}` is required")]
     Licence { found: String, required: String },
+    #[error(
+        "the SPDX line of the spec is `{found}`, but an SPDX expression has only letters, digits, spaces and `. - + : ( )`"
+    )]
+    Spdx { found: String },
+    #[error(
+        "the spec: `{key}` gives the header `{value}`, but only a plain relative path of letters, digits and `. / _ -` is accepted"
+    )]
+    Header { key: &'static str, value: String },
     #[error("{path}: {message}")]
     Io { path: String, message: String },
 }

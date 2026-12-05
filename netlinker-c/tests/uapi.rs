@@ -49,3 +49,15 @@ operations:
 
     assert_snapshot!(x);
 }
+
+#[test]
+fn the_end_mark_of_a_comment_in_the_spec_path_is_escaped() {
+    let x = configure()
+        .generate(
+            &Source::parse("specs*/sample.yaml", SAMPLE).expect("a valid spec"),
+            Output::Uapi,
+        )
+        .unwrap();
+
+    assert_snapshot!(x.lines().nth(1).unwrap_or_default());
+}

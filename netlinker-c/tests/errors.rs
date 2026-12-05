@@ -27,6 +27,11 @@ fn uapi(text: &str) -> Result<String, Error> {
     generate(text, Output::Uapi)
 }
 
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: \"linux/x.h>\\nint x;\"", "the spec: `uapi-header` gives the header `linux/x.h>\nint x;`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "a header name that adds a line of C")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: /x.h", "the spec: `uapi-header` gives the header `/x.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "an absolute header name")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: linux/../x.h", "the spec: `uapi-header` gives the header `linux/../x.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "a header name with a parent part")]
+#[test_case("MIT\n", "MIT */ int x; /*\n", "the SPDX line of the spec is `MIT */ int x; /*`, but an SPDX expression has only letters, digits, spaces and `. - + : ( )`" ; "a licence that closes the comment")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: greeting, type: const, value: \"a\\nb\" }", "definition `greeting`: a control character in a string is not supported" ; "a string constant with a newline")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nprotocol: genetlink-c", "the protocol level is `genetlink-c`, but only `genetlink` is accepted" ; "another protocol level")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nversion: 2", "the spec: `version` is not part of the plain `genetlink` level" ; "a key of another level")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, value: 5 }", "attribute set `tiny`: `name` has the value 5, but the plain `genetlink` level gives it 2" ; "a value that makes a gap")]
@@ -74,6 +79,18 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
         Err(message.to_owned())
+    );
+}
+
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: linux/a-b_c.h", Output::Policy, "#include <linux/a-b_c.h>" ; "a header name with each mark")]
+#[test_case("MIT\n", "((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause)\n", Output::Uapi, "/* SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause) */" ; "a licence with each mark")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: 'say "hi" \ ~' }"#, Output::Uapi, "#define TINY_GREETING\t\"say \\\"hi\\\" \\\\ ~\"" ; "a string constant with each printable mark")]
+fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
+    assert_eq!(
+        generate(&TINY.replacen(from, to, 1), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
     );
 }
 
