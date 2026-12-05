@@ -75,9 +75,9 @@ and each path of `kernel-family.headers`, in spec order.
 Each operation with a `do` or a `dump` has one entry. Its handlers have fixed
 names: `<family>_nl_<op>_doit` and `<family>_nl_<op>_dumpit`. `pre` and `post`
 of a `dump` name its `.start` and `.done` functions. The header gives them no
-prototype and does not check them: the hand-written file declares each `.start`
-and `.done` function before it includes this header. A header in
-`kernel-family.headers` is one way to do this. `flags`
+prototype, so the hand-written file declares each `.start` and `.done` function
+before it includes this header. A header in `kernel-family.headers` is one way
+to do this. `flags`
 gives `.flags` (`GENL_ADMIN_PERM`, `GENL_UNS_ADMIN_PERM`) and `dont-validate`
 gives `.validate` (`GENL_DONT_VALIDATE_STRICT`, `GENL_DONT_VALIDATE_DUMP`,
 `GENL_DONT_VALIDATE_DUMP_STRICT`). The record has `.name` and `.version` from
