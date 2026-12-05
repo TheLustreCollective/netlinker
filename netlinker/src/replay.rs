@@ -1,18 +1,33 @@
 use crate::{
-    Encode, Error, Transport, put, put_str,
+    Encode, Error, Transport,
+    capture::{Direction, entries},
+    put, put_str,
     wire::{
         ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, GENL_HEADER, HEADER,
         MULTI, Open, frame,
     },
 };
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ops::Range};
+
+const SEQ: Range<usize> = 8..12;
 
 enum Answer {
     Family(u16),
     Reply(Vec<u8>),
     Ack,
-    Error { errno: i32, message: Option<String> },
-    Dump { parts: Vec<Vec<Vec<u8>>>, done: u16 },
+    Error {
+        errno: i32,
+        message: Option<String>,
+    },
+    Dump {
+        parts: Vec<Vec<Vec<u8>>>,
+        done: u16,
+    },
+    Recorded {
+        request: Vec<u8>,
+        seq: u32,
+        replies: Vec<Vec<u8>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +61,45 @@ struct To {
 }
 
 impl Replay {
+    /// A replay of a capture in the format of the crate docs. Each request must be the recorded one, apart from its
+    /// sequence number, or [`Transport::send`] gives [`Error::Diverged`]. The
+    /// replies of a request get the sequence number of the live request.
+    ///
+    /// A capture cut short replays its whole entries. The first request or read
+    /// past the cut gives the transport error `UnexpectedEof`, as a script that
+    /// runs out does.
+    pub fn from_capture(bytes: &[u8]) -> Result<Self, Error> {
+        let mut x = Self::default();
+
+        for entry in entries(bytes)? {
+            let (direction, datagram) = entry?;
+
+            x.load(direction, datagram)?;
+        }
+
+        Ok(x)
+    }
+
+    fn load(&mut self, direction: Direction, datagram: &[u8]) -> Result<(), Error> {
+        match (direction, self.script.back_mut()) {
+            (Direction::Sent, _) => self.script.push_back(Answer::Recorded {
+                request: datagram.to_vec(),
+                seq: seq(datagram).ok_or(Error::Truncated {
+                    set: "recorded request",
+                    need: HEADER,
+                    have: datagram.len(),
+                })?,
+                replies: vec![],
+            }),
+            (Direction::Received, Some(Answer::Recorded { replies, .. })) => {
+                replies.push(datagram.to_vec());
+            }
+            (Direction::Received, _) => self.datagrams.push_back(datagram.to_vec()),
+        }
+
+        Ok(())
+    }
+
     /// Answers a family lookup with `id`.
     pub fn family(&mut self, id: u16) -> &mut Self {
         self.script.push_back(Answer::Family(id));
@@ -117,8 +171,25 @@ impl Replay {
         &self.requests
     }
 
-    fn answer(&mut self, x: Answer, to: &To) -> Result<(), Error> {
+    fn answer(&mut self, x: Answer, to: &To, live: &[u8]) -> Result<(), Error> {
         match x {
+            Answer::Recorded {
+                request,
+                seq,
+                replies,
+            } => match differs(&request, live) {
+                Some(at) => Err(Error::Diverged {
+                    at,
+                    recorded: request,
+                    live: live.to_vec(),
+                }),
+                None => {
+                    self.datagrams
+                        .extend(replies.into_iter().map(|x| renumber(x, seq, to.seq)));
+
+                    Ok(())
+                }
+            },
             Answer::Family(id) => {
                 let mut payload = vec![];
 
@@ -192,6 +263,41 @@ fn status(buf: &mut Vec<u8>, to: &To, errno: i32, message: Option<&str>) -> Resu
     x.end(buf)
 }
 
+fn seq(datagram: &[u8]) -> Option<u32> {
+    datagram
+        .get(SEQ)
+        .and_then(|x| x.try_into().ok())
+        .map(u32::from_ne_bytes)
+}
+
+fn differs(recorded: &[u8], live: &[u8]) -> Option<usize> {
+    recorded
+        .iter()
+        .zip(live)
+        .zip(0..)
+        .find(|&((a, b), at)| a != b && !SEQ.contains(&at))
+        .map(|(_, at)| at)
+        .or_else(|| (recorded.len() != live.len()).then(|| recorded.len().min(live.len())))
+}
+
+fn renumber(mut datagram: Vec<u8>, from: u32, to: u32) -> Vec<u8> {
+    let mut at = 0;
+
+    while let Some(Ok(x)) = frame(&datagram, at) {
+        let (seq, next) = (x.seq, x.next);
+
+        if seq == from
+            && let Some(x) = datagram.get_mut(at + SEQ.start..at + SEQ.end)
+        {
+            x.copy_from_slice(&to.to_ne_bytes());
+        }
+
+        at = next;
+    }
+
+    datagram
+}
+
 fn exhausted() -> Error {
     std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()
 }
@@ -229,7 +335,7 @@ impl Transport for Replay {
 
         let answer = self.script.pop_front().ok_or_else(exhausted)?;
 
-        self.answer(answer, &to)
+        self.answer(answer, &to, datagram)
     }
 
     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {

@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod attrs;
+mod capture;
 mod client;
 mod error;
 mod family;
