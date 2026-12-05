@@ -31,6 +31,8 @@ struct Args {
     resv_start_op_guard: Option<String>,
     #[arg(long, help = "Set `.parallel_ops` of the family header")]
     parallel_ops: bool,
+    #[arg(long, help = "Set `.netnsok` of the family header")]
+    netnsok: bool,
     #[arg(long, help = "Add a kernel-doc comment to each named enum")]
     kernel_doc: bool,
     #[arg(
@@ -64,7 +66,8 @@ fn run(args: &Args) -> Result<bool, Error> {
             None => builder,
         })
         .kernel_doc(args.kernel_doc)
-        .parallel_ops(args.parallel_ops);
+        .parallel_ops(args.parallel_ops)
+        .netnsok(args.netnsok);
 
     let outputs = [
         (Output::Uapi, &args.uapi),

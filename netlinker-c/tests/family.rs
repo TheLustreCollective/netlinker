@@ -30,3 +30,8 @@ fn the_family_header_with_both_guards() {
 fn the_family_header_with_parallel_ops() {
     assert_snapshot!(generate(&configure().parallel_ops(true)));
 }
+
+#[test]
+fn the_family_header_with_netnsok() {
+    assert_snapshot!(generate(&configure().netnsok(true)));
+}

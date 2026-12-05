@@ -91,6 +91,7 @@ with the policy of the header. So a `dump` with request attributes must have
 | `validate_guard("<MACRO>")` | `--validate-guard <MACRO>` | `.validate` is inside `#ifdef <MACRO>` |
 | `resv_start_op_guard("<MACRO>")` | `--resv-start-op-guard <MACRO>` | `.resv_start_op` is inside `#ifdef <MACRO>` |
 | `parallel_ops(true)` | `--parallel-ops` | the record has `.parallel_ops = true` |
+| `netnsok(true)` | `--netnsok` | the record has `.netnsok = true`, so the family answers in each network namespace |
 
 With no guard, the field has no `#ifdef`. A guard is a C identifier.
 

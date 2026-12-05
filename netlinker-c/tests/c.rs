@@ -152,6 +152,7 @@ struct genl_family {
 \tconst char *name;
 \tunsigned int version;
 \tstruct module *module;
+\tbool netnsok;
 \tbool parallel_ops;
 \tconst struct genl_ops *ops;
 \tunsigned char n_ops;
@@ -211,7 +212,8 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str]) {
     let builder = configure()
         .validate_guard("HAVE_GENL_VALIDATE")
         .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
-        .parallel_ops(true);
+        .parallel_ops(true)
+        .netnsok(true);
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
 
@@ -704,6 +706,7 @@ struct Spec {
     headers: Vec<&'static str>,
     guards: (Option<&'static str>, Option<&'static str>),
     parallel_ops: bool,
+    netnsok: bool,
 }
 
 fn spec() -> impl Strategy<Value = Spec> {
@@ -718,7 +721,7 @@ fn spec() -> impl Strategy<Value = Spec> {
         operations(),
         vec(name(), 0..2),
         (option::of(name()), option::of(name())),
-        any::<bool>(),
+        (any::<bool>(), any::<bool>()),
     )
         .prop_map(
             |(
@@ -732,7 +735,7 @@ fn spec() -> impl Strategy<Value = Spec> {
                 operations,
                 headers,
                 guards,
-                parallel_ops,
+                (parallel_ops, netnsok),
             )| Spec {
                 name,
                 doc,
@@ -745,6 +748,7 @@ fn spec() -> impl Strategy<Value = Spec> {
                 headers,
                 guards,
                 parallel_ops,
+                netnsok,
             },
         )
 }
@@ -930,7 +934,10 @@ impl Spec {
     }
 
     fn builder(&self) -> Builder {
-        let builder = configure().kernel_doc(true).parallel_ops(self.parallel_ops);
+        let builder = configure()
+            .kernel_doc(true)
+            .parallel_ops(self.parallel_ops)
+            .netnsok(self.netnsok);
 
         let builder = match self.guards.0 {
             Some(x) => builder.validate_guard(x),

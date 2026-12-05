@@ -106,6 +106,13 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub const fn netnsok(mut self, x: bool) -> Self {
+        self.kernel.netnsok = x;
+
+        self
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 

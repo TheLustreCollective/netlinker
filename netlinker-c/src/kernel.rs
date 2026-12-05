@@ -11,6 +11,7 @@ pub(crate) struct Settings {
     pub(crate) validate_guard: Option<String>,
     pub(crate) resv_start_op_guard: Option<String>,
     pub(crate) parallel_ops: bool,
+    pub(crate) netnsok: bool,
 }
 
 impl Settings {
@@ -19,6 +20,7 @@ impl Settings {
             validate_guard: None,
             resv_start_op_guard: None,
             parallel_ops: false,
+            netnsok: false,
         }
     }
 }
@@ -309,7 +311,7 @@ fn table(name: &Ident, entries: &[Entry]) -> Vec<String> {
 fn record(
     x: &Family<'_>,
     guards: Guards,
-    parallel_ops: bool,
+    settings: &Settings,
     name: &Ident,
     table: &Ident,
 ) -> Result<Vec<String>, Error> {
@@ -337,7 +339,12 @@ fn record(
             Value::Name(Ident::new(place(), format!("{family}_FAMILY_VERSION"))?),
         )),
         Some(Field::plain("module", Value::Fixed("THIS_MODULE"))),
-        parallel_ops.then(|| Field::plain("parallel_ops", Value::Fixed("true"))),
+        settings
+            .netnsok
+            .then(|| Field::plain("netnsok", Value::Fixed("true"))),
+        settings
+            .parallel_ops
+            .then(|| Field::plain("parallel_ops", Value::Fixed("true"))),
         Some(Field::plain("ops", Value::Name(table.clone()))),
         Some(Field::plain("n_ops", Value::Size(table.clone()))),
         Some(Field {
@@ -428,7 +435,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         vec![format!("#include <{}>", x.header)],
     ];
 
-    let record = record(x, guards, settings.parallel_ops, &record_name, &table_name)?;
+    let record = record(x, guards, settings, &record_name, &table_name)?;
 
     let headers: Vec<String> = headers.iter().map(|h| format!("#include <{h}>")).collect();
 

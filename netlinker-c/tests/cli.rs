@@ -90,12 +90,13 @@ fn an_error_exits_2_with_its_message() {
 
 const KERNEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.yaml");
 
-const SETTINGS: [&str; 5] = [
+const SETTINGS: [&str; 6] = [
     "--validate-guard",
     "HAVE_GENL_VALIDATE",
     "--resv-start-op-guard",
     "HAVE_GENL_RESV_START_OP",
     "--parallel-ops",
+    "--netnsok",
 ];
 
 fn family(path: &Path, args: &[&str]) -> Output {
@@ -118,6 +119,7 @@ fn the_family_header_follows_the_settings() {
         .validate_guard("HAVE_GENL_VALIDATE")
         .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
         .parallel_ops(true)
+        .netnsok(true)
         .generate(
             &netlinker_c::Source::read(KERNEL).unwrap(),
             netlinker_c::Output::Family,
