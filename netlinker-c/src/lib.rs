@@ -4,6 +4,7 @@ mod builder;
 mod error;
 mod family;
 mod plain;
+mod policy;
 mod source;
 mod uapi;
 

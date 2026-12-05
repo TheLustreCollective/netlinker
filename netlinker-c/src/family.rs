@@ -1,7 +1,7 @@
 use crate::{Error, Source, plain};
 use netlinker_build::{
     resolve::Resolved,
-    spec::{AttrSet, Spec, Strict},
+    spec::{AttrSet, Definition, Entry, Spec, Strict},
 };
 
 pub(crate) struct Family<'s> {
@@ -130,4 +130,37 @@ pub(crate) fn text(lines: Vec<String>) -> String {
     x.push('\n');
 
     x
+}
+
+pub(crate) const fn unsupported(place: String, construct: &'static str) -> Error {
+    Error::Unsupported { place, construct }
+}
+
+fn place(d: &Definition) -> String {
+    format!("definition `{}`", d.name)
+}
+
+pub(crate) fn values(d: &Definition) -> Result<Vec<(&Entry, i64)>, Error> {
+    d.values()
+        .ok_or_else(|| unsupported(place(d), "a named `value-start`"))?
+        .map(|x| x.map_err(Error::from))
+        .collect()
+}
+
+const LARGEST_FLAG_BIT: i64 = 30;
+
+pub(crate) fn flags(d: &Definition) -> Result<Vec<(&Entry, i64)>, Error> {
+    values(d)?
+        .into_iter()
+        .map(|(entry, bit)| match bit {
+            0..=LARGEST_FLAG_BIT => Ok((entry, 1 << bit)),
+            _ => Err(Error::Range {
+                place: place(d),
+                what: "a flag bit",
+                value: bit,
+                min: 0,
+                max: LARGEST_FLAG_BIT,
+            }),
+        })
+        .collect()
 }

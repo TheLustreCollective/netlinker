@@ -11,13 +11,20 @@ attribute-sets:
     attributes:
       - { name: id, type: u32 }
       - { name: name, type: string }
+  - name: get
+    attributes:
+      - { name: id, type: u32 }
 operations:
   list:
-    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }
+    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id, name ] } } }
 ";
 
+fn generate(text: &str, x: Output) -> Result<String, Error> {
+    configure().generate(&Source::parse("tiny.yaml", text)?, x)
+}
+
 fn uapi(text: &str) -> Result<String, Error> {
-    configure().generate(&Source::parse("tiny.yaml", text)?, Output::Uapi)
+    generate(text, Output::Uapi)
 }
 
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nprotocol: genetlink-c", "the protocol level is `genetlink-c`, but only `genetlink` is accepted" ; "another protocol level")]
@@ -31,6 +38,19 @@ fn uapi(text: &str) -> Result<String, Error> {
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { min: 1 } }", "attribute `tiny.name`: the check `min` does not apply to this attribute type" ; "a check of another type")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: 70000 } }", "attribute `tiny.id`: max is 70000, outside 0..=32767" ; "a check out of range")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: u32-max } }", "attribute `tiny.id`: no integer constant `u32-max`" ; "a check that names no constant")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: indexed-array, sub-type: u32 }", "attribute `tiny.id`: this attribute type in a policy is not supported" ; "a type that a policy does not support")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: tiny }", "attribute set `tiny` nests itself" ; "a set that nests itself")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: get }", "two policies have the name `tiny_get_nl_policy`" ; "two policies with one name")]
+fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
+    assert_eq!(
+        generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
         Err(message.to_owned())
     );
 }

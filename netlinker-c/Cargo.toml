@@ -12,6 +12,7 @@ version.workspace = true
 
 [dependencies]
 netlinker-build = { path = "../netlinker-build", version = "0.2.0" }
+ordermap.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

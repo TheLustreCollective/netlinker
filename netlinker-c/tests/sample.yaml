@@ -82,7 +82,11 @@ operations:
       flags: [ admin-perm ]
       do:
         request:
-          attributes: [ id, flag, blob, uint, sint, port, s8, s16, s32, s64, link, links ]
+          attributes: [ id, flag, blob, uint, sint, port, bytes, s8, s16, s32, s64, link, links ]
+    - name: reset
+      doc: Reset each device.
+      flags: [ admin-perm ]
+      do: {}
     - name: list
       doc: List each device.
       attribute-set: sample

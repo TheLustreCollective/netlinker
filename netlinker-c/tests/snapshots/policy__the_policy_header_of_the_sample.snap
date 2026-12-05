@@ -1,0 +1,55 @@
+---
+source: netlinker-c/tests/policy.rs
+expression: x
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/sample.yaml by netlinker-c. Do not edit. */
+
+#ifndef _SAMPLE_NL_POLICY_H
+#define _SAMPLE_NL_POLICY_H
+
+#include <net/netlink.h>
+
+#include <linux/sample.h>
+
+static const struct nla_policy sample_link_nl_policy[SAMPLE_LINK_MAX + 1] = {
+	[SAMPLE_LINK_ID] = { .type = NLA_U32, },
+	[SAMPLE_LINK_MASK] = NLA_POLICY_MASK(NLA_U32, 0x13),
+	[SAMPLE_LINK_KEY] = NLA_POLICY_EXACT_LEN(6),
+	[SAMPLE_LINK_SALT] = NLA_POLICY_MIN_LEN(2),
+	[SAMPLE_LINK_DATA] = NLA_POLICY_RANGE(NLA_BINARY, 1, 8),
+};
+
+static const struct nla_policy sample_link_id_nl_policy[SAMPLE_LINK_MAX + 1] = {
+	[SAMPLE_LINK_ID] = { .type = NLA_U32, },
+};
+
+/* SAMPLE_CMD_GET - do */
+static const struct nla_policy sample_get_do_nl_policy[SAMPLE_A_MAX + 1] = {
+	[SAMPLE_A_ID] = NLA_POLICY_MIN(NLA_U32, 1),
+};
+
+/* SAMPLE_CMD_GET - dump */
+static const struct nla_policy sample_get_dump_nl_policy[SAMPLE_A_MAX + 1] = {
+	[SAMPLE_A_MODE] = { .type = NLA_U8, },
+	[SAMPLE_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
+};
+
+/* SAMPLE_CMD_SET - do */
+static const struct nla_policy sample_set_nl_policy[SAMPLE_A_MAX + 1] = {
+	[SAMPLE_A_FLAG] = { .type = NLA_FLAG, },
+	[SAMPLE_A_BLOB] = { .type = NLA_BINARY, .len = SAMPLE_LIMIT, },
+	[SAMPLE_A_UINT] = NLA_POLICY_MAX(NLA_UINT, 100),
+	[SAMPLE_A_SINT] = NLA_POLICY_RANGE(NLA_SINT, -5, 5),
+	[SAMPLE_A_PORT] = { .type = NLA_BE16, },
+	[SAMPLE_A_ID] = NLA_POLICY_MIN(NLA_U32, 1),
+	[SAMPLE_A_BYTES] = { .type = NLA_U64, },
+	[SAMPLE_A_S8] = { .type = NLA_S8, },
+	[SAMPLE_A_S16] = { .type = NLA_S16, },
+	[SAMPLE_A_S32] = { .type = NLA_S32, },
+	[SAMPLE_A_S64] = { .type = NLA_S64, },
+	[SAMPLE_A_LINK] = NLA_POLICY_NESTED(sample_link_nl_policy),
+	[SAMPLE_A_LINKS] = NLA_POLICY_NESTED(sample_link_id_nl_policy),
+};
+
+#endif /* _SAMPLE_NL_POLICY_H */

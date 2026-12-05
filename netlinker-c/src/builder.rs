@@ -1,9 +1,10 @@
-use crate::{Error, Source, family::Family, uapi};
+use crate::{Error, Source, family::Family, policy, uapi};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Uapi,
+    Policy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +87,7 @@ impl Builder {
 
         match x {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
+            Output::Policy => policy::render(&family),
         }
     }
 

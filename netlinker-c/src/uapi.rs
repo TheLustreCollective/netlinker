@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, Prefix, guard, lower, text, upper},
+    family::{Family, Prefix, flags, guard, lower, text, unsupported, upper, values},
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
@@ -107,10 +107,6 @@ impl Enum<'_> {
     }
 }
 
-fn unsupported(place: String, construct: &'static str) -> Error {
-    Error::Unsupported { place, construct }
-}
-
 fn int(place: impl Fn() -> String, what: &'static str, value: i64) -> Result<i64, Error> {
     match i32::try_from(value) {
         Ok(_) => Ok(value),
@@ -123,8 +119,6 @@ fn int(place: impl Fn() -> String, what: &'static str, value: i64) -> Result<i64
         }),
     }
 }
-
-const LARGEST_FLAG_BIT: i64 = 30;
 
 fn quoted(x: &str) -> String {
     let body: String = x
@@ -155,11 +149,6 @@ fn definition<'s>(
 
     let name = format!("{}_{}", x.upper(), upper(&d.name));
 
-    let values = || {
-        d.values()
-            .ok_or_else(|| unsupported(place(), "a named `value-start`"))
-    };
-
     let render_max = d.render_max == Some(true);
 
     let (members, explicit, max) = match d.r#type {
@@ -174,36 +163,14 @@ fn definition<'s>(
             return Err(unsupported(place(), "`render-max` on flags"));
         }
         DefinitionType::Enum => (
-            values()?
-                .map(|v| {
-                    let (entry, value) = v?;
-
-                    Ok((entry, int(place, "an entry value", value)?))
-                })
+            values(d)?
+                .into_iter()
+                .map(|(entry, value)| Ok((entry, int(place, "an entry value", value)?)))
                 .collect::<Result<Vec<_>, Error>>()?,
             false,
             render_max.then(|| Prefix::new(format!("{name}_"))),
         ),
-        DefinitionType::Flags => (
-            values()?
-                .map(|v| {
-                    let (entry, bit) = v?;
-
-                    match bit {
-                        0..=LARGEST_FLAG_BIT => Ok((entry, 1 << bit)),
-                        _ => Err(Error::Range {
-                            place: place(),
-                            what: "a flag bit",
-                            value: bit,
-                            min: 0,
-                            max: LARGEST_FLAG_BIT,
-                        }),
-                    }
-                })
-                .collect::<Result<Vec<_>, Error>>()?,
-            true,
-            None,
-        ),
+        DefinitionType::Flags => (flags(d)?, true, None),
         DefinitionType::Struct => return Err(unsupported(place(), "a `struct`")),
     };
 

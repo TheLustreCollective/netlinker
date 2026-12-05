@@ -25,6 +25,12 @@ pub enum Error {
         kind: &'static str,
         name: String,
     },
+    #[error("{place}: the check `{check}` does not apply to this attribute type")]
+    Check { place: String, check: &'static str },
+    #[error("attribute set `{set}` nests itself")]
+    Cycle { set: String },
+    #[error("two policies have the name `{name}`")]
+    Collision { name: String },
     #[error("{place}: {construct} is not supported")]
     Unsupported {
         place: String,
