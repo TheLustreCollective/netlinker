@@ -40,7 +40,7 @@ impl Prefix {
 }
 
 pub(crate) fn comment(x: &str) -> String {
-    x.replace("*/", "* /")
+    x.replace("/*", "/ *").replace("*/", "* /")
 }
 
 fn spdx(x: &str) -> Result<String, Error> {

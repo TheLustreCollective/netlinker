@@ -74,6 +74,8 @@ Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
 the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
 and a string `const` has no control character; each other value is an error.
+A `doc` string and the path of the spec go into a comment with a space in
+each comment mark (`/ *`, `* /`).
 
 `licence("<SPDX>")` makes the first line of the spec,
 `# SPDX-License-Identifier: <SPDX>`, a requirement.

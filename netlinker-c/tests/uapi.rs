@@ -61,3 +61,71 @@ fn the_end_mark_of_a_comment_in_the_spec_path_is_escaped() {
 
     assert_snapshot!(x.lines().nth(1).unwrap_or_default());
 }
+
+fn path_line(path: &str) -> String {
+    configure()
+        .generate(
+            &Source::parse(path, SAMPLE).expect("a valid spec"),
+            Output::Uapi,
+        )
+        .expect("a header")
+        .lines()
+        .nth(1)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[test]
+fn the_start_mark_of_a_comment_in_the_spec_path_is_escaped() {
+    assert_snapshot!(path_line("specs/*/sample.yaml"));
+}
+
+#[test]
+fn overlapping_comment_marks_in_the_spec_path_leave_no_mark() {
+    let x: Vec<String> = ["/*/", "*/*", "/**/", "//*", "**/"]
+        .into_iter()
+        .map(|path| {
+            path_line(path)
+                .strip_prefix("/* Generated from ")
+                .and_then(|x| x.strip_suffix(" by netlinker-c. Do not edit. */"))
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+
+    assert_eq!(x, ["/ * /", "* / *", "/ ** /", "// *", "** /"]);
+}
+
+#[test]
+fn the_start_mark_of_a_comment_in_a_doc_string_is_escaped() {
+    let text = "
+name: tiny
+doc: A tiny family.
+attribute-sets:
+  - name: tiny
+    attributes:
+      - { name: id, type: u32 }
+operations:
+  enum-name: tiny-cmds
+  list:
+    - name: get
+      doc: >-
+        Get the id of a /* tiny */ object; a wrapped line can start /*x, end
+        with x/* or hold */* and /**/ and still no mark is made.
+      attribute-set: tiny
+      do: { request: { attributes: [ id ] } }
+";
+
+    let x = configure()
+        .kernel_doc(true)
+        .generate(&source(text), Output::Uapi)
+        .unwrap();
+
+    let comment: Vec<&str> = x
+        .lines()
+        .skip_while(|x| !x.contains("@TINY_CMD_GET:"))
+        .take_while(|x| *x != " */")
+        .collect();
+
+    assert_snapshot!(comment.join("\n"));
+}
