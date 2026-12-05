@@ -154,7 +154,7 @@ struct genl_family {
 \tstruct module *module;
 \tbool parallel_ops;
 \tconst struct genl_ops *ops;
-\tunsigned int n_ops;
+\tunsigned char n_ops;
 #ifdef HAVE_GENL_RESV_START_OP
 \tunsigned char resv_start_op;
 #endif
