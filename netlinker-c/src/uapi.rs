@@ -1,8 +1,8 @@
 use crate::{
     Error,
     family::{
-        Family, Name, Prefix, bare, comment, flags, guard, lower, printable, text, unique,
-        unsupported, upper, values,
+        Family, Name, Prefix, bare, comment, flags, guard, lower, printable, unique, unsupported,
+        upper, values,
     },
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
@@ -411,22 +411,9 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
 
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
     let header = header(x)?;
-    let guard = &header.guard.c;
 
-    let mut out = x.preamble();
-
-    out.extend([
-        String::new(),
-        format!("#ifndef {guard}"),
-        format!("#define {guard}"),
-    ]);
-
-    for block in &header.blocks {
-        out.push(String::new());
-        out.extend(block.render(kernel_doc));
-    }
-
-    out.extend([String::new(), format!("#endif /* {guard} */")]);
-
-    Ok(text(out))
+    Ok(x.file(
+        &header.guard.c,
+        header.blocks.iter().map(|block| block.render(kernel_doc)),
+    ))
 }
