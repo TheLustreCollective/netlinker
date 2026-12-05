@@ -30,6 +30,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+proptest.workspace = true
 test-case.workspace = true
 
 [lints]

@@ -188,3 +188,10 @@ netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE
 `--check` writes nothing. It names each file that differs and exits 1. An
 error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
 family header are the options above; `--check` uses them too.
+
+## Tests need a C compiler
+
+The tests of this crate compile the generated headers. They need `cc` and
+`clang` on the `PATH`; a test fails, and names the program, when one of them
+is missing. One property test writes arbitrary specs and compiles each output
+with `clang` under `-std=c99`, `-std=gnu11` and `-std=c23`.
