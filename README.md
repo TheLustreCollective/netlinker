@@ -5,10 +5,13 @@
 [![docs.rs: netlinker](https://img.shields.io/docsrs/netlinker?label=docs.rs%20netlinker)](https://docs.rs/netlinker)
 [![crates.io: netlinker-build](https://img.shields.io/crates/v/netlinker-build.svg?label=netlinker-build)](https://crates.io/crates/netlinker-build)
 [![docs.rs: netlinker-build](https://img.shields.io/docsrs/netlinker-build?label=docs.rs%20netlinker-build)](https://docs.rs/netlinker-build)
+[![crates.io: netlinker-c](https://img.shields.io/crates/v/netlinker-c.svg?label=netlinker-c)](https://crates.io/crates/netlinker-c)
+[![docs.rs: netlinker-c](https://img.shields.io/docsrs/netlinker-c?label=docs.rs%20netlinker-c)](https://docs.rs/netlinker-c)
 [![Bencher](https://api.bencher.dev/v0/projects/netlinker/badge?branch=main)](https://bencher.dev/perf/netlinker)
 
 Rust code generation for generic netlink families from their YNL specs
-(the kernel format of `Documentation/netlink/specs/*.yaml`).
+(the kernel format of `Documentation/netlink/specs/*.yaml`), and C code
+generation for the kernel side of a family.
 
 ## Try it
 
@@ -84,9 +87,26 @@ printed:
 
 - [`netlinker`](netlinker): the runtime that the generated code uses, with an optional socket transport for Linux.
 - [`netlinker-build`](netlinker-build): the generator, for a build script or a small tool.
+- [`netlinker-c`](netlinker-c): the C generator: the uAPI header and the kernel policies, from Rust or its command line tool.
 - [`netlinker-bench`](netlinker-bench): allocation and instruction counts of the generated code (not published).
 - [`netlinker-fixtures`](netlinker-fixtures): the sample family of the tests and the benchmarks (not published).
 - [`examples`](examples): a client and a round trip through a small `thermostat` family, and a list of the families of a Linux kernel (not published).
+
+## C for the kernel side
+
+`netlinker-c` writes the uAPI header and the kernel request policies of a
+family from the same spec, so that the kernel module and the Rust client
+agree on each number. A C project uses its command line tool and keeps the
+output in its tree:
+
+```sh
+cargo install netlinker-c --features cli
+netlinker-c specs/x.yaml --uapi include/uapi/linux/x.h --policy x_nl_policy.h
+netlinker-c specs/x.yaml --uapi include/uapi/linux/x.h --policy x_nl_policy.h --check
+```
+
+`--check` exits 1 when a committed file is stale. Only the plain `genetlink`
+level is accepted; see [its README](netlinker-c/README.md).
 
 ## Development
 
@@ -110,9 +130,9 @@ that is not required.
 
 ## Releasing
 
-`netlinker` and `netlinker-build` share the version in `[workspace.package]` of
-the root `Cargo.toml`. A merged pull request that changes it (with `Cargo.lock`)
-publishes both crates, and [`release.yml`](.github/workflows/release.yml) makes
+`netlinker`, `netlinker-build` and `netlinker-c` share the version in
+`[workspace.package]` of the root `Cargo.toml`. A merged pull request that
+changes it (with `Cargo.lock`) publishes the three crates, and [`release.yml`](.github/workflows/release.yml) makes
 the tags and the GitHub release.
 
 ## License

@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: MIT
+name: sample
+doc: A sample family.
+protocol: genetlink
+definitions:
+  - name: limit
+    type: const
+    value: 16
+  - name: label
+    type: const
+    value: sample "one"
+  - name: mode
+    type: enum
+    doc: The mode of a device.
+    render-max: true
+    entries:
+      - idle
+      - { name: busy, doc: The device works on a request that took a long time to arrive here. }
+      - { name: gone, value: 9 }
+      - last
+  - name: perm
+    type: flags
+    doc: The permissions of a link.
+    entries: [ read, write, { name: exec, value: 4 } ]
+attribute-sets:
+  - name: sample
+    doc: The attributes of a device.
+    attributes:
+      - { name: pad, type: pad }
+      - { name: unused, type: unused }
+      - { name: flag, type: flag, doc: Present when the device is up. }
+      - { name: blob, type: binary, checks: { max-len: limit } }
+      - { name: uint, type: uint, checks: { max: 100 } }
+      - { name: sint, type: sint, checks: { min: -5, max: 5 } }
+      - { name: mode, type: u8, enum: mode }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: id, type: u32, checks: { min: 1 } }
+      - { name: bytes, type: u64, doc: The bytes that the device moved. }
+      - { name: s8, type: s8 }
+      - { name: s16, type: s16 }
+      - { name: s32, type: s32 }
+      - { name: s64, type: s64 }
+      - { name: name, type: string, checks: { max-len: 15 } }
+      - { name: link, type: nest, nested-attributes: link }
+      - { name: links, type: nest, nested-attributes: link-id, multi-attr: true }
+      - { name: label, type: string }
+      - { name: raw, type: binary }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: vlan, type: u16 }
+      - { name: opaque, type: nest }
+  - name: link
+    doc: One link of a device.
+    name-prefix: sample-link-
+    enum-name: sample-link-attrs
+    attributes:
+      - { name: id, type: u32 }
+      - { name: mask, type: u32, checks: { flags-mask: perm } }
+      - { name: key, type: binary, checks: { exact-len: 6 } }
+      - { name: salt, type: binary, checks: { min-len: 2 } }
+      - { name: data, type: binary, checks: { min-len: 1, max-len: 8 } }
+  - name: link-id
+    subset-of: link
+    attributes:
+      - { name: id }
+  - name: stats
+    attributes:
+      - { name: counters, type: indexed-array, sub-type: u64 }
+      - { name: values, type: nest-type-value, type-value: [ id ], nested-attributes: link }
+operations:
+  list:
+    - name: get
+      doc: Get a device.
+      attribute-set: sample
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id, name, bytes, link ]
+      dump:
+        request:
+          attributes: [ name, mode ]
+        reply:
+          attributes: [ id, name ]
+    - name: set
+      doc: Change a device.
+      attribute-set: sample
+      flags: [ admin-perm ]
+      do:
+        request:
+          attributes: [ pad, id, flag, blob, uint, sint, port, bytes, s8, s16, s32, s64, link, links, label, raw, addr, vlan, opaque ]
+    - name: reset
+      doc: Reset each device.
+      flags: [ admin-perm ]
+      do: {}
+    - name: list
+      doc: List each device.
+      attribute-set: sample
+      dump:
+        reply:
+          attributes: [ id ]
+    - name: stats
+      doc: The counters of each device.
+      attribute-set: stats
+      dump:
+        reply:
+          attributes: [ counters, values ]

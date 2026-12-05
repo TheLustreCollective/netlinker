@@ -1,0 +1,112 @@
+use crate::{Error, Source, family::Family, policy, uapi};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Uapi,
+    Policy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Difference {
+    pub line: usize,
+    pub committed: Option<String>,
+    pub generated: Option<String>,
+}
+
+impl core::fmt::Display for Difference {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let side = |x: &Option<String>| match x {
+            Some(x) => format!("{x:?}"),
+            None => "the end of the file".to_owned(),
+        };
+
+        write!(
+            f,
+            "line {}: the committed file has {}, the generator gives {}",
+            self.line,
+            side(&self.committed),
+            side(&self.generated)
+        )
+    }
+}
+
+pub fn compare(committed: &str, generated: &str) -> Option<Difference> {
+    let (mut a, mut b) = (committed.split('\n'), generated.split('\n'));
+
+    (1..)
+        .map(|line| (line, a.next(), b.next()))
+        .find(|(_, a, b)| a != b || a.is_none())
+        .and_then(|(line, a, b)| match (a, b) {
+            (None, None) => None,
+            (a, b) => Some(Difference {
+                line,
+                committed: a.map(str::to_owned),
+                generated: b.map(str::to_owned),
+            }),
+        })
+}
+
+#[derive(Clone, Debug)]
+pub struct Builder {
+    kernel_doc: bool,
+    licence: Option<String>,
+}
+
+pub const fn configure() -> Builder {
+    Builder {
+        kernel_doc: false,
+        licence: None,
+    }
+}
+
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
+    move |e| Error::Io {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    }
+}
+
+impl Builder {
+    #[must_use]
+    pub const fn kernel_doc(mut self, x: bool) -> Self {
+        self.kernel_doc = x;
+
+        self
+    }
+
+    #[must_use]
+    pub fn licence(mut self, spdx: impl Into<String>) -> Self {
+        self.licence = Some(spdx.into());
+
+        self
+    }
+
+    pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
+        let family = Family::new(source, self.licence.as_deref())?;
+
+        match x {
+            Output::Uapi => uapi::render(&family, self.kernel_doc),
+            Output::Policy => policy::render(&family),
+        }
+    }
+
+    pub fn write(&self, source: &Source, x: Output, path: impl AsRef<Path>) -> Result<(), Error> {
+        let path = path.as_ref();
+
+        std::fs::write(path, self.generate(source, x)?).map_err(io(path))
+    }
+
+    pub fn check(
+        &self,
+        source: &Source,
+        x: Output,
+        path: impl AsRef<Path>,
+    ) -> Result<Option<Difference>, Error> {
+        let path = path.as_ref();
+        let generated = self.generate(source, x)?;
+        let committed = std::fs::read_to_string(path).map_err(io(path))?;
+
+        Ok(compare(&committed, &generated))
+    }
+}
