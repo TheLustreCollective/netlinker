@@ -10,16 +10,32 @@ pub enum Id {
     DecodeStat,
     DecodeGet,
     EncodeSet,
+    ReplayTen,
+    ReplayThousand,
 }
 
 impl Id {
-    pub const ALL: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
+    pub const ALL: [Self; 5] = [
+        Self::DecodeStat,
+        Self::DecodeGet,
+        Self::EncodeSet,
+        Self::ReplayTen,
+        Self::ReplayThousand,
+    ];
+
+    /// The ids that this build runs. A replay needs the `replay` feature of
+    /// netlinker, which changes the code of each other id.
+    #[cfg(not(feature = "replay"))]
+    pub const BUILT: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
+    #[cfg(feature = "replay")]
+    pub const BUILT: [Self; 2] = [Self::ReplayTen, Self::ReplayThousand];
 
     fn routine(self) -> &'static str {
         match self {
             Self::DecodeStat => "netlinker_bench::routine::decode_stat",
             Self::DecodeGet => "netlinker_bench::routine::decode_get",
             Self::EncodeSet => "netlinker_bench::routine::encode_set",
+            Self::ReplayTen | Self::ReplayThousand => "netlinker_bench::replay::routine",
         }
     }
 
@@ -27,6 +43,7 @@ impl Id {
         match self {
             Self::DecodeStat | Self::EncodeSet => 0,
             Self::DecodeGet => 3,
+            Self::ReplayTen | Self::ReplayThousand => 9,
         }
     }
 }
@@ -37,6 +54,8 @@ impl fmt::Display for Id {
             Self::DecodeStat => "decode/stat",
             Self::DecodeGet => "decode/get",
             Self::EncodeSet => "encode/set",
+            Self::ReplayTen => "replay/10",
+            Self::ReplayThousand => "replay/1000",
         })
     }
 }
@@ -144,9 +163,8 @@ pub fn allocations(bmf: &Bmf, id: Id) -> Option<u64> {
     x.measures.get(&Unit::Allocations).map(|x| x.value)
 }
 
-pub fn gate(bmf: &Bmf) -> Vec<Id> {
-    Id::ALL
-        .into_iter()
+pub fn gate(bmf: &Bmf, ids: impl IntoIterator<Item = Id>) -> Vec<Id> {
+    ids.into_iter()
         .filter(|&id| allocations(bmf, id) != Some(id.allocations() * ITERATIONS))
         .collect()
 }

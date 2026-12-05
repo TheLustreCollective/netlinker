@@ -11,7 +11,7 @@ version.workspace = true
 netlinker = { path = "../netlinker" }
 
 [dev-dependencies]
-netlinker = { path = "../netlinker", features = ["transport"] }
+netlinker = { path = "../netlinker", features = ["capture", "transport"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [build-dependencies]

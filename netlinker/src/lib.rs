@@ -1,9 +1,14 @@
 #![doc = include_str!("../README.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod attrs;
+#[cfg(any(all(feature = "record", target_os = "linux"), feature = "replay"))]
+mod capture;
 mod client;
 mod error;
 mod family;
+#[cfg(all(feature = "record", target_os = "linux"))]
+mod record;
 mod replay;
 mod slot;
 #[cfg(all(feature = "transport", target_os = "linux"))]
@@ -11,6 +16,8 @@ mod socket;
 mod wire;
 mod write;
 
+#[cfg(all(feature = "record", target_os = "linux"))]
+pub use crate::record::Record;
 #[cfg(all(feature = "transport", target_os = "linux"))]
 pub use crate::socket::{Socket, SocketOptions};
 pub use crate::{

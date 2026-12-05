@@ -4,7 +4,7 @@ use crate::{
         AttrSet, AttrType, Attribute, Definition, EnumModel, Extension, Message, Operation, Spec,
     },
 };
-use ordermap::{OrderMap, ordermap};
+use ordermap::{OrderMap, ordermap, orderset};
 use std::collections::BTreeMap;
 
 #[derive(Debug)]
@@ -70,6 +70,46 @@ impl Item<'_> {
             limit,
         }
     }
+
+    fn repeated(self) -> Error {
+        Error::Repeated {
+            place: self.place,
+            kind: self.kind,
+            name: self.name.to_owned(),
+        }
+    }
+}
+
+fn insert_new<'s, V>(
+    map: &mut OrderMap<&'s str, V>,
+    name: &'s str,
+    value: V,
+    item: impl FnOnce() -> Item<'s>,
+) -> Result<(), Error> {
+    match map.insert(name, value) {
+        None => Ok(()),
+        Some(_) => Err(item().repeated()),
+    }
+}
+
+fn distinct<'s>(
+    place: impl Fn() -> String,
+    kind: &'static str,
+    names: impl IntoIterator<Item = &'s str>,
+) -> Result<(), Error> {
+    let mut seen = orderset! {};
+
+    names
+        .into_iter()
+        .try_for_each(|name| match seen.insert(name) {
+            true => Ok(()),
+            false => Err(Item {
+                place: place(),
+                kind,
+                name,
+            }
+            .repeated()),
+        })
 }
 
 struct Count {
@@ -125,77 +165,83 @@ impl<'s, X: Extension> Set<'s, X> {
 
         let mut taken = BTreeMap::new();
 
-        let attributes = spec
-            .attributes
-            .iter()
-            .map(|x| {
-                let place = || format!("attribute set `{}`", spec.name);
+        let place = || format!("attribute set `{}`", spec.name);
 
-                let value = count.number(x.value, || Item {
+        let attributes = spec.attributes.iter().try_fold(ordermap! {}, |mut xs, x| {
+            let item = || Item {
+                place: place(),
+                kind: "attribute",
+                name: &x.name,
+            };
+
+            let value = count.number(x.value, item)?;
+
+            // Only unused and pad attributes have 0, and the codec reads none of them.
+            if value != 0
+                && let Some(first) = taken.insert(value, x.name.as_str())
+            {
+                return Err(Error::SameNumber {
                     place: place(),
-                    kind: "attribute",
-                    name: &x.name,
-                })?;
+                    first: first.to_owned(),
+                    second: x.name.clone(),
+                    value,
+                });
+            }
 
-                // Only unused and pad attributes have 0, and the codec reads none of them.
-                if value != 0
-                    && let Some(first) = taken.insert(value, x.name.as_str())
-                {
-                    return Err(Error::SameNumber {
-                        place: place(),
-                        first: first.to_owned(),
-                        second: x.name.clone(),
-                        value,
-                    });
-                }
+            insert_new(
+                &mut xs,
+                &x.name,
+                Attr {
+                    value,
+                    spec: x,
+                    base: x,
+                },
+                item,
+            )?;
 
-                Ok((
-                    x.name.as_str(),
-                    Attr {
-                        value,
-                        spec: x,
-                        base: x,
-                    },
-                ))
-            })
-            .collect::<Result<_, Error>>()?;
+            Ok(xs)
+        })?;
 
         Ok(Self { spec, attributes })
     }
 
     fn subset(spec: &'s AttrSet<X>, base: &Self) -> Result<Self, Error> {
-        let attributes = spec
-            .attributes
-            .iter()
-            .map(|x| {
-                let place = || format!("attribute set `{}`", spec.name);
+        let place = || format!("attribute set `{}`", spec.name);
 
-                let real = base
-                    .attributes
-                    .get(x.name.as_str())
-                    .ok_or_else(|| reference(place(), "attribute", &x.name))?;
+        let attributes = spec.attributes.iter().try_fold(ordermap! {}, |mut xs, x| {
+            let real = base
+                .attributes
+                .get(x.name.as_str())
+                .ok_or_else(|| reference(place(), "attribute", &x.name))?;
 
-                if let Some(value) = x.value
-                    && value != real.value
-                {
-                    return Err(Error::Renumbered {
-                        place: place(),
-                        name: x.name.clone(),
-                        value,
-                        base: real.value,
-                    });
-                }
+            if let Some(value) = x.value
+                && value != real.value
+            {
+                return Err(Error::Renumbered {
+                    place: place(),
+                    name: x.name.clone(),
+                    value,
+                    base: real.value,
+                });
+            }
 
-                Ok((
-                    x.name.as_str(),
-                    Attr {
-                        value: real.value,
-                        spec: x,
-                        base: real.base,
-                    },
-                ))
-            })
-            .collect::<Result<_, Error>>()?;
+            insert_new(
+                &mut xs,
+                &x.name,
+                Attr {
+                    value: real.value,
+                    spec: x,
+                    base: real.base,
+                },
+                || Item {
+                    place: place(),
+                    kind: "attribute",
+                    name: &x.name,
+                },
+            )?;
+
+            Ok(xs)
+        })?;
 
         Ok(Self { spec, attributes })
     }
@@ -203,17 +249,29 @@ impl<'s, X: Extension> Set<'s, X> {
 
 impl<'s, X: Extension> Resolved<'s, X> {
     pub fn new(spec: &'s Spec<X>) -> Result<Self, Error> {
-        let definitions: OrderMap<_, _> = spec
-            .definitions
-            .iter()
-            .flatten()
-            .map(|x| (x.name.as_str(), x))
-            .collect();
+        let definitions = definitions(spec)?;
+
+        distinct(
+            || "multicast groups".to_owned(),
+            "multicast group",
+            spec.mcast_groups
+                .iter()
+                .flat_map(|x| &x.list)
+                .map(|x| x.name.as_str()),
+        )?;
 
         let mut sets = ordermap! {};
 
+        let set = |x: &'s AttrSet<X>| {
+            move || Item {
+                place: "attribute sets".to_owned(),
+                kind: "attribute set",
+                name: &x.name,
+            }
+        };
+
         for x in spec.attribute_sets.iter().filter(|x| x.subset_of.is_none()) {
-            sets.insert(x.name.as_str(), Set::numbered(x)?);
+            insert_new(&mut sets, &x.name, Set::numbered(x)?, set(x))?;
         }
 
         for x in &spec.attribute_sets {
@@ -222,9 +280,9 @@ impl<'s, X: Extension> Resolved<'s, X> {
                     reference(format!("attribute set `{}`", x.name), "attribute set", base)
                 })?;
 
-                let set = Set::subset(x, base)?;
+                let subset = Set::subset(x, base)?;
 
-                sets.insert(x.name.as_str(), set);
+                insert_new(&mut sets, &x.name, subset, set(x))?;
             }
         }
 
@@ -337,6 +395,35 @@ impl<'s, X: Extension> Resolved<'s, X> {
     }
 }
 
+fn definitions<X: Extension>(spec: &Spec<X>) -> Result<OrderMap<&str, &Definition>, Error> {
+    spec.definitions
+        .iter()
+        .flatten()
+        .try_fold(ordermap! {}, |mut xs, x| {
+            let place = || format!("definition `{}`", x.name);
+
+            distinct(
+                place,
+                "entry",
+                x.entries.iter().flatten().map(|x| x.name.as_str()),
+            )?;
+
+            distinct(
+                place,
+                "member",
+                x.members.iter().flatten().map(|x| x.name.as_str()),
+            )?;
+
+            insert_new(&mut xs, &x.name, x, || Item {
+                place: "definitions".to_owned(),
+                kind: "definition",
+                name: &x.name,
+            })?;
+
+            Ok(xs)
+        })
+}
+
 fn operations<X: Extension>(spec: &Spec<X>) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
     let list = &spec.operations.list;
 
@@ -349,24 +436,28 @@ fn operations<X: Extension>(spec: &Spec<X>) -> Result<OrderMap<&str, Op<'_, X>>,
 fn unified<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
     let mut count = Count::start(u16::MAX);
 
-    list.iter()
-        .map(|x| {
-            let value = count.number(x.value, || Item {
-                place: "operations".to_owned(),
-                kind: "operation",
-                name: &x.name,
-            })?;
+    list.iter().try_fold(ordermap! {}, |mut xs, x| {
+        let item = || Item {
+            place: "operations".to_owned(),
+            kind: "operation",
+            name: &x.name,
+        };
 
-            Ok((
-                x.name.as_str(),
-                Op {
-                    spec: x,
-                    request: Some(value),
-                    reply: Some(value),
-                },
-            ))
-        })
-        .collect()
+        let value = count.number(x.value, item)?;
+
+        insert_new(
+            &mut xs,
+            &x.name,
+            Op {
+                spec: x,
+                request: Some(value),
+                reply: Some(value),
+            },
+            item,
+        )?;
+
+        Ok(xs)
+    })
 }
 
 fn directional<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<'_, X>>, Error> {
@@ -413,7 +504,7 @@ fn directional<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<
             }
         };
 
-        xs.insert(x.name.as_str(), op);
+        insert_new(&mut xs, &x.name, op, || side("operation"))?;
     }
 
     Ok(xs)
@@ -631,6 +722,67 @@ operations:
                         .collect::<Vec<_>>()
                 )
             ),
+            outcome
+        );
+    }
+
+    const NAMES: &str = r#"
+name: sample
+doc: A sample family.
+definitions:
+  - { name: hue, type: enum, entries: [ red, blue ] }
+  - { name: tint, type: enum, entries: [ green ] }
+  - { name: pair, type: struct, members: [ { name: left, type: u8 }, { name: right, type: u8 } ] }
+  - { name: twin, type: struct, members: [ { name: top, type: u8 } ] }
+mcast-groups:
+  list: [ { name: watch }, { name: alarm } ]
+attribute-sets:
+  - name: health
+    attributes:
+      - { name: id, type: u32 }
+      - { name: mode, type: u8 }
+  - name: wealth
+    attributes:
+      - { name: cash, type: u32 }
+  - name: some
+    subset-of: health
+    attributes:
+      - { name: id }
+      - { name: mode }
+operations:
+  enum-model: unified
+  list:
+    - { name: get, doc: G., do: { request: {} } }
+    - { name: set, doc: S., do: { request: {} } }
+"#;
+
+    const UNIFIED: &str =
+        "unified\n  list:\n    - { name: get, doc: G., do: { request: {} } }\n    - { name: set";
+
+    const DIRECTIONAL: &str = "directional\n  list:\n    - { name: get, doc: G., do: { request: {} } }\n    - { name: get";
+
+    #[test_case("name: tint,", "name: hue,", "definitions: definition `hue` occurs more than once" ; "a definition")]
+    #[test_case("name: tint,", "name: wealth,", "resolved" ; "a definition with the name of an attribute set")]
+    #[test_case("[ red, blue ]", "[ red, red ]", "definition `hue`: entry `red` occurs more than once" ; "an entry")]
+    #[test_case("[ green ]", "[ red ]", "resolved" ; "an entry name that two enums share")]
+    #[test_case("name: right", "name: left", "definition `pair`: member `left` occurs more than once" ; "a member")]
+    #[test_case("name: top", "name: left", "resolved" ; "a member name that two structs share")]
+    #[test_case("name: alarm", "name: watch", "multicast groups: multicast group `watch` occurs more than once" ; "a multicast group")]
+    #[test_case("name: alarm", "name: get", "resolved" ; "a multicast group with the name of an operation")]
+    #[test_case("name: wealth", "name: health", "attribute sets: attribute set `health` occurs more than once" ; "an attribute set")]
+    #[test_case("name: some", "name: wealth", "attribute sets: attribute set `wealth` occurs more than once" ; "a subset with the name of a set")]
+    #[test_case("name: mode, type: u8", "name: id, type: u8", "attribute set `health`: attribute `id` occurs more than once" ; "an attribute")]
+    #[test_case("name: cash", "name: id", "resolved" ; "an attribute name that two sets share")]
+    #[test_case("      - { name: mode }", "      - { name: id }", "attribute set `some`: attribute `id` occurs more than once" ; "a subset attribute")]
+    #[test_case("subset-of: health", "subset-of: health", "resolved" ; "a subset that names the attributes of its base")]
+    #[test_case("name: set, doc", "name: get, doc", "operations: operation `get` occurs more than once" ; "a unified operation")]
+    #[test_case(UNIFIED, DIRECTIONAL, "operations: operation `get` occurs more than once" ; "a directional operation")]
+    #[test_case("name: set, doc", "name: health, doc", "resolved" ; "an operation with the name of an attribute set")]
+    fn a_repeated_name_in_one_list_is_an_error_that_names_it(from: &str, to: &str, outcome: &str) {
+        let x = spec(&NAMES.replacen(from, to, 1));
+
+        assert_eq!(
+            Resolved::new(&x).map_or_else(|e| e.to_string(), |_| "resolved".to_owned()),
             outcome
         );
     }

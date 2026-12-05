@@ -1,3 +1,6 @@
+#[cfg(feature = "replay")]
+mod capture;
+
 use crate::{
     Encode, Error, Transport, put, put_str,
     wire::{
@@ -30,8 +33,11 @@ pub struct Sent {
 
 #[derive(Default)]
 /// A [`Transport`] for tests that answers each request with the next answer of
-/// its script and keeps the requests.
+/// its script, and keeps the requests of the script. With the `replay`
+/// feature, a replay of a capture answers from the capture first.
 pub struct Replay {
+    #[cfg(feature = "replay")]
+    capture: capture::Capture,
     script: VecDeque<Answer>,
     datagrams: VecDeque<Vec<u8>>,
     requests: Vec<Sent>,
@@ -46,6 +52,25 @@ struct To {
 }
 
 impl Replay {
+    /// A replay of a capture in the format of the crate docs. Each request must be the recorded one, apart from its
+    /// sequence number, or [`Transport::send`] gives [`Error::Diverged`]. The
+    /// replies of a request get the sequence number of the live request.
+    ///
+    /// The replay shares `bytes` and copies one datagram for each read. An
+    /// `Arc` passes with no copy. The replay keeps no requests, and the script
+    /// answers after the capture.
+    ///
+    /// A capture cut short replays its whole entries. The first request or read
+    /// past the cut gives the transport error `UnexpectedEof`, as a script that
+    /// runs out does.
+    #[cfg(feature = "replay")]
+    pub fn from_capture(bytes: impl Into<std::sync::Arc<[u8]>>) -> Result<Self, Error> {
+        Ok(Self {
+            capture: capture::Capture::new(bytes.into())?,
+            ..Self::default()
+        })
+    }
+
     /// Answers a family lookup with `id`.
     pub fn family(&mut self, id: u16) -> &mut Self {
         self.script.push_back(Answer::Family(id));
@@ -112,7 +137,7 @@ impl Replay {
         Ok(self)
     }
 
-    /// The requests that the replay received, in order.
+    /// The requests that the script answered, in order.
     pub fn requests(&self) -> &[Sent] {
         &self.requests
     }
@@ -198,6 +223,11 @@ fn exhausted() -> Error {
 
 impl Transport for Replay {
     async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+        #[cfg(feature = "replay")]
+        if let Some(x) = self.capture.send(datagram) {
+            return x;
+        }
+
         let short = |need| Error::Truncated {
             set: "generic netlink request",
             need,
@@ -233,6 +263,11 @@ impl Transport for Replay {
     }
 
     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+        #[cfg(feature = "replay")]
+        if let Some(x) = self.capture.recv(buf) {
+            return x;
+        }
+
         let x = self.datagrams.pop_front().ok_or_else(exhausted)?;
 
         buf.clear();

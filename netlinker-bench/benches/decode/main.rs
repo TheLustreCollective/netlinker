@@ -21,6 +21,8 @@ enum Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Netlink(#[from] netlinker::Error),
     #[error(
         "this build counts nothing: build it with the feature hotpath-alloc or hotpath-callgrind"
     )]
@@ -29,6 +31,9 @@ enum Error {
         "this build has hotpath-alloc and hotpath-callgrind; each count needs a build of its own"
     )]
     TwoCounters,
+    #[cfg(not(feature = "replay"))]
+    #[error("{0} needs a build with the feature replay")]
+    NoReplay(Id),
     #[error("{id}: the run failed with {status}")]
     Run { id: Id, status: ExitStatus },
     #[error("the allocation counts differ from what the bench holds: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))]
@@ -57,7 +62,20 @@ impl Report {
     }
 }
 
-fn run(id: Id, report: &Report) {
+#[cfg(feature = "replay")]
+fn replay(report: &Report, requests: usize) -> Result<(), Error> {
+    use netlinker_bench::replay::{routine, session};
+    use std::sync::Arc;
+
+    let x = session(requests)?;
+    let request = set();
+
+    report.measure(|| (Arc::clone(&x), &request, requests), routine);
+
+    Ok(())
+}
+
+fn run(id: Id, report: &Report) -> Result<(), Error> {
     match id {
         Id::DecodeStat => {
             let x = stat();
@@ -74,7 +92,15 @@ fn run(id: Id, report: &Report) {
 
             report.measure(|| (&x, Vec::with_capacity(256)), routine::encode_set);
         }
+        #[cfg(feature = "replay")]
+        Id::ReplayTen => replay(report, 10)?,
+        #[cfg(feature = "replay")]
+        Id::ReplayThousand => replay(report, 1000)?,
+        #[cfg(not(feature = "replay"))]
+        Id::ReplayTen | Id::ReplayThousand => return Err(Error::NoReplay(id)),
     }
+
+    Ok(())
 }
 
 fn counter() -> Result<Unit, Error> {
@@ -120,7 +146,7 @@ fn counts(out: &Path, callgrind: Option<&Path>) -> Result<(), Error> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("decode");
     let callgrind = callgrind.unwrap_or(&dir);
 
-    let counts = Id::ALL
+    let counts = Id::BUILT
         .into_iter()
         .map(|id| {
             let name = id.to_string().replace('/', "_");
@@ -153,7 +179,7 @@ fn counts(out: &Path, callgrind: Option<&Path>) -> Result<(), Error> {
     std::fs::write(out, json)?;
 
     match unit {
-        Unit::Allocations => match counts::gate(&bmf) {
+        Unit::Allocations => match counts::gate(&bmf, Id::BUILT) {
             changed if changed.is_empty() => Ok(()),
             changed => Err(Error::Changed(changed)),
         },
@@ -180,15 +206,11 @@ enum Args {
 fn main() -> ExitCode {
     let result = match Args::parse_from(std::env::args_os().filter(|x| x != "--bench")) {
         Args::List => {
-            Id::ALL.into_iter().for_each(|x| println!("{x}"));
+            Id::BUILT.into_iter().for_each(|x| println!("{x}"));
 
             Ok(())
         }
-        Args::Run { id, report } => {
-            run(id, &Report(report));
-
-            Ok(())
-        }
+        Args::Run { id, report } => run(id, &Report(report)),
         Args::Counts { out, callgrind } => counts(&out, callgrind.as_deref()),
     };
 

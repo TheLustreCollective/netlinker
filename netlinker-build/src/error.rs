@@ -39,6 +39,12 @@ pub enum Error {
         second: String,
         value: u16,
     },
+    #[error("{place}: {kind} `{name}` occurs more than once")]
+    Repeated {
+        place: String,
+        kind: &'static str,
+        name: String,
+    },
     #[error("{place}: no do, dump, notify or event to number it by")]
     Unnumbered { place: String },
     #[error("{place}: {construct} is not supported")]

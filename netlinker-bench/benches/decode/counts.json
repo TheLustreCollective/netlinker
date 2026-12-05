@@ -25,5 +25,23 @@
         }
       }
     }
+  ],
+  "replay/10": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 90
+        }
+      }
+    }
+  ],
+  "replay/1000": [
+    {
+      "measures": {
+        "allocations": {
+          "value": 90
+        }
+      }
+    }
   ]
 }

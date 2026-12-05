@@ -11,7 +11,7 @@ version.workspace = true
 netlinker = { path = "../netlinker" }
 
 [dev-dependencies]
-netlinker = { path = "../netlinker", features = ["transport"] }
+netlinker = { path = "../netlinker", features = ["capture", "transport"] }
 netlinker-build = { path = "../netlinker-build" }
 proptest.workspace = true
 test-case.workspace = true
