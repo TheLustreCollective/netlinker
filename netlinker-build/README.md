@@ -25,6 +25,11 @@ the dump mode: `zone-get` gives `zone_get` and `zone_get_dump`. A request with
 no fields makes a method with no argument. `rename` changes the types and
 keeps the method names. Two methods with one name are an error.
 
+A name occurs only once in each list of the spec: the definitions, the
+entries and members of one definition, the multicast groups, the attribute
+sets, the attributes of one set, and the operations. A repeat is
+`Error::Repeated`, which names the list and the name.
+
 Two switches choose the output. `build_client(false)` leaves the client out,
 for code that has its own transport loop. `build_server(true)` adds the
 `Encode` of the reply records, which a test needs to script replies, for
