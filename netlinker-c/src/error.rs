@@ -1,0 +1,47 @@
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Spec(#[from] netlinker_build::Error),
+    #[error("the protocol level is `{found}`, but only `genetlink` is accepted")]
+    Protocol { found: &'static str },
+    #[error("{place}: `{key}` is not part of the plain `genetlink` level")]
+    Key { place: String, key: &'static str },
+    #[error(
+        "{place}: `{name}` has the value {value}, but the plain `genetlink` level gives it {expected}"
+    )]
+    Value {
+        place: String,
+        name: String,
+        value: u16,
+        expected: u16,
+    },
+    #[error("{place}: the attribute has no type")]
+    NoType { place: String },
+    #[error("{place}: `{name}` cannot be part of a C identifier")]
+    Name { place: String, name: String },
+    #[error("{place}: no {kind} `{name}`")]
+    Reference {
+        place: String,
+        kind: &'static str,
+        name: String,
+    },
+    #[error("{place}: {construct} is not supported")]
+    Unsupported {
+        place: String,
+        construct: &'static str,
+    },
+    #[error("{place}: {what} is {value}, outside {min}..={max}")]
+    Range {
+        place: String,
+        what: &'static str,
+        value: i64,
+        min: i64,
+        max: i64,
+    },
+    #[error("the spec has no SPDX line, but `{required}` is required")]
+    NoLicence { required: String },
+    #[error("the SPDX line of the spec is `{found}`, but `{required}` is required")]
+    Licence { found: String, required: String },
+    #[error("{path}: {message}")]
+    Io { path: String, message: String },
+}

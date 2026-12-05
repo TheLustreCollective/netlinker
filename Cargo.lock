@@ -592,6 +592,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "netlinker-c"
+version = "0.2.0"
+dependencies = [
+ "insta",
+ "netlinker-build",
+ "test-case",
+ "thiserror",
+]
+
+[[package]]
 name = "netlinker-examples"
 version = "0.2.0"
 dependencies = [
