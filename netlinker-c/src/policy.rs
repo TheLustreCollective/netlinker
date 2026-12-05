@@ -1,15 +1,16 @@
 use crate::{
     Error,
-    family::{Family, flags, lower, text, unsupported, upper},
+    family::{Family, Name, flags, lower, text, unique, unsupported, upper},
+    uapi,
 };
 use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
-use ordermap::{OrderMap, OrderSet, ordermap};
+use ordermap::{OrderMap, ordermap};
 
 struct Policy {
-    name: String,
+    name: Name,
     comment: Option<String>,
     max: String,
     entries: Vec<String>,
@@ -22,7 +23,7 @@ impl Policy {
             .cloned()
             .chain([format!(
                 "static const struct nla_policy {}[{} + 1] = {{",
-                self.name, self.max
+                self.name.c, self.max
             )])
             .chain(self.entries.iter().cloned())
             .chain(["};".to_owned()])
@@ -293,7 +294,7 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Strin
 fn policy<'s>(
     x: &Family<'s>,
     set: &Set<'s, Strict>,
-    name: String,
+    name: Name,
     comment: Option<String>,
     attributes: Vec<&Attr<'s, Strict>>,
 ) -> Result<Policy, Error> {
@@ -322,7 +323,7 @@ fn policy<'s>(
 
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
-    name: String,
+    name: Name,
     comment: String,
     attributes: Vec<&'s Attr<'s, Strict>>,
 }
@@ -369,9 +370,12 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             out.push(Request {
                 set,
-                name: match modes.len() {
-                    1 => format!("{family}_{op_name}_nl_policy"),
-                    _ => format!("{family}_{op_name}_{mode}_nl_policy"),
+                name: Name {
+                    place: format!("the `{mode}` request of operation `{}`", op.spec.name),
+                    c: match modes.len() {
+                        1 => format!("{family}_{op_name}_nl_policy"),
+                        _ => format!("{family}_{op_name}_{mode}_nl_policy"),
+                    },
                 },
                 comment: format!("/* {} - {mode} */", commands.name(&op.spec.name)),
                 attributes,
@@ -447,7 +451,10 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
         policy(
             x,
             set,
-            nested_name(x, name),
+            Name {
+                place: format!("the policy of attribute set `{name}`"),
+                c: nested_name(x, name),
+            },
             None,
             set.attributes().collect(),
         )
@@ -465,13 +472,17 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
 
     let policies = nested.chain(ops).collect::<Result<Vec<_>, Error>>()?;
 
-    let mut names = OrderSet::new();
+    let own = policies.iter().map(|p| p.name.clone());
 
-    if let Some(p) = policies.iter().find(|p| !names.insert(p.name.as_str())) {
-        return Err(Error::Collision {
-            name: p.name.clone(),
-        });
-    }
+    unique(
+        uapi::names(x)?
+            .into_iter()
+            .chain([Name {
+                place: "the include guard of the policy header".to_owned(),
+                c: guard.clone(),
+            }])
+            .chain(own),
+    )?;
 
     let mut out = x.preamble();
 

@@ -26,8 +26,9 @@ has the name of the family) and `<FAMILY>_CMD_<OPERATION>` for a command.
 `name-prefix` replaces the prefix and `enum-name` names the enum of a set or
 of the commands. Each attribute enum and the command enum end with
 `__<PREFIX>MAX` and `<PREFIX>MAX = (__<PREFIX>MAX - 1)`; an enum definition
-has them when it sets `render-max`. A subset is not written. `uapi-header`
-gives the path that the include guard and the policy header use (default
+has them when it sets `render-max`. A subset is not written: its attributes
+keep the names of the first set of its `subset-of` chain. `uapi-header` gives
+the path that the include guard and the policy header use (default
 `linux/<family>.h`).
 
 `kernel_doc(true)` adds a kernel-doc comment, from the `doc` keys, to each
@@ -65,19 +66,22 @@ Only the plain `genetlink` level is accepted. Each of these is an error that
 names its place: another `protocol`, a key that the plain schema does not have
 (for example `version`, `attr-cnt-name`, `attr-max-name`, `max-by-define`,
 `unterminated-ok`, `c-family-name`), and an explicit `value` of an attribute or
-an operation that makes a gap or a 0. Some plain keys are not supported yet
-and are an error: `async-prefix`, `async-enum`, a definition with `header` or
-a `scope` other than `uapi`, and `indexed-array` or `nest-type-value` in a
-policy.
+an operation that makes a gap or a 0. Two attribute sets with one name are an
+error, and so are two names that give one C name: for example the entries
+`foo-bar` and `foo_bar`, or an entry `max` in an enum with `render-max`. The
+policy header includes the uAPI header, so its names must also differ from the
+names of the uAPI header. An enum value and the count after the last entry must
+fit a C `int`. Some plain keys are not supported yet and are an error:
+`async-prefix`, `async-enum`, a definition with `header` or a `scope` other
+than `uapi`, and `indexed-array` or `nest-type-value` in a policy.
 
 Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
 the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
 and a string `const` and the path of the spec have no control character; each
-other value is an error. A string `const` gets a backslash before each `"`, `\` and
-`?`, so that no trigraph can form in it.
-A `doc` string and the path of the spec go into a comment with a space in
-each comment mark (`/ *`, `* /`).
+other value is an error. A string `const` gets a backslash before each `"`, `\`
+and `?`, so that no trigraph can form in it. A `doc` string and the path of the
+spec go into a comment with a space in each comment mark (`/ *`, `* /`).
 
 `licence("<SPDX>")` makes the first line of the spec,
 `# SPDX-License-Identifier: <SPDX>`, a requirement.

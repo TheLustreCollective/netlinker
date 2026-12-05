@@ -1,18 +1,20 @@
 use crate::{
     Error,
     family::{
-        Family, Prefix, comment, flags, guard, lower, printable, text, unsupported, upper, values,
+        Family, Name, Prefix, comment, flags, guard, lower, printable, text, unique, unsupported,
+        upper, values,
     },
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
 struct Member<'s> {
-    name: String,
+    name: Name,
     value: i64,
     doc: Option<&'s str>,
 }
 
 struct Enum<'s> {
+    place: String,
     name: Option<String>,
     doc: Option<&'s str>,
     members: Vec<Member<'s>>,
@@ -49,7 +51,65 @@ fn wrap(head: String, doc: &str) -> Vec<String> {
     lines
 }
 
+struct Define {
+    name: Name,
+    value: String,
+}
+
+enum Block<'s> {
+    Defines(Vec<Define>),
+    Enum(Enum<'s>),
+}
+
+impl Block<'_> {
+    fn render(&self, kernel_doc: bool) -> Vec<String> {
+        match self {
+            Self::Defines(xs) => xs
+                .iter()
+                .map(|x| format!("#define {}\t{}", x.name.c, x.value))
+                .collect(),
+            Self::Enum(x) => x.render(kernel_doc),
+        }
+    }
+
+    fn names(&self) -> Vec<Name> {
+        match self {
+            Self::Defines(xs) => xs.iter().map(|x| x.name.clone()).collect(),
+            Self::Enum(x) => x.names(),
+        }
+    }
+
+    fn tag(&self) -> Option<Name> {
+        match self {
+            Self::Defines(_) => None,
+            Self::Enum(x) => x.name.as_ref().map(|c| Name {
+                place: x.place.clone(),
+                c: c.clone(),
+            }),
+        }
+    }
+}
+
 impl Enum<'_> {
+    fn names(&self) -> Vec<Name> {
+        let members = self.members.iter().map(|x| x.name.clone());
+
+        let max = self.max.iter().flat_map(|x| {
+            [
+                Name {
+                    place: format!("the count of {}", self.place),
+                    c: x.count(),
+                },
+                Name {
+                    place: format!("the max of {}", self.place),
+                    c: x.max(),
+                },
+            ]
+        });
+
+        members.chain(max).collect()
+    }
+
     fn kernel_doc(&self, name: &str) -> Vec<String> {
         let head = match self.doc {
             Some(doc) => wrap(format!("enum {name} -"), doc),
@@ -59,7 +119,7 @@ impl Enum<'_> {
         let members = self
             .members
             .iter()
-            .filter_map(|x| x.doc.map(|doc| wrap(format!("@{}:", x.name), doc)))
+            .filter_map(|x| x.doc.map(|doc| wrap(format!("@{}:", x.name.c), doc)))
             .flatten();
 
         ["/**".to_owned()]
@@ -83,8 +143,8 @@ impl Enum<'_> {
 
         let members = self.members.iter().scan(0, |expected, x| {
             let line = match self.explicit || x.value != *expected {
-                true => format!("\t{} = {},", x.name, x.value),
-                false => format!("\t{},", x.name),
+                true => format!("\t{} = {},", x.name.c, x.value),
+                false => format!("\t{},", x.name.c),
             };
 
             *expected = x.value.saturating_add(1);
@@ -136,11 +196,7 @@ fn quoted(place: impl Fn() -> String, x: &str) -> Result<String, Error> {
     Ok(format!("\"{body}\""))
 }
 
-fn definition<'s>(
-    x: &Family<'s>,
-    d: &'s Definition,
-    kernel_doc: bool,
-) -> Result<Vec<String>, Error> {
+fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {
     let place = || format!("definition `{}`", d.name);
 
     if d.header.is_some() {
@@ -157,13 +213,19 @@ fn definition<'s>(
 
     let (members, explicit, max) = match d.r#type {
         DefinitionType::Const => {
-            return match &d.value {
-                Some(Literal::Int(v)) => Ok(vec![format!("#define {name}\t{v}")]),
-                Some(Literal::Name(v)) => {
-                    Ok(vec![format!("#define {name}\t{}", quoted(place, v)?)])
-                }
-                None => Err(unsupported(place(), "a `const` with no `value`")),
+            let value = match &d.value {
+                Some(Literal::Int(v)) => v.to_string(),
+                Some(Literal::Name(v)) => quoted(place, v)?,
+                None => return Err(unsupported(place(), "a `const` with no `value`")),
             };
+
+            return Ok(Block::Defines(vec![Define {
+                name: Name {
+                    place: place(),
+                    c: name,
+                },
+                value,
+            }]));
         }
         DefinitionType::Flags if render_max => {
             return Err(unsupported(place(), "`render-max` on flags"));
@@ -184,21 +246,34 @@ fn definition<'s>(
         return Err(unsupported(place(), "an enum with no entries"));
     }
 
-    Ok(Enum {
+    if max.is_some()
+        && let Some((_, last)) = members.last()
+    {
+        int(
+            place,
+            "the count after the last entry",
+            last.saturating_add(1),
+        )?;
+    }
+
+    Ok(Block::Enum(Enum {
+        place: place(),
         name: Some(lower(&format!("{}-{}", x.spec().name, d.name))),
         doc: d.doc.as_deref(),
         members: members
             .into_iter()
             .map(|(entry, value)| Member {
-                name: format!("{name}_{}", upper(&entry.name)),
+                name: Name {
+                    place: format!("entry `{}.{}`", d.name, entry.name),
+                    c: format!("{name}_{}", upper(&entry.name)),
+                },
                 value,
                 doc: entry.doc.as_deref(),
             })
             .collect(),
         explicit,
         max,
-    }
-    .render(kernel_doc))
+    }))
 }
 
 fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Enum<'s>> {
@@ -209,12 +284,16 @@ fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Enum<'s>> {
             let prefix = x.prefix(set.spec);
 
             Enum {
+                place: format!("attribute set `{}`", set.spec.name),
                 name: set.spec.enum_name.clone().flatten().map(|x| lower(&x)),
                 doc: set.spec.doc.as_deref(),
                 members: set
                     .attributes()
                     .map(|a| Member {
-                        name: prefix.name(&a.spec.name),
+                        name: Name {
+                            place: format!("attribute `{}.{}`", set.spec.name, a.spec.name),
+                            c: prefix.name(&a.spec.name),
+                        },
                         value: i64::from(a.value),
                         doc: a.spec.doc.as_deref(),
                     })
@@ -237,6 +316,7 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
     let prefix = x.commands();
 
     Ok(Enum {
+        place: "the operations".to_owned(),
         name: ops.enum_name.clone().flatten().map(|x| lower(&x)),
         doc: None,
         members: x
@@ -251,7 +331,10 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
                 })?;
 
                 Ok(Member {
-                    name: prefix.name(&op.spec.name),
+                    name: Name {
+                        place: format!("operation `{}`", op.spec.name),
+                        c: prefix.name(&op.spec.name),
+                    },
                     value: i64::from(value),
                     doc: Some(&op.spec.doc),
                 })
@@ -262,9 +345,73 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
     })
 }
 
-pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
+struct Header<'s> {
+    guard: Name,
+    blocks: Vec<Block<'s>>,
+}
+
+impl Header<'_> {
+    fn names(&self) -> Vec<Name> {
+        [self.guard.clone()]
+            .into_iter()
+            .chain(self.blocks.iter().flat_map(Block::names))
+            .collect()
+    }
+}
+
+fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let family = x.upper();
-    let guard = format!("_UAPI_{}", guard(&x.header));
+    let place = || format!("the family `{}`", x.spec().name);
+
+    let head = Block::Defines(vec![
+        Define {
+            name: Name {
+                place: place(),
+                c: format!("{family}_FAMILY_NAME"),
+            },
+            value: quoted(|| "the spec".to_owned(), &x.spec().name)?,
+        },
+        Define {
+            name: Name {
+                place: place(),
+                c: format!("{family}_FAMILY_VERSION"),
+            },
+            value: "1".to_owned(),
+        },
+    ]);
+
+    let definitions = x
+        .spec()
+        .definitions
+        .iter()
+        .flatten()
+        .map(|d| definition(x, d))
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    let enums = sets(x).chain([commands(x)?]).map(Block::Enum);
+
+    let header = Header {
+        guard: Name {
+            place: format!("the include guard of `{}`", x.header),
+            c: format!("_UAPI_{}", guard(&x.header)),
+        },
+        blocks: [head].into_iter().chain(definitions).chain(enums).collect(),
+    };
+
+    unique(header.names())?;
+
+    unique(header.blocks.iter().filter_map(Block::tag))?;
+
+    Ok(header)
+}
+
+pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Name>, Error> {
+    header(x).map(|x| x.names())
+}
+
+pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
+    let header = header(x)?;
+    let guard = &header.guard.c;
 
     let mut out = x.preamble();
 
@@ -272,24 +419,11 @@ pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> 
         String::new(),
         format!("#ifndef {guard}"),
         format!("#define {guard}"),
-        String::new(),
-        format!(
-            "#define {family}_FAMILY_NAME\t{}",
-            quoted(|| "the spec".to_owned(), &x.spec().name)?
-        ),
-        format!("#define {family}_FAMILY_VERSION\t1"),
     ]);
 
-    for d in x.spec().definitions.iter().flatten() {
+    for block in &header.blocks {
         out.push(String::new());
-        out.extend(definition(x, d, kernel_doc)?);
-    }
-
-    let enums = sets(x).chain([commands(x)?]);
-
-    for e in enums {
-        out.push(String::new());
-        out.extend(e.render(kernel_doc));
+        out.extend(block.render(kernel_doc));
     }
 
     out.extend([String::new(), format!("#endif /* {guard} */")]);

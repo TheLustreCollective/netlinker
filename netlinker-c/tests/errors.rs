@@ -54,6 +54,14 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [] }", "definition `perm`: an enum with no entries is not supported" ; "an enum with no entries")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, value-start: one, entries: [ a ] }", "definition `perm`: a named `value-start` is not supported" ; "a named value start")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: a, value: 4294967296 } ] }", "definition `perm`: an entry value is 4294967296, outside -2147483648..=2147483647" ; "an entry value out of range")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: flags, entries: [ foo-bar, foo_bar ] }", "entry `perm.foo-bar` and entry `perm.foo_bar` give the same C name `TINY_PERM_FOO_BAR`" ; "two entries with one C name")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ max ], render-max: true }", "entry `perm.max` and the max of definition `perm` give the same C name `TINY_PERM_MAX`" ; "an entry with the name of the max")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: family-name, type: const, value: 1 }", "the family `tiny` and definition `family-name` give the same C name `TINY_FAMILY_NAME`" ; "a constant with the name of a family macro")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _uapi-linux-tiny-\n    attributes:\n      - { name: h, type: u32 }\n", "the include guard of `linux/tiny.h` and attribute `get.h` give the same C name `_UAPI_LINUX_TINY_H`" ; "an attribute with the name of the include guard")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    enum-name: tiny-perm\n    attributes:\n      - { name: id, type: u32 }\n", "definition `perm` and attribute set `get` give the same C name `tiny_perm`" ; "two enums with one tag")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: top, value: 2147483647 } ], render-max: true }", "definition `perm`: the count after the last entry is 2147483648, outside -2147483648..=2147483647" ; "a count out of range")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: tiny\n    subset-of: tiny\n    attributes:\n      - { name: id }\n", "two attribute sets have the name `tiny`" ; "a subset with the name of its base")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - { name: get, subset-of: inner, attributes: [ { name: id } ] }\n  - { name: inner, subset-of: tiny, attributes: [ { name: id } ] }\n", "attribute set `get`: no attribute set `inner`" ; "a subset of a later subset")]
 #[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  list:", "operations: a separate enum for notifications is not supported" ; "a separate notification enum")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
@@ -67,13 +75,14 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: u32-max } }", "attribute `tiny.id`: no integer constant `u32-max`" ; "a check that names no constant")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: indexed-array, sub-type: u32 }", "attribute `tiny.id`: this attribute type in a policy is not supported" ; "a type that a policy does not support")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: tiny }", "attribute set `tiny` nests itself" ; "a set that nests itself")]
-#[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: get }", "two policies have the name `tiny_get_nl_policy`" ; "two policies with one name")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: get }", "the policy of attribute set `get` and the `do` request of operation `get` give the same C name `tiny_get_nl_policy`" ; "two policies with one name")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { flags-mask: get } }", "attribute `tiny.id`: no flags definition `get`" ; "a mask that names no flags")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { flags-mask: perm, max: 3 } }", "attribute `tiny.id`: `flags-mask` with `min` or `max` is not supported" ; "a mask with a bound")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: s32, checks: { flags-mask: perm } }", "attribute `tiny.id`: the check `flags-mask` does not apply to this attribute type" ; "a mask on a signed type")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: binary, checks: { exact-len: 4, min-len: 2 } }", "attribute `tiny.name`: `exact-len` with `min-len` or `max-len` is not supported" ; "an exact length with a bound")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, checks: { max: 1 } }", "attribute `tiny.name`: the check `max` does not apply to this attribute type" ; "a check on a nest")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _tiny-nl-policy-\n    attributes:\n      - { name: h, type: u32 }\n", "attribute `get.h` and the include guard of the policy header give the same C name `_TINY_NL_POLICY_H`" ; "an attribute with the name of the policy guard")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
@@ -87,6 +96,8 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: 'say "hi" \ ~' }"#, Output::Uapi, "#define TINY_GREETING\t\"say \\\"hi\\\" \\\\ ~\"" ; "a string constant with each printable mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '??/"' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\?/\\\"\"" ; "a trigraph before a quotation mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '?"??\?' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\\"\\?\\?\\\\\\?\"" ; "a question mark at each edge and next to each escape")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: flags, entries: [ max ] }", Output::Uapi, "\tTINY_PERM_MAX = 1," ; "an entry with the name of a max that is not written")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: top, value: 2147483646 } ], render-max: true }", Output::Uapi, "\t__TINY_PERM_MAX," ; "the largest count")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)

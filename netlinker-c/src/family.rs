@@ -3,6 +3,7 @@ use netlinker_build::{
     resolve::{Resolved, Set},
     spec::{AttrSet, Definition, Entry, Spec, Strict},
 };
+use std::collections::{BTreeMap, btree_map::Entry as Slot};
 
 pub(crate) struct Family<'s> {
     pub(crate) source: &'s Source,
@@ -37,6 +38,29 @@ impl Prefix {
     pub(crate) fn count(&self) -> String {
         format!("__{}", self.max())
     }
+}
+
+#[derive(Clone)]
+pub(crate) struct Name {
+    pub(crate) place: String,
+    pub(crate) c: String,
+}
+
+pub(crate) fn unique(names: impl IntoIterator<Item = Name>) -> Result<(), Error> {
+    let mut seen = BTreeMap::<String, String>::new();
+
+    names.into_iter().try_for_each(|x| match seen.entry(x.c) {
+        Slot::Occupied(first) => Err(Error::Collision {
+            first: first.get().clone(),
+            second: x.place,
+            name: first.key().clone(),
+        }),
+        Slot::Vacant(slot) => {
+            slot.insert(x.place);
+
+            Ok(())
+        }
+    })
 }
 
 pub(crate) fn printable(
@@ -143,12 +167,14 @@ impl<'s> Family<'s> {
             .collect()
     }
 
-    pub(crate) fn prefix(&self, set: &AttrSet<Strict>) -> Prefix {
-        let base = set
-            .subset_of
-            .as_deref()
-            .and_then(|x| self.resolved.set(x))
-            .map_or(set, |x| x.spec);
+    pub(crate) fn prefix(&self, set: &'s AttrSet<Strict>) -> Prefix {
+        let base = std::iter::successors(Some(set), |x| {
+            x.subset_of
+                .as_deref()
+                .and_then(|x| self.resolved.set(x))
+                .map(|x| x.spec)
+        })
+        .fold(set, |_, x| x);
 
         Prefix(match &base.name_prefix {
             Some(x) => upper(x),

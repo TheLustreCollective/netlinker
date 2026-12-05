@@ -29,8 +29,14 @@ pub enum Error {
     Check { place: String, check: &'static str },
     #[error("attribute set `{set}` nests itself")]
     Cycle { set: String },
-    #[error("two policies have the name `{name}`")]
-    Collision { name: String },
+    #[error("{first} and {second} give the same C name `{name}`")]
+    Collision {
+        first: String,
+        second: String,
+        name: String,
+    },
+    #[error("two attribute sets have the name `{name}`")]
+    SetName { name: String },
     #[error("{place}: {construct} is not supported")]
     Unsupported {
         place: String,

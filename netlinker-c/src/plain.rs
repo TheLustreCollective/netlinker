@@ -3,6 +3,7 @@ use netlinker_build::spec::{
     AttrSet, AttrType, Attribute, Definition, DefinitionType, EnumModel, Message, Operation,
     Operations, Protocol, Spec, Strict,
 };
+use std::collections::BTreeSet;
 
 pub(crate) fn check(spec: &Spec) -> Result<(), Error> {
     if let Some(x) = spec.protocol {
@@ -32,6 +33,18 @@ pub(crate) fn check(spec: &Spec) -> Result<(), Error> {
 
     for x in &spec.attribute_sets {
         set(x)?;
+    }
+
+    let mut names = BTreeSet::new();
+
+    if let Some(x) = spec
+        .attribute_sets
+        .iter()
+        .find(|x| !names.insert(x.name.as_str()))
+    {
+        return Err(Error::SetName {
+            name: x.name.clone(),
+        });
     }
 
     operations(&spec.operations)?;
