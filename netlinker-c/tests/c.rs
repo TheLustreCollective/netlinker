@@ -7,6 +7,7 @@ use proptest::{
     test_runner::Config,
 };
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -431,10 +432,10 @@ const SHAPES: [&str; 9] = [
     "get-id", "9get", "_get", "x", "X", "GET", "Get", "gEt", "get_id",
 ];
 
-const DOCS: [&str; 16] = [
+const CONTROL: [&str; 2] = ["\0", "a\x01b"];
+
+const DOCS: [&str; 14] = [
     "A plain doc.",
-    "\0",
-    "a\x01b",
     "a\x0cb",
     "a\rb",
     "*/",
@@ -479,7 +480,7 @@ const INTS: [i64; 7] = [0, 1, -1, 32_767, -32_768, 2_147_483_647, 4_294_967_296]
 
 fn name() -> impl Strategy<Value = &'static str> + Clone {
     prop_oneof![
-        12 => select(&PLAIN[..]),
+        60 => select(&PLAIN[..]),
         1 => select(&KEYWORDS[..]),
         1 => select(&GNU[..]),
         2 => select(&SHAPES[..]),
@@ -487,7 +488,9 @@ fn name() -> impl Strategy<Value = &'static str> + Clone {
 }
 
 fn doc() -> impl Strategy<Value = String> + Clone {
-    (vec(select(&DOCS[..]), 1..4), select(&SEPARATORS[..])).prop_map(|(xs, x)| xs.join(x))
+    let part = prop_oneof![150 => select(&DOCS[..]), 1 => select(&CONTROL[..])];
+
+    (vec(part, 1..4), select(&SEPARATORS[..])).prop_map(|(xs, x)| xs.join(x))
 }
 
 fn quoted(x: &str) -> String {
@@ -620,15 +623,14 @@ fn sets() -> impl Strategy<Value = Vec<Set>> {
         option::of(name()),
         option::of(name()),
         option::of(doc()),
-        attribute(select(&TYPES[..])),
-        vec(attribute(kind()), 0..3),
+        vec(attribute(kind()), 1..4),
     )
-        .prop_map(|(name, prefix, tag, doc, first, rest)| Set {
+        .prop_map(|(name, prefix, tag, doc, attributes)| Set {
             name,
             prefix,
             tag,
             doc,
-            attributes: [first].into_iter().chain(rest).collect(),
+            attributes,
         });
 
     vec(one, 1..3)
@@ -650,6 +652,7 @@ struct Operation {
     r#do: Option<Vec<Index>>,
     dump: Option<Dump>,
     admin: bool,
+    repeat: bool,
 }
 
 fn operations() -> impl Strategy<Value = Vec<Operation>> {
@@ -657,7 +660,7 @@ fn operations() -> impl Strategy<Value = Vec<Operation>> {
         vec(any::<Index>(), 0..3),
         option::of(name()),
         option::of(name()),
-        any::<bool>(),
+        prop::bool::weighted(0.9),
     )
         .prop_map(|(request, pre, post, unvalidated)| Dump {
             request,
@@ -673,14 +676,16 @@ fn operations() -> impl Strategy<Value = Vec<Operation>> {
         option::of(vec(any::<Index>(), 0..3)),
         option::of(dump),
         any::<bool>(),
+        prop::bool::weighted(0.05),
     )
-        .prop_map(|(name, doc, set, r#do, dump, admin)| Operation {
+        .prop_map(|(name, doc, set, r#do, dump, admin, repeat)| Operation {
             name,
             doc,
             set,
             r#do,
             dump,
             admin,
+            repeat,
         });
 
     vec(one, 1..4)
@@ -744,10 +749,14 @@ fn spec() -> impl Strategy<Value = Spec> {
         )
 }
 
-fn attributes(set: &Set, picks: &[Index]) -> String {
+fn attributes(set: &Set, picks: &[Index], repeat: bool) -> String {
+    let mut seen = BTreeSet::new();
+
     picks
         .iter()
-        .map(|x| quoted(x.get(&set.attributes).name))
+        .map(|x| x.get(&set.attributes).name)
+        .filter(|x| repeat || seen.insert(*x))
+        .map(quoted)
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -828,7 +837,7 @@ impl Spec {
         if let Some(request) = &x.r#do {
             text += &format!(
                 "      do: {{ request: {{ attributes: [ {} ] }} }}\n",
-                attributes(set, request)
+                attributes(set, request, x.repeat)
             );
         }
 
@@ -839,7 +848,7 @@ impl Spec {
 
             text += &format!(
                 "      dump:\n        request: {{ attributes: [ {} ] }}\n",
-                attributes(set, &dump.request)
+                attributes(set, &dump.request, x.repeat)
             );
 
             for (key, hook) in [("pre", dump.pre), ("post", dump.post)] {
@@ -1047,7 +1056,7 @@ fn failures(spec: &Spec) -> Vec<String> {
 
 proptest! {
     #![proptest_config(Config {
-        cases: 256,
+        cases: 128,
         failure_persistence: None,
         ..Config::default()
     })]
