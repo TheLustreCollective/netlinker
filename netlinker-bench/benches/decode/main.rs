@@ -2,13 +2,12 @@ use clap::Parser as _;
 use hotpath::{Format, HotpathGuardBuilder, json::JsonReport};
 use netlinker_bench::{
     counts::{self, Error as CountError, ITERATIONS, Id, Unit},
-    get, routine, session, set, stat,
+    get, routine, set, stat,
 };
 use std::{
     hint::black_box,
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus},
-    sync::Arc,
 };
 
 #[global_allocator]
@@ -32,6 +31,9 @@ enum Error {
         "this build has hotpath-alloc and hotpath-callgrind; each count needs a build of its own"
     )]
     TwoCounters,
+    #[cfg(not(feature = "capture"))]
+    #[error("{0} needs a build with the feature capture")]
+    NoCapture(Id),
     #[error("{id}: the run failed with {status}")]
     Run { id: Id, status: ExitStatus },
     #[error("the allocation counts differ from what the bench holds: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "))]
@@ -60,11 +62,15 @@ impl Report {
     }
 }
 
+#[cfg(feature = "capture")]
 fn replay(report: &Report, requests: usize) -> Result<(), Error> {
+    use netlinker_bench::replay::{routine, session};
+    use std::sync::Arc;
+
     let x = session(requests)?;
     let request = set();
 
-    report.measure(|| (Arc::clone(&x), &request, requests), routine::replay);
+    report.measure(|| (Arc::clone(&x), &request, requests), routine);
 
     Ok(())
 }
@@ -86,8 +92,12 @@ fn run(id: Id, report: &Report) -> Result<(), Error> {
 
             report.measure(|| (&x, Vec::with_capacity(256)), routine::encode_set);
         }
+        #[cfg(feature = "capture")]
         Id::ReplayTen => replay(report, 10)?,
+        #[cfg(feature = "capture")]
         Id::ReplayThousand => replay(report, 1000)?,
+        #[cfg(not(feature = "capture"))]
+        Id::ReplayTen | Id::ReplayThousand => return Err(Error::NoCapture(id)),
     }
 
     Ok(())
@@ -136,7 +146,7 @@ fn counts(out: &Path, callgrind: Option<&Path>) -> Result<(), Error> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("decode");
     let callgrind = callgrind.unwrap_or(&dir);
 
-    let counts = Id::ALL
+    let counts = Id::BUILT
         .into_iter()
         .map(|id| {
             let name = id.to_string().replace('/', "_");
@@ -169,7 +179,7 @@ fn counts(out: &Path, callgrind: Option<&Path>) -> Result<(), Error> {
     std::fs::write(out, json)?;
 
     match unit {
-        Unit::Allocations => match counts::gate(&bmf) {
+        Unit::Allocations => match counts::gate(&bmf, Id::BUILT) {
             changed if changed.is_empty() => Ok(()),
             changed => Err(Error::Changed(changed)),
         },
@@ -196,7 +206,7 @@ enum Args {
 fn main() -> ExitCode {
     let result = match Args::parse_from(std::env::args_os().filter(|x| x != "--bench")) {
         Args::List => {
-            Id::ALL.into_iter().for_each(|x| println!("{x}"));
+            Id::BUILT.into_iter().for_each(|x| println!("{x}"));
 
             Ok(())
         }

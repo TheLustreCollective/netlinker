@@ -8,12 +8,13 @@ rust-version.workspace = true
 version.workspace = true
 
 [features]
+capture = ["netlinker/capture"]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
 hotpath-callgrind = ["hotpath/hotpath-callgrind"]
 
 [dependencies]
 hotpath.workspace = true
-netlinker = { path = "../netlinker", features = ["capture"] }
+netlinker = { path = "../netlinker" }
 netlinker-fixtures = { path = "../netlinker-fixtures" }
 serde.workspace = true
 thiserror.workspace = true
@@ -26,6 +27,10 @@ serde_json.workspace = true
 [[bench]]
 harness = false
 name = "decode"
+
+[[test]]
+name = "replay"
+required-features = ["capture"]
 
 [lints]
 workspace = true

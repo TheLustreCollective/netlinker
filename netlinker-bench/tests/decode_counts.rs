@@ -1,9 +1,6 @@
 use hotpath::json::JsonReport;
 use insta::assert_snapshot;
-use netlinker_bench::{
-    counts::{Bmf, Id, Unit, allocations, bmf, count, gate},
-    routine, session, set,
-};
+use netlinker_bench::counts::{Bmf, Id, Unit, allocations, bmf, count, gate};
 
 fn committed() -> Bmf {
     serde_json::from_str(include_str!("../benches/decode/counts.json"))
@@ -31,14 +28,14 @@ fn the_counts_are_in_the_bencher_metric_format() {
 
 #[test]
 fn the_committed_counts_are_the_counts_that_the_bench_holds() {
-    assert_eq!(gate(&committed()), []);
+    assert_eq!(gate(&committed(), Id::ALL), []);
 }
 
 #[test]
 fn the_gate_names_each_id_without_its_allocation_count() {
     let x = bmf(Unit::Instructions, Id::ALL.map(|id| (id, 1)));
 
-    assert_eq!(gate(&x), Id::ALL);
+    assert_eq!(gate(&x, Id::ALL), Id::ALL);
 }
 
 #[test]
@@ -60,14 +57,6 @@ fn a_replay_allocates_the_same_for_ten_and_a_thousand_requests() {
     assert_eq!(
         allocations(&x, Id::ReplayTen),
         allocations(&x, Id::ReplayThousand)
-    );
-}
-
-#[test]
-fn a_replay_of_a_session_answers_each_request() {
-    assert_eq!(
-        session(1000).and_then(|x| routine::replay((x, &set(), 1000))),
-        Ok(())
     );
 }
 

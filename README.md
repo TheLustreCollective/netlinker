@@ -99,8 +99,9 @@ On Linux, `cargo ci-coverage --lcov --output-path lcov.info` and then
 above 30, with the settings in [`.cargo-crap.toml`](.cargo-crap.toml).
 [`.github/workflows/rust.yml`](.github/workflows/rust.yml) has every CI gate.
 [`.github/workflows/bench.yml`](.github/workflows/bench.yml) runs the bench's
-`counts` command once per count feature, and the history of those counts is
-public on [Bencher](https://bencher.dev/perf/netlinker).
+`counts` command once per count feature, without and with the `capture`
+feature: the replay ids need it, and it changes the code of the other ids. The
+history of those counts is public on [Bencher](https://bencher.dev/perf/netlinker).
 
 `slopguard scan --no-ai .` looks for patterns that are common in AI-written code,
 with the settings in [`slopguard.toml`](slopguard.toml). CI runs it as a check

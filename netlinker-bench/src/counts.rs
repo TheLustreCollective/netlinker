@@ -23,12 +23,19 @@ impl Id {
         Self::ReplayThousand,
     ];
 
+    /// The ids that this build runs. A replay needs the `capture` feature of
+    /// netlinker, which changes the code of each other id.
+    #[cfg(not(feature = "capture"))]
+    pub const BUILT: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
+    #[cfg(feature = "capture")]
+    pub const BUILT: [Self; 2] = [Self::ReplayTen, Self::ReplayThousand];
+
     fn routine(self) -> &'static str {
         match self {
             Self::DecodeStat => "netlinker_bench::routine::decode_stat",
             Self::DecodeGet => "netlinker_bench::routine::decode_get",
             Self::EncodeSet => "netlinker_bench::routine::encode_set",
-            Self::ReplayTen | Self::ReplayThousand => "netlinker_bench::routine::replay",
+            Self::ReplayTen | Self::ReplayThousand => "netlinker_bench::replay::routine",
         }
     }
 
@@ -156,9 +163,8 @@ pub fn allocations(bmf: &Bmf, id: Id) -> Option<u64> {
     x.measures.get(&Unit::Allocations).map(|x| x.value)
 }
 
-pub fn gate(bmf: &Bmf) -> Vec<Id> {
-    Id::ALL
-        .into_iter()
+pub fn gate(bmf: &Bmf, ids: impl IntoIterator<Item = Id>) -> Vec<Id> {
+    ids.into_iter()
         .filter(|&id| allocations(bmf, id) != Some(id.allocations() * ITERATIONS))
         .collect()
 }
