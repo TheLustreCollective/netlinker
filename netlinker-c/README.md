@@ -122,10 +122,11 @@ in an enum with `render-max`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a
-keyword of C (C99 to C23), for example `enum-name: int` or `pre: while`, is an
-error; C is case-sensitive, so `INT` or `int-x` is not a keyword. Each other C
-name that the headers make from the spec has a fixed part or is upper case, so
-it cannot be a keyword. An enum value
+keyword of C (C99 to C23) or of GNU C (`asm`, `__attribute__`, `__int128`),
+for example `enum-name: int` or `pre: while`, is an error; C is case-sensitive, so `INT` or
+`int-x` is not a keyword. The generator checks each C name that it writes in
+its final spelling; each other C name has a fixed part or is upper case, so it
+is never a keyword. An enum value
 and the count after the last entry must fit a C `int`. Some plain keys are not
 supported yet and are an error: `async-prefix`, `async-enum`, a definition with
 `header` or a `scope` other than `uapi`, and `indexed-array` or
@@ -187,3 +188,10 @@ netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE
 `--check` writes nothing. It names each file that differs and exits 1. An
 error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
 family header are the options above; `--check` uses them too.
+
+## Tests need a C compiler
+
+The tests of this crate compile the generated headers. They need `cc` and
+`clang` on the `PATH`; a test fails, and names the program, when one of them
+is missing. One property test writes arbitrary specs and compiles each output
+with `clang` under `-std=c99`, `-std=gnu11` and `-std=c23`.
