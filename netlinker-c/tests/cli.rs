@@ -21,8 +21,7 @@ fn run(dir: &Path, check: bool) -> Output {
         .arg("--uapi")
         .arg(dir.join("sample.h"))
         .arg("--policy")
-        .arg(dir.join("sample_policy.h"))
-        .args(["--licence", "MIT"]);
+        .arg(dir.join("sample_policy.h"));
 
     if check {
         x.arg("--check");

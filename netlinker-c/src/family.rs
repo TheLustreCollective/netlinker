@@ -1,6 +1,6 @@
 use crate::{Error, Source, plain};
 use netlinker_build::{
-    resolve::Resolved,
+    resolve::{Resolved, Set},
     spec::{AttrSet, Definition, Entry, Spec, Strict},
 };
 
@@ -104,6 +104,14 @@ impl<'s> Family<'s> {
             Some(x) => upper(x),
             None if base.name == self.spec().name => format!("{}_A_", self.upper()),
             None => format!("{}_A_{}_", self.upper(), upper(&base.name)),
+        })
+    }
+
+    pub(crate) fn set(&self, name: &str) -> Result<&Set<'s, Strict>, Error> {
+        self.resolved.set(name).ok_or_else(|| Error::Reference {
+            place: "the spec".to_owned(),
+            kind: "attribute set",
+            name: name.to_owned(),
         })
     }
 

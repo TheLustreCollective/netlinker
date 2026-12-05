@@ -50,6 +50,11 @@ static const struct nla_policy sample_set_nl_policy[SAMPLE_A_MAX + 1] = {
 	[SAMPLE_A_S64] = { .type = NLA_S64, },
 	[SAMPLE_A_LINK] = NLA_POLICY_NESTED(sample_link_nl_policy),
 	[SAMPLE_A_LINKS] = NLA_POLICY_NESTED(sample_link_id_nl_policy),
+	[SAMPLE_A_LABEL] = { .type = NLA_NUL_STRING, },
+	[SAMPLE_A_RAW] = { .type = NLA_BINARY, },
+	[SAMPLE_A_ADDR] = { .type = NLA_BE32, },
+	[SAMPLE_A_VLAN] = { .type = NLA_U16, },
+	[SAMPLE_A_OPAQUE] = { .type = NLA_NESTED, },
 };
 
 #endif /* _SAMPLE_NL_POLICY_H */

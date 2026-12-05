@@ -43,6 +43,11 @@ attribute-sets:
       - { name: name, type: string, checks: { max-len: 15 } }
       - { name: link, type: nest, nested-attributes: link }
       - { name: links, type: nest, nested-attributes: link-id, multi-attr: true }
+      - { name: label, type: string }
+      - { name: raw, type: binary }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: vlan, type: u16 }
+      - { name: opaque, type: nest }
   - name: link
     doc: One link of a device.
     name-prefix: sample-link-
@@ -82,7 +87,7 @@ operations:
       flags: [ admin-perm ]
       do:
         request:
-          attributes: [ id, flag, blob, uint, sint, port, bytes, s8, s16, s32, s64, link, links ]
+          attributes: [ pad, id, flag, blob, uint, sint, port, bytes, s8, s16, s32, s64, link, links, label, raw, addr, vlan, opaque ]
     - name: reset
       doc: Reset each device.
       flags: [ admin-perm ]

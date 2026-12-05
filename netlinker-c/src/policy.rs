@@ -6,7 +6,7 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
-use ordermap::OrderSet;
+use ordermap::{OrderMap, OrderSet, ordermap};
 
 struct Policy {
     name: String,
@@ -352,11 +352,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 .as_ref()
                 .ok_or_else(|| unsupported(place(), "a request with no `attribute-set`"))?;
 
-            let set = x.resolved.set(set_name).ok_or_else(|| Error::Reference {
-                place: place(),
-                kind: "attribute set",
-                name: set_name.clone(),
-            })?;
+            let set = x.set(set_name)?;
 
             let attributes = names
                 .iter()
@@ -396,13 +392,13 @@ fn nests<'s>(set: &'s Set<'s, Strict>) -> impl Iterator<Item = &'s String> {
 
 struct Walk<'s> {
     family: &'s Family<'s>,
-    done: OrderSet<&'s str>,
+    done: OrderMap<&'s str, &'s Set<'s, Strict>>,
     path: Vec<&'s str>,
 }
 
 impl<'s> Walk<'s> {
     fn visit(&mut self, name: &'s str) -> Result<(), Error> {
-        if self.done.contains(name) {
+        if self.done.contains_key(name) {
             return Ok(());
         }
 
@@ -412,15 +408,7 @@ impl<'s> Walk<'s> {
             });
         }
 
-        let set = self
-            .family
-            .resolved
-            .set(name)
-            .ok_or_else(|| Error::Reference {
-                place: format!("attribute set `{name}`"),
-                kind: "attribute set",
-                name: name.to_owned(),
-            })?;
+        let set = self.family.set(name)?;
 
         self.path.push(name);
 
@@ -429,7 +417,7 @@ impl<'s> Walk<'s> {
         }
 
         self.path.pop();
-        self.done.insert(name);
+        self.done.insert(name, set);
 
         Ok(())
     }
@@ -441,7 +429,7 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
 
     let mut walk = Walk {
         family: x,
-        done: OrderSet::new(),
+        done: ordermap! {},
         path: vec![],
     };
 
@@ -455,13 +443,7 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
         }
     }
 
-    let nested = walk.done.iter().map(|name| {
-        let set = x.resolved.set(name).ok_or_else(|| Error::Reference {
-            place: format!("attribute set `{name}`"),
-            kind: "attribute set",
-            name: (*name).to_owned(),
-        })?;
-
+    let nested = walk.done.iter().map(|(name, set)| {
         policy(
             x,
             set,

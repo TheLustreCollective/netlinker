@@ -35,6 +35,21 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("name: tiny", "name: 9tiny", "the spec: `9tiny` cannot be part of a C identifier" ; "a name that is no C identifier")]
 #[test_case("entries: [ read ]", "entries: [ read ], render-max: true", "definition `perm`: `render-max` on flags is not supported" ; "a construct that the generator does not support")]
 #[test_case("entries: [ read ]", "entries: [ { name: read, value: 31 } ]", "definition `perm`: a flag bit is 31, outside 0..=30" ; "a flag bit out of range")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nprotocol: genetlink-legacy", "the protocol level is `genetlink-legacy`, but only `genetlink` is accepted" ; "the legacy level")]
+#[test_case("operations:", "mcast-groups: { list: [ { name: m, c-define-name: x } ] }\noperations:", "multicast group `m`: `c-define-name` is not part of the plain `genetlink` level" ; "a key of a multicast group")]
+#[test_case("entries: [ read ]", "entries: [ read ], name-prefix: p-", "definition `perm`: `name-prefix` is not part of the plain `genetlink` level" ; "a key of a definition")]
+#[test_case("  - name: tiny\n", "  - name: tiny\n    attr-cnt-name: x\n", "attribute set `tiny`: `attr-cnt-name` is not part of the plain `genetlink` level" ; "a key of a set")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { unterminated-ok: true } }", "attribute `tiny.name`: `checks: unterminated-ok` is not part of the plain `genetlink` level" ; "a key of an attribute")]
+#[test_case("operations:\n  list:", "operations:\n  enum-model: directional\n  list:", "operations: `enum-model: directional` is not part of the plain `genetlink` level" ; "a key of the operations")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., value: 3,", "operations: `get` has the value 3, but the plain `genetlink` level gives it 1" ; "an operation value that makes a gap")]
+#[test_case("{ name: id, type: u32 }", "{ name: i.d, type: u32 }", "attribute `tiny.i.d`: `i.d` cannot be part of a C identifier" ; "a name with a dot")]
+#[test_case("entries: [ read ]", "entries: [ read ], header: linux/x.h", "definition `perm`: a definition with a `header` is not supported" ; "a definition from a header")]
+#[test_case("entries: [ read ]", "entries: [ read ], scope: kernel", "definition `perm`: a definition out of the uAPI scope is not supported" ; "a definition of the kernel scope")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: const }", "definition `perm`: a `const` with no `value` is not supported" ; "a const with no value")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [] }", "definition `perm`: an enum with no entries is not supported" ; "an enum with no entries")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, value-start: one, entries: [ a ] }", "definition `perm`: a named `value-start` is not supported" ; "a named value start")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: a, value: 4294967296 } ] }", "definition `perm`: an entry value is 4294967296, outside -2147483648..=2147483647" ; "an entry value out of range")]
+#[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  list:", "operations: a separate enum for notifications is not supported" ; "a separate notification enum")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
@@ -48,6 +63,13 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: indexed-array, sub-type: u32 }", "attribute `tiny.id`: this attribute type in a policy is not supported" ; "a type that a policy does not support")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: tiny }", "attribute set `tiny` nests itself" ; "a set that nests itself")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: get }", "two policies have the name `tiny_get_nl_policy`" ; "two policies with one name")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { flags-mask: get } }", "attribute `tiny.id`: no flags definition `get`" ; "a mask that names no flags")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { flags-mask: perm, max: 3 } }", "attribute `tiny.id`: `flags-mask` with `min` or `max` is not supported" ; "a mask with a bound")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: s32, checks: { flags-mask: perm } }", "attribute `tiny.id`: the check `flags-mask` does not apply to this attribute type" ; "a mask on a signed type")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: binary, checks: { exact-len: 4, min-len: 2 } }", "attribute `tiny.name`: `exact-len` with `min-len` or `max-len` is not supported" ; "an exact length with a bound")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: nest, checks: { max: 1 } }", "attribute `tiny.name`: the check `max` does not apply to this attribute type" ; "a check on a nest")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
