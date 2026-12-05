@@ -431,8 +431,12 @@ const SHAPES: [&str; 9] = [
     "get-id", "9get", "_get", "x", "X", "GET", "Get", "gEt", "get_id",
 ];
 
-const DOCS: [&str; 12] = [
+const DOCS: [&str; 16] = [
     "A plain doc.",
+    "\0",
+    "a\x01b",
+    "a\x0cb",
+    "a\rb",
     "*/",
     "/*",
     "*",
@@ -487,12 +491,16 @@ fn doc() -> impl Strategy<Value = String> + Clone {
 }
 
 fn quoted(x: &str) -> String {
-    format!(
-        "\"{}\"",
-        x.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n")
-    )
+    let body: String = x
+        .chars()
+        .map(|c| match c {
+            '\\' | '"' => format!("\\{c}"),
+            c if c.is_ascii_control() => format!("\\x{:02x}", u32::from(c)),
+            c => c.to_string(),
+        })
+        .collect();
+
+    format!("\"{body}\"")
 }
 
 #[derive(Clone, Debug)]
