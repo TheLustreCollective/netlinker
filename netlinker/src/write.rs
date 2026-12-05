@@ -19,6 +19,7 @@ fn pad(buf: &mut Vec<u8>) {
     buf.resize(align(buf.len()), 0);
 }
 
+#[inline]
 pub fn put(buf: &mut Vec<u8>, kind: u16, payload: &[u8]) -> Result<(), Fault> {
     buf.extend_from_slice(&header(payload.len() + ATTR_HEADER, kind)?);
     buf.extend_from_slice(payload);

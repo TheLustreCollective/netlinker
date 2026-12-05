@@ -55,6 +55,11 @@ impl<T: Transport> Client<T> {
         &self.transport
     }
 
+    /// Gives back the transport, for example to finish a recording.
+    pub fn into_transport(self) -> T {
+        self.transport
+    }
+
     /// Sends a `do` request with the ack flag and gives its reply after the ack.
     ///
     /// It can return an error of a dump that the caller left, as [`Client::dump`] says.

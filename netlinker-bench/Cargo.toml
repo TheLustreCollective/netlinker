@@ -10,6 +10,7 @@ version.workspace = true
 [features]
 hotpath-alloc = ["hotpath/hotpath-alloc"]
 hotpath-callgrind = ["hotpath/hotpath-callgrind"]
+replay = ["netlinker/replay"]
 
 [dependencies]
 hotpath.workspace = true
@@ -26,6 +27,10 @@ serde_json.workspace = true
 [[bench]]
 harness = false
 name = "decode"
+
+[[test]]
+name = "replay"
+required-features = ["replay"]
 
 [lints]
 workspace = true

@@ -8,7 +8,9 @@ The runtime for the generic netlink code that
 With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
-transport for Linux.
+transport for Linux. The `record` feature adds a session recorder for Linux,
+and the `replay` feature replays a recorded session on any OS. The `capture`
+feature turns on both, for tests.
 
 ```sh
 cargo add netlinker --features transport
@@ -138,6 +140,84 @@ with the errno.
 
 The client has one owner and starts no task. On another OS the feature adds
 nothing, so the crate builds there with all features on.
+
+## Record and replay
+
+With the `record` feature on Linux, `Record` wraps a transport and writes the
+session to a Tokio `AsyncWrite` sink you pass in. Each datagram goes to the sink
+as it passes, so nothing is kept in memory. `Record::start` writes the capture
+header. `Record::finish` flushes the sink and hands back the transport and the
+sink. If a write to the sink fails, the request in progress returns
+`Error::Sink`. After that, the recorder refuses every later call with the same
+`Error::Sink`, `finish` too, because the capture isn't complete. If you drop a
+request while it writes to the sink, you get `Error::Sink` with `WriteZero`.
+Transport errors aren't recorded.
+
+The scripted `Replay` needs no feature. The `replay` feature adds
+`Replay::from_capture`, which replays a recorded capture on any OS, and the
+errors only a capture can raise: `Error::Magic`, `Error::CaptureVersion`,
+`Error::Direction` and `Error::Diverged`. Turn on `capture` for both sides, for
+tests only:
+
+```sh
+cargo add --dev netlinker --features capture
+```
+
+If you only need one side, turn on `record` or `replay` instead.
+
+`Error::Diverged` carries two owned datagrams, and that changes the layout of
+`Error` enough to slow every decode down. With `replay` off, `Error` doesn't
+have those variants and a decode costs what it did before. The `record` feature
+doesn't slow a decode down.
+
+The replay answers each request with the datagrams that came back after the
+recorded request, up to the next one. It shares the capture's bytes (no copy if
+you pass an `Arc<[u8]>`) and copies one datagram into the buffer on each read.
+A live request has to match the recorded one, apart from the sequence number in
+its netlink header. If it doesn't, the request fails with `Error::Diverged`,
+which holds the offset of the first byte that differs and both datagrams. Reply
+messages that carry the recorded sequence number get the live request's
+sequence number instead.
+
+```rust,ignore
+use netlinker::{Client, Record, Replay};
+
+let socket = Client::connect()?.into_transport();
+let file = tokio::fs::File::create("session.nlcp").await?;
+let mut genl = Client::new(Record::start(socket, file).await?);
+
+genl.call(&GetDoRequest { id: 7 }).await?;
+
+let (_, file) = genl.into_transport().finish().await?;
+
+let mut genl = Client::new(Replay::from_capture(std::fs::read("session.nlcp")?)?);
+let device = genl.call(&GetDoRequest { id: 7 }).await?;
+```
+
+On Linux, the [capture example](https://github.com/TheLustreCollective/netlinker/blob/main/examples/examples/capture.rs)
+records a session over a scripted `Replay` and replays it:
+`cargo run --example capture`.
+
+A capture holds every byte the kernel sent: names, addresses, the state of the
+machine. Treat a capture from a real machine as private data.
+
+A capture is a 5-byte header, then one entry per datagram:
+
+| bytes | holds |
+| --- | --- |
+| 4 | the magic `NLCP` |
+| 1 | the format version, 1 |
+| 1 | the direction of the entry: 1 sent, 2 received |
+| 4 | the length of the datagram, big endian |
+| length | the datagram, with all its headers, as the transport saw it |
+
+The datagrams keep the byte order of the machine that recorded them, because
+netlink is native endian. A received datagram can hold more than one message.
+Bad magic is `Error::Magic`, any other version is `Error::CaptureVersion`, and
+any other direction byte is `Error::Direction`. A capture that was cut short
+still replays its whole entries. The first request or read past the cut gives
+`Error::Transport` with `UnexpectedEof`, the same as a script that runs out. A
+capture shorter than its header is `Error::Truncated`.
 
 ## Errors
 

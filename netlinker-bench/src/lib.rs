@@ -1,4 +1,6 @@
 pub mod counts;
+#[cfg(feature = "replay")]
+pub mod replay;
 
 use netlinker::{Decode, Encode, Error};
 use netlinker_fixtures::{
