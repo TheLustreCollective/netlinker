@@ -37,7 +37,7 @@ jobs:
         with:
           # A job that publishes builds nothing from a cache that other runs wrote.
           cache: false
-      - run: cargo test --locked --all-features -p netlinker -p netlinker-build
+      - run: cargo test --locked --all-features -p netlinker -p netlinker-build -p netlinker-c
       - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
