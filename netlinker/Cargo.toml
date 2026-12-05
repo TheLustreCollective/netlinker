@@ -18,6 +18,7 @@ transport = ["dep:libc", "dep:netlink-sys", "dep:tokio"]
 
 [dependencies]
 thiserror.workspace = true
+tokio = { workspace = true, optional = true, features = ["io-util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true, optional = true }

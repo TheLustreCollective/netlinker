@@ -5,6 +5,8 @@ mod capture;
 mod client;
 mod error;
 mod family;
+#[cfg(feature = "transport")]
+mod record;
 mod replay;
 mod slot;
 #[cfg(all(feature = "transport", target_os = "linux"))]
@@ -12,6 +14,8 @@ mod socket;
 mod wire;
 mod write;
 
+#[cfg(feature = "transport")]
+pub use crate::record::Record;
 #[cfg(all(feature = "transport", target_os = "linux"))]
 pub use crate::socket::{Socket, SocketOptions};
 pub use crate::{

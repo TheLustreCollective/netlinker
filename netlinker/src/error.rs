@@ -124,6 +124,12 @@ pub enum Error {
         recorded: Vec<u8>,
         live: Vec<u8>,
     },
+    /// The sink of a recording failed. `errno` is the OS error when there is one.
+    #[error("capture sink: {kind}{}", os(*errno))]
+    Sink {
+        kind: std::io::ErrorKind,
+        errno: Option<i32>,
+    },
 }
 
 fn text(x: Option<&str>) -> String {
