@@ -69,6 +69,9 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("operations:", "mcast-groups: { list: [ { name: m }, { name: m } ] }\noperations:", "multicast groups: multicast group `m` occurs more than once" ; "two multicast groups with one name")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - { name: get, subset-of: inner, attributes: [ { name: id } ] }\n  - { name: inner, subset-of: tiny, attributes: [ { name: id } ] }\n", "attribute set `get`: no attribute set `inner`" ; "a subset of a later subset")]
 #[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  list:", "operations: a separate enum for notifications is not supported" ; "a separate notification enum")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int\n    attributes:", "attribute set `get`: the C name `int` is a keyword of C; choose another name" ; "a set enum that is a keyword")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: while\n  list:", "the operations: the C name `while` is a keyword of C; choose another name" ; "a command enum that is a keyword")]
+#[test_case("tiny\ndoc: A tiny family.\ndefinitions:\n  - { name: perm", "thread\ndoc: A tiny family.\ndefinitions:\n  - { name: local", "definition `local`: the C name `thread_local` is a keyword of C; choose another name" ; "a definition enum that is a keyword")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
@@ -103,6 +106,9 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '?"??\?' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\\"\\?\\?\\\\\\?\"" ; "a question mark at each edge and next to each escape")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: flags, entries: [ max ] }", Output::Uapi, "\tTINY_PERM_MAX = 1," ; "an entry with the name of a max that is not written")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: top, value: 2147483646 } ], render-max: true }", Output::Uapi, "\t__TINY_PERM_MAX," ; "the largest count")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: interval\n    attributes:", Output::Uapi, "enum interval {" ; "an enum that starts with a keyword")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int-x\n    attributes:", Output::Uapi, "enum int_x {" ; "an enum that holds a keyword")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: INT\n  list:", Output::Uapi, "enum INT {" ; "a keyword in upper case")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)
