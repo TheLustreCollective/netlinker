@@ -8,8 +8,8 @@ The runtime for the generic netlink code that
 With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
-transport for Linux and a recorder of sessions for each OS. The `capture`
-feature adds the replay of a recorded session, for tests.
+transport for Linux, and a session recorder that works on every OS. The
+`capture` feature replays a recorded session in tests.
 
 ```sh
 cargo add netlinker --features transport
@@ -142,33 +142,34 @@ only `Record`, so the crate builds there with all features on.
 
 ## Record and replay
 
-With the `transport` feature, `Record` wraps a transport and records the
-session to a Tokio `AsyncWrite` sink that you give. It appends each datagram to
-the sink as the datagram passes, and keeps no log in memory. `Record::start`
-writes the header of the capture. `Record::finish` flushes the sink and gives
-back the transport and the sink. A write error of the sink is `Error::Sink`,
-the result of the request that was in progress. A transport error is not
-recorded.
+With the `transport` feature, `Record` wraps a transport and writes the session
+to a Tokio `AsyncWrite` sink you pass in. Each datagram goes to the sink as it
+passes, so nothing is kept in memory. `Record::start` writes the capture
+header. `Record::finish` flushes the sink and hands back the transport and the
+sink. If a write to the sink fails, the request in progress returns
+`Error::Sink`. Transport errors aren't recorded.
 
-`Replay::from_capture` needs the `capture` feature, and so do the errors that
-only a capture can give: `Error::Magic`, `Error::CaptureVersion`,
-`Error::Direction` and `Error::Diverged`. Turn it on for the tests only:
+`Replay::from_capture` needs the `capture` feature. So do the errors only a
+capture can raise: `Error::Magic`, `Error::CaptureVersion`, `Error::Direction`
+and `Error::Diverged`. Turn it on for tests only:
 
 ```sh
 cargo add --dev netlinker --features capture
 ```
 
-With the feature off, `Error` has no such variant, and a decode costs no more
-than without the replay. `Record` needs only `transport`.
+`Error::Diverged` carries two owned datagrams, and that changes the layout of
+`Error` enough to slow every decode down. With the feature off, `Error` doesn't
+have those variants and a decode costs what it did before. `Record` only needs
+`transport`.
 
-The replay answers each request with
-the datagrams that were received after the recorded request, up to the next
-one. It shares the bytes of the capture, with no copy when you give an
-`Arc<[u8]>`, and copies one datagram into the buffer of each read. A live
-request must be equal to the recorded one, apart from the sequence number of
-its netlink header. Else the request gives `Error::Diverged`, with the first
-byte that differs and the two datagrams. Each message of a reply that has the
-recorded sequence number gets the sequence number of the live request.
+The replay answers each request with the datagrams that came back after the
+recorded request, up to the next one. It shares the capture's bytes (no copy if
+you pass an `Arc<[u8]>`) and copies one datagram into the buffer on each read.
+A live request has to match the recorded one, apart from the sequence number in
+its netlink header. If it doesn't, the request fails with `Error::Diverged`,
+which holds the offset of the first byte that differs and both datagrams. Reply
+messages that carry the recorded sequence number get the live request's
+sequence number instead.
 
 ```rust,ignore
 use netlinker::{Client, Record, Replay};
@@ -189,10 +190,10 @@ The [capture example](https://github.com/TheLustreCollective/netlinker/blob/main
 records a session over a scripted `Replay` and replays it:
 `cargo run --example capture`.
 
-A capture holds each byte that the kernel sent, such as names, addresses and
-the state of the machine. Treat a capture of a real machine as private data.
+A capture holds every byte the kernel sent: names, addresses, the state of the
+machine. Treat a capture from a real machine as private data.
 
-A capture is a header of 5 bytes, then one entry for each datagram:
+A capture is a 5-byte header, then one entry per datagram:
 
 | bytes | holds |
 | --- | --- |
@@ -204,10 +205,10 @@ A capture is a header of 5 bytes, then one entry for each datagram:
 
 The datagrams keep the byte order of the machine that recorded them, because
 netlink is native endian. A received datagram can hold more than one message.
-Bad magic is `Error::Magic`, another version is `Error::CaptureVersion`, and
-another direction byte is `Error::Direction`. A capture cut short replays its
-whole entries, and the first request or read past the cut gives
-`Error::Transport` with `UnexpectedEof`, as a script that runs out does. A
+Bad magic is `Error::Magic`, any other version is `Error::CaptureVersion`, and
+any other direction byte is `Error::Direction`. A capture that was cut short
+still replays its whole entries. The first request or read past the cut gives
+`Error::Transport` with `UnexpectedEof`, the same as a script that runs out. A
 capture shorter than its header is `Error::Truncated`.
 
 ## Errors
