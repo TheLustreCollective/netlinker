@@ -41,8 +41,6 @@ pub enum Error {
         second: String,
         name: String,
     },
-    #[error("two attribute sets have the name `{name}`")]
-    SetName { name: String },
     #[error("{place}: {construct} is not supported")]
     Unsupported {
         place: String,

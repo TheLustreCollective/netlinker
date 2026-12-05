@@ -68,8 +68,10 @@ names its place: another `protocol`, a key that the plain schema does not have
 `unterminated-ok`, `c-family-name`), and an explicit `value` of an attribute or
 an operation that makes a gap or a 0. The values stop at 16383 for an attribute
 and at 65535 for an operation, so an entry after the largest value is an error.
-Two attribute sets with one name are an error, and so are two names that give
-one C name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
+A name that occurs more than once in one list of the spec is an error (an
+attribute set, an attribute of a set, an operation, a definition, an entry of a
+definition, a multicast group), and so are two different names that give one C
+name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
 in an enum with `render-max`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum value
