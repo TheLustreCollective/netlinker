@@ -13,7 +13,7 @@ hotpath-callgrind = ["hotpath/hotpath-callgrind"]
 
 [dependencies]
 hotpath.workspace = true
-netlinker = { path = "../netlinker" }
+netlinker = { path = "../netlinker", features = ["capture"] }
 netlinker-fixtures = { path = "../netlinker-fixtures" }
 serde.workspace = true
 thiserror.workspace = true

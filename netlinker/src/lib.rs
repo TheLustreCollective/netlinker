@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod attrs;
+#[cfg(any(feature = "capture", feature = "transport"))]
 mod capture;
 mod client;
 mod error;

@@ -8,7 +8,8 @@ The runtime for the generic netlink code that
 With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
-transport for Linux and a recorder of sessions for each OS.
+transport for Linux and a recorder of sessions for each OS. The `capture`
+feature adds the replay of a recorded session, for tests.
 
 ```sh
 cargo add netlinker --features transport
@@ -149,7 +150,18 @@ back the transport and the sink. A write error of the sink is `Error::Sink`,
 the result of the request that was in progress. A transport error is not
 recorded.
 
-`Replay::from_capture` needs no feature. The replay answers each request with
+`Replay::from_capture` needs the `capture` feature, and so do the errors that
+only a capture can give: `Error::Magic`, `Error::CaptureVersion`,
+`Error::Direction` and `Error::Diverged`. Turn it on for the tests only:
+
+```sh
+cargo add --dev netlinker --features capture
+```
+
+With the feature off, `Error` has no such variant, and a decode costs no more
+than without the replay. `Record` needs only `transport`.
+
+The replay answers each request with
 the datagrams that were received after the recorded request, up to the next
 one. It shares the bytes of the capture, with no copy when you give an
 `Arc<[u8]>`, and copies one datagram into the buffer of each read. A live

@@ -107,15 +107,19 @@ pub enum Error {
     /// The request is longer than the 32-bit length of a netlink message.
     #[error("a request of {len} bytes does not fit in a netlink message")]
     Oversize { len: usize },
+    #[cfg(feature = "capture")]
     /// The bytes do not start with the magic of a capture.
     #[error("the bytes are not a netlink capture")]
     Magic,
+    #[cfg(feature = "capture")]
     /// A capture in a format version that this crate does not read.
     #[error("capture format version {version} is not known")]
     CaptureVersion { version: u8 },
+    #[cfg(feature = "capture")]
     /// A capture entry with a direction byte other than 1 (sent) or 2 (received).
     #[error("capture entry at byte {at}: direction {byte} is not known")]
     Direction { at: usize, byte: u8 },
+    #[cfg(feature = "capture")]
     /// A live request that is not the recorded one. `at` is the first byte that
     /// differs, in the two whole datagrams.
     #[error("the request differs from the recorded request at byte {at}")]
@@ -124,6 +128,7 @@ pub enum Error {
         recorded: Vec<u8>,
         live: Vec<u8>,
     },
+    #[cfg(feature = "transport")]
     /// The sink of a recording failed. `errno` is the OS error when there is one.
     #[error("capture sink: {kind}{}", os(*errno))]
     Sink {
