@@ -205,7 +205,8 @@ netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE
 
 `--check` writes nothing. It names each file that differs and exits 1. An
 error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
-family header are the options above; `--check` uses them too.
+family header are the options above; `--check` uses them too. A setting of the
+family header needs `--family`; without it the tool stops with a usage error.
 
 ## Tests need a C compiler
 

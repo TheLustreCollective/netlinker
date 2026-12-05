@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+use test_case::test_case;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample.yaml");
 
@@ -143,4 +144,34 @@ fn check_of_the_family_header_uses_the_settings() {
     .map(|x| x.status.code());
 
     assert_eq!(codes, [Some(0), Some(0), Some(1)]);
+}
+
+#[test_case(&["--validate-guard", "HAVE_GENL_VALIDATE"] ; "the validate guard")]
+#[test_case(&["--resv-start-op-guard", "HAVE_GENL_RESV_START_OP"] ; "the resv_start_op guard")]
+#[test_case(&["--parallel-ops"] ; "parallel ops")]
+#[test_case(&["--netnsok"] ; "netnsok")]
+fn a_setting_of_the_family_header_requires_the_family_header(setting: &[&str]) {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--uapi")
+        .arg(dir("cli-requires").join("relay.h"))
+        .args(setting)
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --family <FAMILY>"
+                .to_owned()
+        )
+    );
 }
