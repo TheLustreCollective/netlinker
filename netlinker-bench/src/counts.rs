@@ -10,16 +10,25 @@ pub enum Id {
     DecodeStat,
     DecodeGet,
     EncodeSet,
+    ReplayTen,
+    ReplayThousand,
 }
 
 impl Id {
-    pub const ALL: [Self; 3] = [Self::DecodeStat, Self::DecodeGet, Self::EncodeSet];
+    pub const ALL: [Self; 5] = [
+        Self::DecodeStat,
+        Self::DecodeGet,
+        Self::EncodeSet,
+        Self::ReplayTen,
+        Self::ReplayThousand,
+    ];
 
     fn routine(self) -> &'static str {
         match self {
             Self::DecodeStat => "netlinker_bench::routine::decode_stat",
             Self::DecodeGet => "netlinker_bench::routine::decode_get",
             Self::EncodeSet => "netlinker_bench::routine::encode_set",
+            Self::ReplayTen | Self::ReplayThousand => "netlinker_bench::routine::replay",
         }
     }
 
@@ -27,6 +36,7 @@ impl Id {
         match self {
             Self::DecodeStat | Self::EncodeSet => 0,
             Self::DecodeGet => 3,
+            Self::ReplayTen | Self::ReplayThousand => 9,
         }
     }
 }
@@ -37,6 +47,8 @@ impl fmt::Display for Id {
             Self::DecodeStat => "decode/stat",
             Self::DecodeGet => "decode/get",
             Self::EncodeSet => "encode/set",
+            Self::ReplayTen => "replay/10",
+            Self::ReplayThousand => "replay/1000",
         })
     }
 }

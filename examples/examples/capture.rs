@@ -40,7 +40,7 @@ async fn main() -> Result<(), Error> {
 
     println!("the capture holds {} bytes", capture.len());
 
-    let mut genl = Client::new(Replay::from_capture(&capture)?);
+    let mut genl = Client::new(Replay::from_capture(capture)?);
 
     println!("replayed: zone 1 is {:?}", name(&mut genl).await?);
 

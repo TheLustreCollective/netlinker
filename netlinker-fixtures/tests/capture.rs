@@ -187,7 +187,7 @@ async fn a_sink_error_reaches_the_caller(room: usize) {
 #[tokio::test]
 async fn a_changed_request_names_the_first_byte_that_differs() {
     let bytes = capture(&tapped().await);
-    let mut client = Client::new(Replay::from_capture(&bytes).unwrap());
+    let mut client = Client::new(Replay::from_capture(bytes).unwrap());
 
     assert!(matches!(
         client.call(&PeerDoRequest { peer: "b" }).await,
@@ -206,7 +206,7 @@ async fn only_the_replies_of_the_request_take_its_live_sequence_number() {
         .concat()
     };
     let bytes = capture(&[(SENT, request(1)), (RECEIVED, reply(1))]);
-    let mut kernel = Replay::from_capture(&bytes).unwrap();
+    let mut kernel = Replay::from_capture(bytes).unwrap();
     let mut buf = vec![];
 
     kernel.send(&request(7)).await.unwrap();
@@ -219,7 +219,7 @@ async fn only_the_replies_of_the_request_take_its_live_sequence_number() {
 async fn a_reply_before_the_first_request_is_read_first() {
     let first = message(ERROR, 0, 1, &[0; 4]);
     let bytes = capture(&[(RECEIVED, first.clone())]);
-    let mut kernel = Replay::from_capture(&bytes).unwrap();
+    let mut kernel = Replay::from_capture(bytes).unwrap();
     let mut buf = vec![];
 
     kernel.recv(&mut buf).await.unwrap();
@@ -237,7 +237,7 @@ fn a_damaged_capture_names_its_fault(at: usize, byte: u8, fault: Error) {
         *x = byte;
     }
 
-    assert_eq!(Replay::from_capture(&bytes).err(), Some(fault));
+    assert_eq!(Replay::from_capture(bytes).err(), Some(fault));
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn a_recorded_request_shorter_than_its_header_is_an_error() {
     let bytes = capture(&[(SENT, vec![0; 4])]);
 
     assert_eq!(
-        Replay::from_capture(&bytes).err(),
+        Replay::from_capture(bytes).err(),
         Some(Error::Truncated {
             set: "recorded request",
             need: 16,

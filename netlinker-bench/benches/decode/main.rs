@@ -2,12 +2,13 @@ use clap::Parser as _;
 use hotpath::{Format, HotpathGuardBuilder, json::JsonReport};
 use netlinker_bench::{
     counts::{self, Error as CountError, ITERATIONS, Id, Unit},
-    get, routine, set, stat,
+    get, routine, session, set, stat,
 };
 use std::{
     hint::black_box,
     path::{Path, PathBuf},
     process::{Command, ExitCode, ExitStatus},
+    sync::Arc,
 };
 
 #[global_allocator]
@@ -21,6 +22,8 @@ enum Error {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Netlink(#[from] netlinker::Error),
     #[error(
         "this build counts nothing: build it with the feature hotpath-alloc or hotpath-callgrind"
     )]
@@ -57,7 +60,16 @@ impl Report {
     }
 }
 
-fn run(id: Id, report: &Report) {
+fn replay(report: &Report, requests: usize) -> Result<(), Error> {
+    let x = session(requests)?;
+    let request = set();
+
+    report.measure(|| (Arc::clone(&x), &request, requests), routine::replay);
+
+    Ok(())
+}
+
+fn run(id: Id, report: &Report) -> Result<(), Error> {
     match id {
         Id::DecodeStat => {
             let x = stat();
@@ -74,7 +86,11 @@ fn run(id: Id, report: &Report) {
 
             report.measure(|| (&x, Vec::with_capacity(256)), routine::encode_set);
         }
+        Id::ReplayTen => replay(report, 10)?,
+        Id::ReplayThousand => replay(report, 1000)?,
     }
+
+    Ok(())
 }
 
 fn counter() -> Result<Unit, Error> {
@@ -184,11 +200,7 @@ fn main() -> ExitCode {
 
             Ok(())
         }
-        Args::Run { id, report } => {
-            run(id, &Report(report));
-
-            Ok(())
-        }
+        Args::Run { id, report } => run(id, &Report(report)),
         Args::Counts { out, callgrind } => counts(&out, callgrind.as_deref()),
     };
 

@@ -151,11 +151,12 @@ recorded.
 
 `Replay::from_capture` needs no feature. The replay answers each request with
 the datagrams that were received after the recorded request, up to the next
-one. A live request must be equal to the recorded one, apart from the sequence
-number of its netlink header. Else the request gives `Error::Diverged`, with
-the first byte that differs and the two datagrams. Each message of a reply
-that has the recorded sequence number gets the sequence number of the live
-request.
+one. It shares the bytes of the capture, with no copy when you give an
+`Arc<[u8]>`, and copies one datagram into the buffer of each read. A live
+request must be equal to the recorded one, apart from the sequence number of
+its netlink header. Else the request gives `Error::Diverged`, with the first
+byte that differs and the two datagrams. Each message of a reply that has the
+recorded sequence number gets the sequence number of the live request.
 
 ```rust,ignore
 use netlinker::{Client, Record, Replay};
@@ -168,7 +169,7 @@ genl.call(&GetDoRequest { id: 7 }).await?;
 
 let (_, file) = genl.into_transport().finish().await?;
 
-let mut genl = Client::new(Replay::from_capture(&std::fs::read("session.nlcp")?)?);
+let mut genl = Client::new(Replay::from_capture(std::fs::read("session.nlcp")?)?);
 let device = genl.call(&GetDoRequest { id: 7 }).await?;
 ```
 

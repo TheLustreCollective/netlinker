@@ -2,10 +2,10 @@ use crate::Error;
 
 pub(crate) const MAGIC: [u8; 4] = *b"NLCP";
 pub(crate) const VERSION: u8 = 1;
-const HEAD: usize = MAGIC.len() + 1;
+pub(crate) const HEAD: usize = MAGIC.len() + 1;
 const ENTRY: usize = 5;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Direction {
     Sent,
     Received,
@@ -32,18 +32,18 @@ impl From<Direction> for u8 {
     }
 }
 
-pub(crate) struct Entries<'a> {
-    rest: &'a [u8],
-    at: usize,
+pub(crate) struct Entry<'a> {
+    pub(crate) direction: Direction,
+    pub(crate) datagram: &'a [u8],
+    pub(crate) next: usize,
 }
 
-pub(crate) fn entries(bytes: &[u8]) -> Result<Entries<'_>, Error> {
-    let ([m0, m1, m2, m3, version], rest) =
-        bytes.split_first_chunk::<HEAD>().ok_or(Error::Truncated {
-            set: "capture",
-            need: HEAD,
-            have: bytes.len(),
-        })?;
+pub(crate) fn head(bytes: &[u8]) -> Result<(), Error> {
+    let [m0, m1, m2, m3, version] = bytes.first_chunk::<HEAD>().ok_or(Error::Truncated {
+        set: "capture",
+        need: HEAD,
+        have: bytes.len(),
+    })?;
 
     if [*m0, *m1, *m2, *m3] != MAGIC {
         return Err(Error::Magic);
@@ -53,31 +53,23 @@ pub(crate) fn entries(bytes: &[u8]) -> Result<Entries<'_>, Error> {
         return Err(Error::CaptureVersion { version: *version });
     }
 
-    Ok(Entries { rest, at: HEAD })
+    Ok(())
 }
 
-impl<'a> Iterator for Entries<'a> {
-    type Item = Result<(Direction, &'a [u8]), Error>;
+pub(crate) fn entry(bytes: &[u8], at: usize) -> Option<Result<Entry<'_>, Error>> {
+    let (byte, rest) = bytes.get(at..)?.split_first()?;
 
-    fn next(&mut self) -> Option<Self::Item> {
-        let (byte, rest) = self.rest.split_first()?;
+    let Ok(direction) = Direction::try_from(*byte) else {
+        return Some(Err(Error::Direction { at, byte: *byte }));
+    };
 
-        let Ok(direction) = Direction::try_from(*byte) else {
-            self.rest = &[];
+    let (len, rest) = rest.split_first_chunk::<4>()?;
+    let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
+    let datagram = rest.get(..len)?;
 
-            return Some(Err(Error::Direction {
-                at: self.at,
-                byte: *byte,
-            }));
-        };
-
-        let (len, rest) = rest.split_first_chunk::<4>()?;
-        let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
-        let datagram = rest.get(..len)?;
-
-        self.rest = rest.get(len..)?;
-        self.at = self.at.saturating_add(ENTRY + len);
-
-        Some(Ok((direction, datagram)))
-    }
+    Some(Ok(Entry {
+        direction,
+        datagram,
+        next: at.saturating_add(ENTRY + len),
+    }))
 }

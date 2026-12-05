@@ -1,6 +1,9 @@
 use hotpath::json::JsonReport;
 use insta::assert_snapshot;
-use netlinker_bench::counts::{Bmf, Id, Unit, allocations, bmf, count, gate};
+use netlinker_bench::{
+    counts::{Bmf, Id, Unit, allocations, bmf, count, gate},
+    routine, session, set,
+};
 
 fn committed() -> Bmf {
     serde_json::from_str(include_str!("../benches/decode/counts.json"))
@@ -48,6 +51,24 @@ fn a_reply_without_a_list_and_a_request_allocate_nothing() {
         .collect();
 
     assert_eq!(zero, [Id::DecodeStat, Id::EncodeSet]);
+}
+
+#[test]
+fn a_replay_allocates_the_same_for_ten_and_a_thousand_requests() {
+    let x = committed();
+
+    assert_eq!(
+        allocations(&x, Id::ReplayTen),
+        allocations(&x, Id::ReplayThousand)
+    );
+}
+
+#[test]
+fn a_replay_of_a_session_answers_each_request() {
+    assert_eq!(
+        session(1000).and_then(|x| routine::replay((x, &set(), 1000))),
+        Ok(())
+    );
 }
 
 fn report() -> JsonReport {

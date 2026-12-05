@@ -1,13 +1,13 @@
 use crate::{
     Encode, Error, Transport,
-    capture::{Direction, entries},
+    capture::{Direction, Entry, HEAD, entry, head},
     put, put_str,
     wire::{
         ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, GENL_HEADER, HEADER,
         MULTI, Open, frame,
     },
 };
-use std::{collections::VecDeque, ops::Range};
+use std::{collections::VecDeque, ops::Range, sync::Arc};
 
 const SEQ: Range<usize> = 8..12;
 
@@ -15,19 +15,8 @@ enum Answer {
     Family(u16),
     Reply(Vec<u8>),
     Ack,
-    Error {
-        errno: i32,
-        message: Option<String>,
-    },
-    Dump {
-        parts: Vec<Vec<Vec<u8>>>,
-        done: u16,
-    },
-    Recorded {
-        request: Vec<u8>,
-        seq: u32,
-        replies: Vec<Vec<u8>>,
-    },
+    Error { errno: i32, message: Option<String> },
+    Dump { parts: Vec<Vec<Vec<u8>>>, done: u16 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,12 +33,20 @@ pub struct Sent {
 }
 
 #[derive(Default)]
-/// A [`Transport`] for tests that answers each request with the next answer of
-/// its script and keeps the requests.
+/// A [`Transport`] for tests that answers each request from a capture, then
+/// with the next answer of its script, and keeps the requests of the script.
 pub struct Replay {
+    capture: Capture,
     script: VecDeque<Answer>,
     datagrams: VecDeque<Vec<u8>>,
     requests: Vec<Sent>,
+}
+
+#[derive(Default)]
+struct Capture {
+    bytes: Arc<[u8]>,
+    at: usize,
+    seq: Option<(u32, u32)>,
 }
 
 struct To {
@@ -65,39 +62,26 @@ impl Replay {
     /// sequence number, or [`Transport::send`] gives [`Error::Diverged`]. The
     /// replies of a request get the sequence number of the live request.
     ///
+    /// The replay shares `bytes` and copies one datagram for each read. An
+    /// `Arc` passes with no copy. The replay keeps no requests, and the script
+    /// answers after the capture.
+    ///
     /// A capture cut short replays its whole entries. The first request or read
     /// past the cut gives the transport error `UnexpectedEof`, as a script that
     /// runs out does.
-    pub fn from_capture(bytes: &[u8]) -> Result<Self, Error> {
-        let mut x = Self::default();
+    pub fn from_capture(bytes: impl Into<Arc<[u8]>>) -> Result<Self, Error> {
+        let bytes = bytes.into();
 
-        for entry in entries(bytes)? {
-            let (direction, datagram) = entry?;
+        check(&bytes)?;
 
-            x.load(direction, datagram)?;
-        }
-
-        Ok(x)
-    }
-
-    fn load(&mut self, direction: Direction, datagram: &[u8]) -> Result<(), Error> {
-        match (direction, self.script.back_mut()) {
-            (Direction::Sent, _) => self.script.push_back(Answer::Recorded {
-                request: datagram.to_vec(),
-                seq: seq(datagram).ok_or(Error::Truncated {
-                    set: "recorded request",
-                    need: HEADER,
-                    have: datagram.len(),
-                })?,
-                replies: vec![],
-            }),
-            (Direction::Received, Some(Answer::Recorded { replies, .. })) => {
-                replies.push(datagram.to_vec());
-            }
-            (Direction::Received, _) => self.datagrams.push_back(datagram.to_vec()),
-        }
-
-        Ok(())
+        Ok(Self {
+            capture: Capture {
+                bytes,
+                at: HEAD,
+                seq: None,
+            },
+            ..Self::default()
+        })
     }
 
     /// Answers a family lookup with `id`.
@@ -166,30 +150,13 @@ impl Replay {
         Ok(self)
     }
 
-    /// The requests that the replay received, in order.
+    /// The requests that the script answered, in order.
     pub fn requests(&self) -> &[Sent] {
         &self.requests
     }
 
-    fn answer(&mut self, x: Answer, to: &To, live: &[u8]) -> Result<(), Error> {
+    fn answer(&mut self, x: Answer, to: &To) -> Result<(), Error> {
         match x {
-            Answer::Recorded {
-                request,
-                seq,
-                replies,
-            } => match differs(&request, live) {
-                Some(at) => Err(Error::Diverged {
-                    at,
-                    recorded: request,
-                    live: live.to_vec(),
-                }),
-                None => {
-                    self.datagrams
-                        .extend(replies.into_iter().map(|x| renumber(x, seq, to.seq)));
-
-                    Ok(())
-                }
-            },
             Answer::Family(id) => {
                 let mut payload = vec![];
 
@@ -280,10 +247,10 @@ fn differs(recorded: &[u8], live: &[u8]) -> Option<usize> {
         .or_else(|| (recorded.len() != live.len()).then(|| recorded.len().min(live.len())))
 }
 
-fn renumber(mut datagram: Vec<u8>, from: u32, to: u32) -> Vec<u8> {
+fn renumber(datagram: &mut [u8], from: u32, to: u32) {
     let mut at = 0;
 
-    while let Some(Ok(x)) = frame(&datagram, at) {
+    while let Some(Ok(x)) = frame(datagram, at) {
         let (seq, next) = (x.seq, x.next);
 
         if seq == from
@@ -294,16 +261,86 @@ fn renumber(mut datagram: Vec<u8>, from: u32, to: u32) -> Vec<u8> {
 
         at = next;
     }
-
-    datagram
 }
 
 fn exhausted() -> Error {
     std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()
 }
 
+fn check(bytes: &[u8]) -> Result<(), Error> {
+    head(bytes)?;
+
+    let mut at = HEAD;
+
+    while let Some(x) = entry(bytes, at) {
+        let x = x?;
+
+        if x.direction == Direction::Sent {
+            seq(x.datagram).ok_or(Error::Truncated {
+                set: "recorded request",
+                need: HEADER,
+                have: x.datagram.len(),
+            })?;
+        }
+
+        at = x.next;
+    }
+
+    Ok(())
+}
+
+fn next(bytes: &[u8], at: usize, direction: Direction) -> Option<Result<Entry<'_>, Error>> {
+    entry(bytes, at).filter(|x| x.as_ref().map_or(true, |x| x.direction == direction))
+}
+
+impl Capture {
+    fn send(&mut self, live: &[u8]) -> Option<Result<(), Error>> {
+        let Self { bytes, at, seq: to } = self;
+
+        next(bytes, *at, Direction::Sent).map(|x| {
+            let x = x?;
+
+            if let Some(byte) = differs(x.datagram, live) {
+                return Err(Error::Diverged {
+                    at: byte,
+                    recorded: x.datagram.to_vec(),
+                    live: live.to_vec(),
+                });
+            }
+
+            *to = seq(x.datagram).zip(seq(live));
+            *at = x.next;
+
+            Ok(())
+        })
+    }
+
+    fn recv(&mut self, buf: &mut Vec<u8>) -> Option<Result<(), Error>> {
+        let Self { bytes, at, seq } = self;
+
+        next(bytes, *at, Direction::Received).map(|x| {
+            let x = x?;
+
+            buf.clear();
+            buf.extend_from_slice(x.datagram);
+
+            if let Some((from, to)) = *seq {
+                renumber(buf, from, to);
+            }
+
+            *at = x.next;
+
+            Ok(())
+        })
+    }
+}
+
 impl Transport for Replay {
     async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+        if let Some(x) = self.capture.send(datagram) {
+            return x;
+        }
+
         let short = |need| Error::Truncated {
             set: "generic netlink request",
             need,
@@ -335,10 +372,14 @@ impl Transport for Replay {
 
         let answer = self.script.pop_front().ok_or_else(exhausted)?;
 
-        self.answer(answer, &to, datagram)
+        self.answer(answer, &to)
     }
 
     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+        if let Some(x) = self.capture.recv(buf) {
+            return x;
+        }
+
         let x = self.datagrams.pop_front().ok_or_else(exhausted)?;
 
         buf.clear();
