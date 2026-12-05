@@ -8,7 +8,7 @@ The runtime for the generic netlink code that
 With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
-transport for Linux.
+transport for Linux and a recorder of sessions for each OS.
 
 ```sh
 cargo add netlinker --features transport
@@ -137,7 +137,65 @@ A read that fails with `ENOBUFS` or another OS error is `Error::Transport`
 with the errno.
 
 The client has one owner and starts no task. On another OS the feature adds
-nothing, so the crate builds there with all features on.
+only `Record`, so the crate builds there with all features on.
+
+## Record and replay
+
+With the `transport` feature, `Record` wraps a transport and records the
+session to a Tokio `AsyncWrite` sink that you give. It appends each datagram to
+the sink as the datagram passes, and keeps no log in memory. `Record::start`
+writes the header of the capture. `Record::finish` flushes the sink and gives
+back the transport and the sink. A write error of the sink is `Error::Sink`,
+the result of the request that was in progress. A transport error is not
+recorded.
+
+`Replay::from_capture` needs no feature. The replay answers each request with
+the datagrams that were received after the recorded request, up to the next
+one. A live request must be equal to the recorded one, apart from the sequence
+number of its netlink header. Else the request gives `Error::Diverged`, with
+the first byte that differs and the two datagrams. Each message of a reply
+that has the recorded sequence number gets the sequence number of the live
+request.
+
+```rust,ignore
+use netlinker::{Client, Record, Replay};
+
+let socket = Client::connect()?.into_transport();
+let file = tokio::fs::File::create("session.nlcp").await?;
+let mut genl = Client::new(Record::start(socket, file).await?);
+
+genl.call(&GetDoRequest { id: 7 }).await?;
+
+let (_, file) = genl.into_transport().finish().await?;
+
+let mut genl = Client::new(Replay::from_capture(&std::fs::read("session.nlcp")?)?);
+let device = genl.call(&GetDoRequest { id: 7 }).await?;
+```
+
+The [capture example](https://github.com/TheLustreCollective/netlinker/blob/main/examples/examples/capture.rs)
+records a session over a scripted `Replay` and replays it:
+`cargo run --example capture`.
+
+A capture holds each byte that the kernel sent, such as names, addresses and
+the state of the machine. Treat a capture of a real machine as private data.
+
+A capture is a header of 5 bytes, then one entry for each datagram:
+
+| bytes | holds |
+| --- | --- |
+| 4 | the magic `NLCP` |
+| 1 | the format version, 1 |
+| 1 | the direction of the entry: 1 sent, 2 received |
+| 4 | the length of the datagram, big endian |
+| length | the datagram, with all its headers, as the transport saw it |
+
+The datagrams keep the byte order of the machine that recorded them, because
+netlink is native endian. A received datagram can hold more than one message.
+Bad magic is `Error::Magic`, another version is `Error::CaptureVersion`, and
+another direction byte is `Error::Direction`. A capture cut short replays its
+whole entries, and the first request or read past the cut gives
+`Error::Transport` with `UnexpectedEof`, as a script that runs out does. A
+capture shorter than its header is `Error::Truncated`.
 
 ## Errors
 
