@@ -92,6 +92,7 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, checks: { max: 1 } }", "attribute `tiny.name`: the check `max` does not apply to this attribute type" ; "a check on a nest")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
+#[test_case("attributes: [ id, name ]", "attributes: [ id, name, id ]", "operation `get`: the `do` request names the attribute `id` more than one time" ; "a request that names one attribute two times")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
@@ -109,6 +110,7 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: interval\n    attributes:", Output::Uapi, "enum interval {" ; "an enum that starts with a keyword")]
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int-x\n    attributes:", Output::Uapi, "enum int_x {" ; "an enum that holds a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: INT\n  list:", Output::Uapi, "enum INT {" ; "a keyword in upper case")]
+#[test_case("attributes: [ id, name ] } } }", "attributes: [ id, name ] }, reply: { attributes: [ id, id ] } } }", Output::Policy, "\t[TINY_A_ID] = { .type = NLA_U32, }," ; "a reply that names one attribute two times")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)
@@ -185,6 +187,7 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
 #[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
 #[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name")]
+#[test_case("dump: { request: { attributes: [ id ] }", "dump: { request: { attributes: [ id, id ] }", "operation `walk`: the `dump` request names the attribute `id` more than one time" ; "a dump request that names one attribute two times")]
 #[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "the `dump.pre` of operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
 #[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
 #[test_case("pre: walk_start", "pre: 'walk\"start'", "the `dump.pre` of operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]

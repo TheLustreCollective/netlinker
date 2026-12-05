@@ -8,6 +8,7 @@ use netlinker_build::{
     spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
 use ordermap::{OrderMap, ordermap};
+use std::collections::BTreeSet;
 
 enum Bound {
     Int(i64),
@@ -371,6 +372,19 @@ fn policy<'s>(
     })
 }
 
+fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), Error> {
+    let mut seen = BTreeSet::new();
+
+    match names.iter().find(|x| !seen.insert(x.as_str())) {
+        Some(x) => Err(Error::Repeated {
+            place,
+            mode,
+            attribute: x.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
     name: Ident,
@@ -405,6 +419,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 .ok_or_else(|| unsupported(place(), "a request with no `attribute-set`"))?;
 
             let set = x.set(set_name)?;
+
+            repeated(place(), mode, names)?;
 
             let attributes = names
                 .iter()

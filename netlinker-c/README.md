@@ -118,7 +118,9 @@ A name that occurs more than once in one list of the spec is an error (an
 attribute set, an attribute of a set, an operation, a definition, an entry of a
 definition, a multicast group), and so are two different names that give one C
 name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
-in an enum with `render-max`. The policy header checks only its own names (its
+in an enum with `render-max`. A `do` or `dump` request that names one
+attribute more than one time is an error of the policy and the family header;
+a reply can name an attribute again. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a

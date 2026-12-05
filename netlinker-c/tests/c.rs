@@ -7,7 +7,6 @@ use proptest::{
     test_runner::Config,
 };
 use std::{
-    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -724,9 +723,11 @@ fn spec() -> impl Strategy<Value = Spec> {
 }
 
 fn attributes(set: &Set, picks: &[Index]) -> String {
-    let names: BTreeSet<&str> = picks.iter().map(|x| x.get(&set.attributes).name).collect();
-
-    names.into_iter().map(quoted).collect::<Vec<_>>().join(", ")
+    picks
+        .iter()
+        .map(|x| quoted(x.get(&set.attributes).name))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Spec {

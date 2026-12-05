@@ -52,6 +52,12 @@ pub enum Error {
         "{place}: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`"
     )]
     Unvalidated { place: String },
+    #[error("{place}: the `{mode}` request names the attribute `{attribute}` more than one time")]
+    Repeated {
+        place: String,
+        mode: &'static str,
+        attribute: String,
+    },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,
