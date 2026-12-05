@@ -1,15 +1,21 @@
-use netlinker_c::{Output, Source, configure};
+use netlinker_c::{Builder, Error, Output, Source, configure};
+use proptest::{
+    collection::vec,
+    option,
+    prelude::*,
+    sample::{Index, select},
+    test_runner::Config,
+};
 use std::{
+    collections::BTreeSet,
     fs,
-    io::Write as _,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, Stdio},
 };
 use test_case::test_case;
 
-const FLAGS: [&str; 8] = [
+const FLAGS: [&str; 7] = [
     "-fsyntax-only",
-    "-std=c99",
     "-pedantic",
     "-Wall",
     "-Wextra",
@@ -18,26 +24,21 @@ const FLAGS: [&str; 8] = [
     "c",
 ];
 
-fn compiler() -> bool {
-    let found = Command::new("cc").arg("--version").output().is_ok();
+const STANDARDS: [&str; 3] = ["-std=c99", "-std=gnu11", "-std=c23"];
 
-    if !found {
-        _ = writeln!(
-            std::io::stderr(),
-            "skipped: no C compiler `cc` on this host"
-        );
-    }
-
-    found
-}
-
-fn compile(path: &Path, args: &[&str]) -> (bool, String) {
-    let x = Command::new("cc")
+fn start(compiler: &str, path: &Path, args: &[&str]) -> Child {
+    Command::new(compiler)
         .args(FLAGS)
         .args(args)
         .arg(path)
-        .output()
-        .expect("the compiler runs");
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("the C compiler `{compiler}` does not run on this host: {e}"))
+}
+
+fn finish(x: Child) -> (bool, String) {
+    let x = x.wait_with_output().expect("the compiler ends");
 
     (
         x.status.success(),
@@ -45,12 +46,22 @@ fn compile(path: &Path, args: &[&str]) -> (bool, String) {
     )
 }
 
+fn compile(compiler: &str, path: &Path, args: &[&str]) -> (bool, String) {
+    finish(start(compiler, path, args))
+}
+
+fn write(dir: &Path, files: &[(String, String)]) {
+    for (path, text) in files {
+        let path = dir.join(path);
+
+        fs::create_dir_all(path.parent().expect("a parent directory"))
+            .expect("a scratch directory");
+        fs::write(path, text).expect("a scratch file");
+    }
+}
+
 #[test]
 fn the_uapi_header_is_valid_c() {
-    if !compiler() {
-        return;
-    }
-
     let source = Source::parse("tests/sample.yaml", include_str!("sample.yaml")).unwrap();
 
     let header = configure()
@@ -62,7 +73,7 @@ fn the_uapi_header_is_valid_c() {
 
     fs::write(&path, header).unwrap();
 
-    assert_eq!(compile(&path, &[]), (true, String::new()));
+    assert_eq!(compile("cc", &path, &["-std=c99"]), (true, String::new()));
 }
 
 const NETLINK: &str = "#pragma once
@@ -73,12 +84,38 @@ const NETLINK: &str = "#pragma once
 struct nla_policy {
 \tint type;
 \tint len;
+\tint min;
+\tint max;
+\tunsigned long mask;
 \tconst struct nla_policy *nested;
 };
 
-enum { NLA_U32 = 1, NLA_NUL_STRING, NLA_NESTED };
+enum {
+\tNLA_U8 = 1,
+\tNLA_U16,
+\tNLA_U32,
+\tNLA_U64,
+\tNLA_S8,
+\tNLA_S16,
+\tNLA_S32,
+\tNLA_S64,
+\tNLA_UINT,
+\tNLA_SINT,
+\tNLA_BE16,
+\tNLA_BE32,
+\tNLA_FLAG,
+\tNLA_NUL_STRING,
+\tNLA_BINARY,
+\tNLA_NESTED,
+};
 
 #define NLA_POLICY_NESTED(p) { .type = NLA_NESTED, .nested = p }
+#define NLA_POLICY_MIN(t, n) { .type = t, .min = n }
+#define NLA_POLICY_MAX(t, n) { .type = t, .max = n }
+#define NLA_POLICY_RANGE(t, a, b) { .type = t, .min = a, .max = b }
+#define NLA_POLICY_MASK(t, m) { .type = t, .mask = m }
+#define NLA_POLICY_MIN_LEN(n) { .type = NLA_BINARY, .min = n }
+#define NLA_POLICY_EXACT_LEN(n) { .type = NLA_BINARY, .min = n, .max = n }
 ";
 
 const GENETLINK: &str = "#pragma once
@@ -124,47 +161,50 @@ struct genl_family {
 };
 ";
 
-const HOOKS: &str = "int relay_walk_start(struct netlink_callback *cb);
-int relay_walk_done(struct netlink_callback *cb);
-";
+const DEFINES: [&str; 2] = ["-DHAVE_GENL_VALIDATE", "-DHAVE_GENL_RESV_START_OP"];
 
-const MODULE: &str = "#include <relay_nl_family.h>
-
-static int relay_nl_reset_doit(struct sk_buff *skb, struct genl_info *info)
-{
-\treturn skb == NULL && info == NULL;
+fn stubs() -> Vec<(String, String)> {
+    vec![
+        ("net/netlink.h".to_owned(), NETLINK.to_owned()),
+        ("net/genetlink.h".to_owned(), GENETLINK.to_owned()),
+    ]
 }
 
-static int relay_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
-{
-\treturn skb == NULL && cb == NULL;
+fn module(family: &str) -> String {
+    let handlers = family.lines().filter_map(|x| {
+        let prototype = x.strip_prefix("static int ")?.strip_suffix(");")?;
+
+        let second = match prototype.contains("genl_info") {
+            true => "info",
+            false => "cb",
+        };
+
+        Some(format!(
+            "\nstatic int {prototype})\n{{\n\treturn skb == NULL && {second} == NULL;\n}}\n"
+        ))
+    });
+
+    let record = family.lines().find_map(|x| {
+        x.strip_prefix("static struct genl_family ")?
+            .strip_suffix(";")
+    });
+
+    let uses = record.map(|x| {
+        format!(
+            "\nunsigned int n_ops(void);\n\nunsigned int n_ops(void)\n{{\n\treturn {x}.n_ops;\n}}\n"
+        )
+    });
+
+    ["#include <family.h>\n".to_owned()]
+        .into_iter()
+        .chain(handlers)
+        .chain(uses)
+        .collect()
 }
 
-static int relay_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
-{
-\treturn skb == NULL && info == NULL;
-}
-
-static int relay_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
-{
-\treturn skb == NULL && cb == NULL;
-}
-
-unsigned int relay_n_ops(void);
-
-unsigned int relay_n_ops(void)
-{
-\treturn relay_nl_family.n_ops;
-}
-";
-
-#[test_case("with-guards", &["-DHAVE_GENL_VALIDATE", "-DHAVE_GENL_RESV_START_OP"] ; "with the guard macros defined")]
+#[test_case("with-guards", &DEFINES ; "with the guard macros defined")]
 #[test_case("without-guards", &[] ; "without the guard macros")]
 fn the_family_header_is_valid_c(name: &str, defines: &[&str]) {
-    if !compiler() {
-        return;
-    }
-
     let text = include_str!("kernel.yaml");
     let source = Source::parse("tests/kernel.yaml", text).expect("a valid spec");
 
@@ -175,39 +215,822 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str]) {
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
 
-    let files = [
-        ("net/netlink.h", NETLINK.to_owned()),
-        ("net/genetlink.h", GENETLINK.to_owned()),
-        ("relay/hooks.h", HOOKS.to_owned()),
-        (
-            "linux/relay.h",
-            builder
-                .generate(&source, Output::Uapi)
-                .expect("a uapi header"),
-        ),
-        (
-            "relay_nl_family.h",
-            builder
-                .generate(&source, Output::Family)
-                .expect("a family header"),
-        ),
-        ("module.c", MODULE.to_owned()),
-    ];
+    let family = builder
+        .generate(&source, Output::Family)
+        .expect("a family header");
 
-    for (path, text) in files {
-        let path = dir.join(path);
+    let files: Vec<_> = stubs()
+        .into_iter()
+        .chain([
+            (
+                "relay/hooks.h".to_owned(),
+                hooks(&["relay_walk_start", "relay_walk_done"]),
+            ),
+            (
+                "linux/relay.h".to_owned(),
+                builder
+                    .generate(&source, Output::Uapi)
+                    .expect("a uapi header"),
+            ),
+            ("module.c".to_owned(), module(&family)),
+            ("family.h".to_owned(), family),
+        ])
+        .collect();
 
-        fs::create_dir_all(path.parent().expect("a parent directory"))
-            .expect("a scratch directory");
-        fs::write(path, text).expect("a scratch file");
-    }
+    write(&dir, &files);
 
     let include = format!("-I{}", dir.display());
 
-    let args: Vec<&str> = [include.as_str()]
+    let args: Vec<&str> = ["-std=c99", include.as_str()]
         .into_iter()
         .chain(defines.iter().copied())
         .collect();
 
-    assert_eq!(compile(&dir.join("module.c"), &args), (true, String::new()));
+    assert_eq!(
+        compile("cc", &dir.join("module.c"), &args),
+        (true, String::new())
+    );
+}
+
+fn hooks(names: &[&str]) -> String {
+    ["#pragma once\n\nstruct netlink_callback;\n".to_owned()]
+        .into_iter()
+        .chain(
+            names
+                .iter()
+                .map(|x| format!("\nint {x}(struct netlink_callback *cb);\n")),
+        )
+        .collect()
+}
+
+const KEYWORDS: [&str; 62] = [
+    "_Alignas",
+    "_Alignof",
+    "_Atomic",
+    "_BitInt",
+    "_Bool",
+    "_Complex",
+    "_Decimal128",
+    "_Decimal32",
+    "_Decimal64",
+    "_Generic",
+    "_Imaginary",
+    "_Noreturn",
+    "_Static_assert",
+    "_Thread_local",
+    "__attribute__",
+    "__int128",
+    "alignas",
+    "alignof",
+    "asm",
+    "auto",
+    "bool",
+    "break",
+    "case",
+    "char",
+    "const",
+    "constexpr",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "nullptr",
+    "register",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "static_assert",
+    "struct",
+    "switch",
+    "thread_local",
+    "true",
+    "typedef",
+    "typeof",
+    "typeof_unqual",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+];
+
+const KEYWORD_SPEC: &str = "name: tiny
+doc: A tiny family.
+definitions:
+  - { name: perm, type: enum, entries: [ read ] }
+attribute-sets:
+  - name: tiny
+    enum-name: SET
+    attributes:
+      - { name: id, type: u32 }
+operations:
+  enum-name: COMMANDS
+  list:
+    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }
+    - { name: walk, doc: Walk., dump: { pre: PRE, post: POST } }
+";
+
+fn in_place(from: &str, to: &str) -> Option<String> {
+    Some(KEYWORD_SPEC.replacen(from, to, 1))
+}
+
+fn definition(word: &str) -> Option<String> {
+    let (family, definition) = word
+        .rsplit_once('_')
+        .filter(|(a, b)| !a.is_empty() && !b.is_empty())?;
+
+    Some(
+        KEYWORD_SPEC
+            .replacen("name: tiny", &format!("name: {family}"), 1)
+            .replacen("name: perm", &format!("name: {definition}"), 1),
+    )
+}
+
+#[test_case(Output::Uapi, |x| in_place("SET", x) ; "the enum tag of an attribute set")]
+#[test_case(Output::Uapi, |x| in_place("COMMANDS", x) ; "the enum tag of the commands")]
+#[test_case(Output::Uapi, definition ; "the enum tag of a definition")]
+#[test_case(Output::Family, |x| in_place("PRE", x) ; "the start function of a dump")]
+#[test_case(Output::Family, |x| in_place("POST", x) ; "the done function of a dump")]
+fn each_keyword_as_a_whole_c_name_is_refused(x: Output, spec: fn(&str) -> Option<String>) {
+    let accepted: Vec<(&str, String)> = KEYWORDS
+        .iter()
+        .filter_map(|word| Some((*word, spec(word)?)))
+        .filter(|(_, text)| {
+            let generated = Source::parse("tiny.yaml", text)
+                .and_then(|source| configure().generate(&source, x));
+
+            !matches!(generated, Err(Error::Keyword { .. }))
+        })
+        .collect();
+
+    assert_eq!(accepted, vec![]);
+}
+
+#[test]
+fn clang_refuses_each_keyword_as_an_enum_tag_under_one_standard_at_least() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keywords");
+
+    fs::create_dir_all(&dir).expect("a scratch directory");
+
+    let accepted: Vec<&str> = KEYWORDS
+        .iter()
+        .copied()
+        .filter(|word| {
+            let path = dir.join(format!("{word}.c"));
+
+            fs::write(&path, format!("enum {word} {{ X }};\n")).expect("a scratch file");
+
+            let children: Vec<Child> = STANDARDS
+                .iter()
+                .map(|std| start("clang", &path, &[std]))
+                .collect();
+
+            children.into_iter().map(finish).all(|(ok, _)| ok)
+        })
+        .collect();
+
+    assert_eq!(accepted, Vec::<&str>::new());
+}
+
+const PLAIN: [&str; 32] = [
+    "get", "set", "id", "value", "walk", "item", "level", "relay", "mode", "port", "count",
+    "stats", "peer", "addr", "link", "route", "queue", "table", "entry", "group", "key", "flag",
+    "mask", "state", "event", "reset", "dump", "list", "path", "node", "zone", "rate",
+];
+
+const GNU: [&str; 6] = [
+    "asm",
+    "typeof",
+    "__attribute__",
+    "__int128",
+    "_BitInt",
+    "_Float128",
+];
+
+const SHAPES: [&str; 9] = [
+    "get-id", "9get", "_get", "x", "X", "GET", "Get", "gEt", "get_id",
+];
+
+const DOCS: [&str; 12] = [
+    "A plain doc.",
+    "*/",
+    "/*",
+    "*",
+    "/",
+    "ends with \\",
+    "??/",
+    "a \"quote\"",
+    "100%",
+    "Größe",
+    "naïve",
+    "\\",
+];
+
+const SEPARATORS: [&str; 3] = ["", " ", "\n"];
+
+const TYPES: [&str; 14] = [
+    "u8", "u16", "u32", "u64", "s8", "s16", "s32", "s64", "uint", "sint", "flag", "string",
+    "binary", "nest",
+];
+
+const CHECKS: [&str; 9] = [
+    "{ max: 3 }",
+    "{ min: -2, max: 5 }",
+    "{ min: 1 }",
+    "{ max-len: 16 }",
+    "{ min-len: 2, max-len: 8 }",
+    "{ min-len: 2 }",
+    "{ exact-len: 4 }",
+    "{ flags-mask: @ }",
+    "{ max: @ }",
+];
+
+const INTS: [i64; 7] = [0, 1, -1, 32_767, -32_768, 2_147_483_647, 4_294_967_296];
+
+fn name() -> impl Strategy<Value = &'static str> + Clone {
+    prop_oneof![
+        12 => select(&PLAIN[..]),
+        1 => select(&KEYWORDS[..]),
+        1 => select(&GNU[..]),
+        2 => select(&SHAPES[..]),
+    ]
+}
+
+fn doc() -> impl Strategy<Value = String> + Clone {
+    (vec(select(&DOCS[..]), 1..4), select(&SEPARATORS[..])).prop_map(|(xs, x)| xs.join(x))
+}
+
+fn quoted(x: &str) -> String {
+    format!(
+        "\"{}\"",
+        x.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+    )
+}
+
+#[derive(Clone, Debug)]
+struct Definition {
+    name: &'static str,
+    kind: Index,
+    entries: Vec<(&'static str, Option<String>)>,
+    render_max: bool,
+    value: i64,
+    text: String,
+    doc: Option<String>,
+}
+
+fn definitions() -> impl Strategy<Value = Vec<Definition>> {
+    let one = (
+        name(),
+        any::<Index>(),
+        vec((name(), option::of(doc())), 1..4),
+        any::<bool>(),
+        select(&INTS[..]),
+        doc(),
+        option::of(doc()),
+    )
+        .prop_map(
+            |(name, kind, entries, render_max, value, text, doc)| Definition {
+                name,
+                kind,
+                entries,
+                render_max,
+                value,
+                text,
+                doc,
+            },
+        );
+
+    vec(one, 0..3)
+}
+
+impl Definition {
+    fn yaml(&self) -> String {
+        let doc = self
+            .doc
+            .as_deref()
+            .map(|x| format!(", doc: {}", quoted(x)))
+            .unwrap_or_default();
+
+        let entries = || {
+            self.entries
+                .iter()
+                .map(|(name, doc)| match doc {
+                    Some(doc) => format!("{{ name: {}, doc: {} }}", quoted(name), quoted(doc)),
+                    None => quoted(name),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+
+        let body = match self.kind.index(4) {
+            0 => format!("type: const, value: {}", self.value),
+            1 => format!("type: const, value: {}", quoted(&self.text)),
+            2 => format!(
+                "type: enum, entries: [ {} ], render-max: {}",
+                entries(),
+                self.render_max
+            ),
+            _ => format!("type: flags, entries: [ {} ]", entries()),
+        };
+
+        format!("  - {{ name: {}, {body}{doc} }}\n", quoted(self.name))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Attribute {
+    name: &'static str,
+    kind: &'static str,
+    nest: Index,
+    check: Option<(&'static str, Index)>,
+    big: bool,
+    multi: bool,
+    doc: Option<String>,
+}
+
+fn attribute() -> impl Strategy<Value = Attribute> {
+    (
+        name(),
+        select(&TYPES[..]),
+        any::<Index>(),
+        option::of((select(&CHECKS[..]), any::<Index>())),
+        any::<bool>(),
+        any::<bool>(),
+        option::of(doc()),
+    )
+        .prop_map(|(name, kind, nest, check, big, multi, doc)| Attribute {
+            name,
+            kind,
+            nest,
+            check,
+            big,
+            multi,
+            doc,
+        })
+}
+
+#[derive(Clone, Debug)]
+struct Set {
+    name: &'static str,
+    prefix: Option<&'static str>,
+    tag: Option<&'static str>,
+    doc: Option<String>,
+    attributes: Vec<Attribute>,
+}
+
+fn sets() -> impl Strategy<Value = Vec<Set>> {
+    let one = (
+        name(),
+        option::of(name()),
+        option::of(name()),
+        option::of(doc()),
+        vec(attribute(), 1..4),
+    )
+        .prop_map(|(name, prefix, tag, doc, attributes)| Set {
+            name,
+            prefix,
+            tag,
+            doc,
+            attributes,
+        });
+
+    vec(one, 1..3)
+}
+
+#[derive(Clone, Debug)]
+struct Dump {
+    request: Vec<Index>,
+    pre: Option<&'static str>,
+    post: Option<&'static str>,
+    unvalidated: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Operation {
+    name: &'static str,
+    doc: String,
+    set: Index,
+    r#do: Option<Vec<Index>>,
+    dump: Option<Dump>,
+    admin: bool,
+}
+
+fn operations() -> impl Strategy<Value = Vec<Operation>> {
+    let dump = (
+        vec(any::<Index>(), 0..3),
+        option::of(name()),
+        option::of(name()),
+        any::<bool>(),
+    )
+        .prop_map(|(request, pre, post, unvalidated)| Dump {
+            request,
+            pre,
+            post,
+            unvalidated,
+        });
+
+    let one = (
+        name(),
+        doc(),
+        any::<Index>(),
+        option::of(vec(any::<Index>(), 0..3)),
+        option::of(dump),
+        any::<bool>(),
+    )
+        .prop_map(|(name, doc, set, r#do, dump, admin)| Operation {
+            name,
+            doc,
+            set,
+            r#do,
+            dump,
+            admin,
+        });
+
+    vec(one, 1..4)
+}
+
+#[derive(Clone, Debug)]
+struct Spec {
+    name: &'static str,
+    doc: String,
+    header: Option<&'static str>,
+    definitions: Vec<Definition>,
+    sets: Vec<Set>,
+    prefix: Option<&'static str>,
+    tag: Option<&'static str>,
+    operations: Vec<Operation>,
+    headers: Vec<&'static str>,
+    guards: (Option<&'static str>, Option<&'static str>),
+    parallel_ops: bool,
+}
+
+fn spec() -> impl Strategy<Value = Spec> {
+    (
+        name(),
+        doc(),
+        option::of(name()),
+        definitions(),
+        sets(),
+        option::of(name()),
+        option::of(name()),
+        operations(),
+        vec(name(), 0..2),
+        (option::of(name()), option::of(name())),
+        any::<bool>(),
+    )
+        .prop_map(
+            |(
+                name,
+                doc,
+                header,
+                definitions,
+                sets,
+                prefix,
+                tag,
+                operations,
+                headers,
+                guards,
+                parallel_ops,
+            )| Spec {
+                name,
+                doc,
+                header,
+                definitions,
+                sets,
+                prefix,
+                tag,
+                operations,
+                headers,
+                guards,
+                parallel_ops,
+            },
+        )
+}
+
+fn attributes(set: &Set, picks: &[Index]) -> String {
+    let names: BTreeSet<&str> = picks.iter().map(|x| x.get(&set.attributes).name).collect();
+
+    names.into_iter().map(quoted).collect::<Vec<_>>().join(", ")
+}
+
+impl Spec {
+    fn hooks(&self) -> Vec<&'static str> {
+        self.operations
+            .iter()
+            .filter_map(|x| x.dump.as_ref())
+            .flat_map(|x| [x.pre, x.post])
+            .flatten()
+            .collect()
+    }
+
+    fn uapi_header(&self) -> String {
+        format!("linux/{}.h", self.header.unwrap_or(self.name))
+    }
+
+    fn kernel_headers(&self) -> Vec<String> {
+        let hooks = (!self.hooks().is_empty()).then(|| "hooks/all.h".to_owned());
+
+        self.headers
+            .iter()
+            .map(|x| format!("hooks/{x}.h"))
+            .chain(hooks)
+            .collect()
+    }
+
+    fn attribute(&self, x: &Attribute) -> String {
+        let names: Vec<&str> = self.definitions.iter().map(|x| x.name).collect();
+
+        let mut line = format!("      - {{ name: {}, type: {}", quoted(x.name), x.kind);
+
+        if x.kind == "nest" {
+            let sets: Vec<&str> = self.sets.iter().map(|x| x.name).collect();
+
+            line += &format!(", nested-attributes: {}", quoted(x.nest.get::<&str>(&sets)));
+        }
+
+        if x.big && ["u16", "u32"].contains(&x.kind) {
+            line += ", byte-order: big-endian";
+        }
+
+        if x.multi {
+            line += ", multi-attr: true";
+        }
+
+        if let Some((check, pick)) = x.check {
+            let target = match names.is_empty() {
+                true => x.name,
+                false => *pick.get(&names),
+            };
+
+            line += &format!(", checks: {}", check.replace('@', &quoted(target)));
+        }
+
+        if let Some(doc) = &x.doc {
+            line += &format!(", doc: {}", quoted(doc));
+        }
+
+        line + " }\n"
+    }
+
+    fn operation(&self, x: &Operation) -> String {
+        let set = x.set.get(&self.sets);
+
+        let mut text = format!(
+            "    - name: {}\n      doc: {}\n      attribute-set: {}\n",
+            quoted(x.name),
+            quoted(&x.doc),
+            quoted(set.name)
+        );
+
+        if x.admin {
+            text += "      flags: [ admin-perm ]\n";
+        }
+
+        if let Some(request) = &x.r#do {
+            text += &format!(
+                "      do: {{ request: {{ attributes: [ {} ] }} }}\n",
+                attributes(set, request)
+            );
+        }
+
+        if let Some(dump) = &x.dump {
+            if dump.unvalidated {
+                text += "      dont-validate: [ dump ]\n";
+            }
+
+            text += &format!(
+                "      dump:\n        request: {{ attributes: [ {} ] }}\n",
+                attributes(set, &dump.request)
+            );
+
+            for (key, hook) in [("pre", dump.pre), ("post", dump.post)] {
+                if let Some(hook) = hook {
+                    text += &format!("        {key}: {}\n", quoted(hook));
+                }
+            }
+        }
+
+        text
+    }
+
+    fn yaml(&self) -> String {
+        let mut text = format!("name: {}\ndoc: {}\n", quoted(self.name), quoted(&self.doc));
+
+        if self.header.is_some() {
+            text += &format!("uapi-header: {}\n", quoted(&self.uapi_header()));
+        }
+
+        let headers = self.kernel_headers();
+
+        if !headers.is_empty() {
+            let headers: Vec<String> = headers.iter().map(|x| quoted(x)).collect();
+
+            text += &format!("kernel-family:\n  headers: [ {} ]\n", headers.join(", "));
+        }
+
+        if !self.definitions.is_empty() {
+            text += "definitions:\n";
+
+            for x in &self.definitions {
+                text += &x.yaml();
+            }
+        }
+
+        text += "attribute-sets:\n";
+
+        for set in &self.sets {
+            text += &format!("  - name: {}\n", quoted(set.name));
+
+            for (key, x) in [
+                ("name-prefix", set.prefix.map(|x| format!("{x}-"))),
+                ("enum-name", set.tag.map(str::to_owned)),
+            ] {
+                if let Some(x) = x {
+                    text += &format!("    {key}: {}\n", quoted(&x));
+                }
+            }
+
+            if let Some(doc) = &set.doc {
+                text += &format!("    doc: {}\n", quoted(doc));
+            }
+
+            text += "    attributes:\n";
+
+            for x in &set.attributes {
+                text += &self.attribute(x);
+            }
+        }
+
+        text += "operations:\n";
+
+        for (key, x) in [
+            ("name-prefix", self.prefix.map(|x| format!("{x}-"))),
+            ("enum-name", self.tag.map(str::to_owned)),
+        ] {
+            if let Some(x) = x {
+                text += &format!("  {key}: {}\n", quoted(&x));
+            }
+        }
+
+        text += "  list:\n";
+
+        for x in &self.operations {
+            text += &self.operation(x);
+        }
+
+        text
+    }
+
+    fn builder(&self) -> Builder {
+        let builder = configure().kernel_doc(true).parallel_ops(self.parallel_ops);
+
+        let builder = match self.guards.0 {
+            Some(x) => builder.validate_guard(x),
+            None => builder,
+        };
+
+        match self.guards.1 {
+            Some(x) => builder.resv_start_op_guard(x),
+            None => builder,
+        }
+    }
+}
+
+struct Unit {
+    label: &'static str,
+    main: &'static str,
+    defines: &'static [&'static str],
+}
+
+const UNITS: [Unit; 3] = [
+    Unit {
+        label: "uapi",
+        main: "uapi.c",
+        defines: &[],
+    },
+    Unit {
+        label: "policy",
+        main: "policy.c",
+        defines: &[],
+    },
+    Unit {
+        label: "family",
+        main: "module.c",
+        defines: &DEFINES,
+    },
+];
+
+fn failures(spec: &Spec) -> Vec<String> {
+    let text = spec.yaml();
+    let builder = spec.builder();
+
+    let generate = |x| {
+        Source::parse("arbitrary.yaml", &text)
+            .and_then(|source| builder.generate(&source, x))
+            .ok()
+    };
+
+    let Some(uapi) = generate(Output::Uapi) else {
+        return vec![];
+    };
+
+    let header = spec.uapi_header();
+
+    let units: Vec<(&Unit, Vec<(String, String)>)> = [
+        Some(vec![(
+            "uapi.c".to_owned(),
+            format!("#include <{header}>\n"),
+        )]),
+        generate(Output::Policy).map(|x| {
+            vec![
+                ("policy.h".to_owned(), x),
+                ("policy.c".to_owned(), "#include <policy.h>\n".to_owned()),
+            ]
+        }),
+        generate(Output::Family).map(|x| {
+            vec![
+                ("module.c".to_owned(), module(&x)),
+                ("family.h".to_owned(), x),
+            ]
+        }),
+    ]
+    .into_iter()
+    .zip(&UNITS)
+    .filter_map(|(files, unit)| Some((unit, files?)))
+    .collect();
+
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("arbitrary");
+
+    let hooks = hooks(&spec.hooks());
+
+    let files: Vec<(String, String)> = stubs()
+        .into_iter()
+        .chain(
+            spec.kernel_headers()
+                .into_iter()
+                .map(|x| (x, hooks.clone())),
+        )
+        .chain([(header, uapi)])
+        .chain(units.iter().flat_map(|(_, files)| files.clone()))
+        .collect();
+
+    fs::remove_dir_all(&dir).ok();
+
+    write(&dir, &files);
+
+    let include = format!("-I{}", dir.display());
+
+    let children: Vec<(String, Child)> = units
+        .iter()
+        .flat_map(|(unit, _)| {
+            STANDARDS.iter().map(|std| {
+                let args: Vec<&str> = [*std, include.as_str()]
+                    .into_iter()
+                    .chain(unit.defines.iter().copied())
+                    .collect();
+
+                (
+                    format!("{} {std}", unit.label),
+                    start("clang", &dir.join(unit.main), &args),
+                )
+            })
+        })
+        .collect();
+
+    children
+        .into_iter()
+        .filter_map(|(label, child)| match finish(child) {
+            (true, _) => None,
+            (false, message) => Some(format!("{label}:\n{message}")),
+        })
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(Config {
+        cases: 256,
+        failure_persistence: None,
+        ..Config::default()
+    })]
+
+    #[test]
+    fn each_output_of_an_arbitrary_spec_is_an_error_or_valid_c(spec in spec()) {
+        prop_assert_eq!(failures(&spec), Vec::<String>::new(), "{}", spec.yaml());
+    }
 }
