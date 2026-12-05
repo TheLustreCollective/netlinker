@@ -405,10 +405,6 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     Ok(header)
 }
 
-pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Name>, Error> {
-    header(x).map(|x| x.names())
-}
-
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
     let header = header(x)?;
     let guard = &header.guard.c;

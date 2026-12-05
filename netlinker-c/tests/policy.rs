@@ -25,6 +25,29 @@ operations:
 }
 
 #[test]
+fn a_spec_that_the_uapi_header_refuses_gives_a_policy_header() {
+    let text = "
+name: tiny
+doc: A tiny family.
+definitions:
+  - { name: perm, type: flags, entries: [ read ], render-max: true }
+attribute-sets:
+  - name: tiny
+    attributes:
+      - { name: id, type: u32 }
+operations:
+  list:
+    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }
+";
+
+    let source = Source::parse("tiny.yaml", text).unwrap();
+
+    let x = configure().generate(&source, Output::Policy).unwrap();
+
+    assert_snapshot!(x);
+}
+
+#[test]
 fn the_policy_header_of_the_sample() {
     let source = Source::parse("specs/sample.yaml", include_str!("sample.yaml")).unwrap();
 

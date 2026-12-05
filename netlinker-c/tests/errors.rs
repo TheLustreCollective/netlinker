@@ -82,7 +82,6 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: name, type: string }", "{ name: name, type: binary, checks: { exact-len: 4, min-len: 2 } }", "attribute `tiny.name`: `exact-len` with `min-len` or `max-len` is not supported" ; "an exact length with a bound")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, checks: { max: 1 } }", "attribute `tiny.name`: the check `max` does not apply to this attribute type" ; "a check on a nest")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
-#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _tiny-nl-policy-\n    attributes:\n      - { name: h, type: u32 }\n", "attribute `get.h` and the include guard of the policy header give the same C name `_TINY_NL_POLICY_H`" ; "an attribute with the name of the policy guard")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(

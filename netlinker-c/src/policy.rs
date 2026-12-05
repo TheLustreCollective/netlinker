@@ -1,7 +1,6 @@
 use crate::{
     Error,
     family::{Family, Name, flags, lower, text, unique, unsupported, upper},
-    uapi,
 };
 use netlinker_build::{
     resolve::{Attr, Set},
@@ -472,16 +471,13 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
 
     let policies = nested.chain(ops).collect::<Result<Vec<_>, Error>>()?;
 
-    let own = policies.iter().map(|p| p.name.clone());
-
     unique(
-        uapi::names(x)?
-            .into_iter()
-            .chain([Name {
-                place: "the include guard of the policy header".to_owned(),
-                c: guard.clone(),
-            }])
-            .chain(own),
+        [Name {
+            place: "the include guard of the policy header".to_owned(),
+            c: guard.clone(),
+        }]
+        .into_iter()
+        .chain(policies.iter().map(|p| p.name.clone())),
     )?;
 
     let mut out = x.preamble();

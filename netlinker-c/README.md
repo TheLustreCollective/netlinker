@@ -69,9 +69,10 @@ names its place: another `protocol`, a key that the plain schema does not have
 an operation that makes a gap or a 0. Two attribute sets with one name are an
 error, and so are two names that give one C name: for example the entries
 `foo-bar` and `foo_bar`, or an entry `max` in an enum with `render-max`. The
-policy header includes the uAPI header, so its names must also differ from the
-names of the uAPI header. An enum value and the count after the last entry must
-fit a C `int`. Some plain keys are not supported yet and are an error:
+policy header checks only its own names (its include guard and each policy
+array), so a policy-only run gives no error of the uAPI header; a name that
+both headers define is not found. An enum value and the count after the last
+entry must fit a C `int`. Some plain keys are not supported yet and are an error:
 `async-prefix`, `async-enum`, a definition with `header` or a `scope` other
 than `uapi`, and `indexed-array` or `nest-type-value` in a policy.
 
