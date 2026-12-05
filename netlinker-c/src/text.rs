@@ -4,7 +4,7 @@ use std::{
     fmt,
 };
 
-const KEYWORDS: [&str; 61] = [
+const KEYWORDS: [&str; 62] = [
     "_Alignas",
     "_Alignof",
     "_Atomic",
@@ -20,6 +20,7 @@ const KEYWORDS: [&str; 61] = [
     "_Static_assert",
     "_Thread_local",
     "__attribute__",
+    "__int128",
     "alignas",
     "alignof",
     "asm",

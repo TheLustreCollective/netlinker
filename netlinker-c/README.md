@@ -122,8 +122,8 @@ in an enum with `render-max`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a
-keyword of C (C99 to C23) or of GNU C (`asm`, `__attribute__`), for example
-`enum-name: int` or `pre: while`, is an error; C is case-sensitive, so `INT` or
+keyword of C (C99 to C23) or of GNU C (`asm`, `__attribute__`, `__int128`),
+for example `enum-name: int` or `pre: while`, is an error; C is case-sensitive, so `INT` or
 `int-x` is not a keyword. The generator checks each C name that it writes in
 its final spelling; each other C name has a fixed part or is upper case, so it
 is never a keyword. An enum value
