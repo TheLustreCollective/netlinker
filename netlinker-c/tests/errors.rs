@@ -153,3 +153,57 @@ fn a_spec_that_cannot_be_read_names_its_path() {
         matches!(Source::read(&path), Err(Error::Io { path: x, .. }) if x == path.display().to_string())
     );
 }
+
+const RELAY: &str = "name: tiny
+doc: A tiny family.
+attribute-sets:
+  - name: tiny
+    attributes:
+      - { name: id, type: u32 }
+operations:
+  list:
+    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }
+    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }
+";
+
+const PATH: &str = "but only a plain relative path of letters, digits and `. / _ -` is accepted";
+
+#[test_case("attributes: [ id ] } } }", "attributes: [ id ] }, pre: get_pre } }", "operation `get`: `pre` or `post` on a `do` in the family header is not supported" ; "a pre on a do")]
+#[test_case("attributes: [ id ] } } }", "attributes: [ id ] }, post: get_post } }", "operation `get`: `pre` or `post` on a `do` in the family header is not supported" ; "a post on a do")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., config-cond: tiny,", "operation `get`: `config-cond` in the family header is not supported" ; "a config condition")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., notify: walk,", "operation `get`: a notification in the family header is not supported" ; "a notify")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., event: { attributes: [ id ] },", "operation `get`: a notification in the family header is not supported" ; "an event")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., mcgrp: m,", "operation `get`: `mcgrp` in the family header is not supported" ; "a multicast group of an operation")]
+#[test_case("operations:", "mcast-groups: { list: [ { name: m } ] }\noperations:", "the spec: `mcast-groups` in the family header is not supported" ; "multicast groups")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { sock-priv: struct tiny_priv }", "the spec: `kernel-family.sock-priv` in the family header is not supported" ; "a socket private type")]
+#[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
+#[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
+#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name")]
+#[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
+#[test_case("pre: walk_start", "post: \"walk*/start\"", "operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
+#[test_case("pre: walk_start", "pre: 'walk\"start'", "operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]
+#[test_case("pre: walk_start", "post: \"walk>start\"", "operation `walk`: `walk>start` cannot be part of a C identifier" ; "a hook with a greater-than mark")]
+#[test_case("pre: walk_start", "pre: walk-start", "operation `walk`: `walk-start` cannot be part of a C identifier" ; "a hook with a hyphen")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x.h\\nint y;\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x.h\nint y;`, {PATH}") ; "a header with a line break")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x*/.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x*/.h`, {PATH}") ; "a header with the end mark of a comment")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ 'x\".h' ] }", &format!("the spec: `kernel-family.headers` gives the header `x\".h`, {PATH}") ; "a header with a quotation mark")]
+#[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x>.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x>.h`, {PATH}") ; "a header with a greater-than mark")]
+#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }\n", "    - { name: get, doc: Get. }\n", "operations: a family header with no `do` or `dump` is not supported" ; "no handler")]
+fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
+    assert_eq!(
+        generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(configure().validate_guard("HAVE-VALIDATE"), "the validate guard: `HAVE-VALIDATE` cannot be part of a C identifier" ; "a validate guard with a hyphen")]
+#[test_case(configure().validate_guard("1HAVE"), "the validate guard: `1HAVE` cannot be part of a C identifier" ; "a validate guard with a digit first")]
+#[test_case(configure().resv_start_op_guard("HAVE\n#define X"), "the resv_start_op guard: `HAVE\n#define X` cannot be part of a C identifier" ; "a resv_start_op guard with a line break")]
+fn a_guard_that_is_no_c_identifier_is_refused(builder: netlinker_c::Builder, message: &str) {
+    let x = builder.generate(
+        &Source::parse("tiny.yaml", RELAY).expect("a valid spec"),
+        Output::Family,
+    );
+
+    assert_eq!(x.map_err(|e| e.to_string()), Err(message.to_owned()));
+}

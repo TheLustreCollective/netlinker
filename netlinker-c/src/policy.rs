@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, Name, flags, lower, text, unique, unsupported, upper},
+    family::{Family, Name, flags, lower, unique, unsupported, upper},
 };
 use netlinker_build::{
     resolve::{Attr, Set},
@@ -8,15 +8,15 @@ use netlinker_build::{
 };
 use ordermap::{OrderMap, ordermap};
 
-struct Policy {
-    name: Name,
+pub(crate) struct Policy {
+    pub(crate) name: Name,
     comment: Option<String>,
     max: String,
     entries: Vec<String>,
 }
 
 impl Policy {
-    fn render(&self) -> Vec<String> {
+    pub(crate) fn render(&self) -> Vec<String> {
         self.comment
             .iter()
             .cloned()
@@ -426,8 +426,7 @@ impl<'s> Walk<'s> {
     }
 }
 
-pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
-    let guard = format!("_{}_NL_POLICY_H", x.upper());
+pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
     let requests = requests(x)?;
 
     let mut walk = Walk {
@@ -469,7 +468,12 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
         )
     });
 
-    let policies = nested.chain(ops).collect::<Result<Vec<_>, Error>>()?;
+    nested.chain(ops).collect()
+}
+
+pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
+    let guard = format!("_{}_NL_POLICY_H", x.upper());
+    let policies = policies(x)?;
 
     unique(
         [Name {
@@ -480,24 +484,15 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
         .chain(policies.iter().map(|p| p.name.clone())),
     )?;
 
-    let mut out = x.preamble();
+    let includes = [
+        vec!["#include <net/netlink.h>".to_owned()],
+        vec![format!("#include <{}>", x.header)],
+    ];
 
-    out.extend([
-        String::new(),
-        format!("#ifndef {guard}"),
-        format!("#define {guard}"),
-        String::new(),
-        "#include <net/netlink.h>".to_owned(),
-        String::new(),
-        format!("#include <{}>", x.header),
-    ]);
-
-    for p in &policies {
-        out.push(String::new());
-        out.extend(p.render());
-    }
-
-    out.extend([String::new(), format!("#endif /* {guard} */")]);
-
-    Ok(text(out))
+    Ok(x.file(
+        &guard,
+        includes
+            .into_iter()
+            .chain(policies.iter().map(Policy::render)),
+    ))
 }

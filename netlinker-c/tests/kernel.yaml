@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+name: relay
+doc: A relay family for the kernel family header.
+protocol: genetlink
+kernel-family:
+  headers: [ relay/hooks.h ]
+attribute-sets:
+  - name: relay
+    attributes:
+      - { name: id, type: u32 }
+      - { name: name, type: string, checks: { max-len: 15 } }
+      - { name: peer, type: nest, nested-attributes: peer }
+  - name: peer
+    attributes:
+      - { name: addr, type: u32 }
+operations:
+  list:
+    - name: reset
+      doc: Reset each relay.
+      flags: [ admin-perm ]
+      do: {}
+    - name: walk
+      doc: Walk each relay.
+      attribute-set: relay
+      dont-validate: [ dump ]
+      dump:
+        pre: relay_walk_start
+        post: relay_walk_done
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id ]
+    - name: get
+      doc: Get a relay.
+      attribute-set: relay
+      flags: [ admin-perm, uns-admin-perm ]
+      dont-validate: [ strict, dump-strict ]
+      do:
+        request:
+          attributes: [ id, peer ]
+        reply:
+          attributes: [ id, name ]
+      dump:
+        reply:
+          attributes: [ id, name ]

@@ -46,6 +46,10 @@ pub enum Error {
         place: String,
         construct: &'static str,
     },
+    #[error(
+        "{place}: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`"
+    )]
+    Unvalidated { place: String },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,
