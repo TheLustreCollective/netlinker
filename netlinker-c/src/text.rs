@@ -134,8 +134,12 @@ fn escaped(x: &str) -> String {
     x.replace("/*", "/ *").replace("*/", "* /")
 }
 
-fn printable(place: String, construct: &'static str, x: &str) -> Result<(), Error> {
-    match x.chars().any(char::is_control) {
+fn printable(
+    place: String,
+    construct: &'static str,
+    mut x: impl Iterator<Item = char>,
+) -> Result<(), Error> {
+    match x.any(char::is_control) {
         true => Err(Error::Unsupported { place, construct }),
         false => Ok(()),
     }
@@ -144,8 +148,14 @@ fn printable(place: String, construct: &'static str, x: &str) -> Result<(), Erro
 pub(crate) struct Doc<'s>(&'s str);
 
 impl<'s> Doc<'s> {
-    pub(crate) const fn new(x: &'s str) -> Self {
-        Self(x)
+    pub(crate) fn new(place: String, x: &'s str) -> Result<Self, Error> {
+        printable(
+            place,
+            "a control character in a doc",
+            x.chars().filter(|c| !c.is_whitespace()),
+        )?;
+
+        Ok(Self(x))
     }
 
     pub(crate) fn words(&self) -> impl Iterator<Item = String> + 's {
@@ -157,7 +167,7 @@ pub(crate) struct Line(String);
 
 impl Line {
     pub(crate) fn new(x: &str) -> Result<Self, Error> {
-        printable(x.to_owned(), "a control character in the path", x)?;
+        printable(x.to_owned(), "a control character in the path", x.chars())?;
 
         Ok(Self(escaped(x)))
     }
@@ -173,7 +183,7 @@ pub(crate) struct Quoted(String);
 
 impl Quoted {
     pub(crate) fn new(place: String, x: &str) -> Result<Self, Error> {
-        printable(place, "a control character in a string", x)?;
+        printable(place, "a control character in a string", x.chars())?;
 
         Ok(Self(
             x.chars()

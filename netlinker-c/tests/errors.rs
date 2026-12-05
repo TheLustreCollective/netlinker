@@ -76,6 +76,11 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("operations:\n  list:", "operations:\n  enum-name: _Commands\n  list:", "the operations: the C name `_Commands` starts with `_`, and C keeps these names at file scope; choose another name" ; "a command enum with an underscore and a capital letter first")]
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    name-prefix: _get-\n    attributes:", "attribute `get.id`: the C name `_GET_ID` starts with `_`, and C keeps these names at file scope; choose another name" ; "a name prefix that starts the attribute names")]
 #[test_case("name: tiny", "name: _tiny", "the family `_tiny`: the C name `_TINY_FAMILY_NAME` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the family macros")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    doc: \"a\\x01b\"\n    attributes:", "attribute set `get`: a control character in a doc is not supported" ; "a set doc with a control character")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, doc: \"a\\0b\" }", "attribute `tiny.id`: a control character in a doc is not supported" ; "an attribute doc with a NUL")]
+#[test_case("entries: [ read ]", "entries: [ read ], doc: \"a\\x7fb\"", "definition `perm`: a control character in a doc is not supported" ; "a definition doc with a delete character")]
+#[test_case("entries: [ read ]", "entries: [ { name: read, doc: \"a\\x1bb\" } ]", "entry `perm.read`: a control character in a doc is not supported" ; "an entry doc with an escape character")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: \"G\\0et.\",", "operation `get`: a control character in a doc is not supported" ; "an operation doc with a NUL")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
@@ -121,6 +126,25 @@ fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)
             .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+#[test]
+fn a_doc_with_a_line_break_and_a_tab_is_written() {
+    let x = Source::parse(
+        "tiny.yaml",
+        &TINY.replacen(
+            "entries: [ read ]",
+            "entries: [ read ], doc: \"Some\\n\\tflags.\"",
+            1,
+        ),
+    )
+    .and_then(|x| configure().kernel_doc(true).generate(&x, Output::Uapi));
+
+    assert_eq!(
+        x.map(|x| x.lines().any(|l| l == " * enum tiny_perm - Some flags."))
             .map_err(|e| e.to_string()),
         Ok(true)
     );

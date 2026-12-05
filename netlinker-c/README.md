@@ -143,8 +143,9 @@ supported yet and are an error: `async-prefix`, `async-enum`, a definition with
 Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
 the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
-and a string `const` and the path of the spec have no control character; each
-other value is an error. A `pre` or `post` name is a C identifier, and each
+a string `const` and the path of the spec have no control character, and a
+`doc` has no control character other than white space; each other value is an
+error. A `pre` or `post` name is a C identifier, and each
 path of `kernel-family.headers` follows the rule of `uapi-header`. A string
 `const` gets a backslash before each `"`, `\` and `?`, so that no trigraph can
 form in it. A `doc` string and the path of the spec go into a comment with a

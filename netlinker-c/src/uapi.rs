@@ -262,17 +262,20 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
             place(),
             lower(&format!("{}-{}", x.spec().name, d.name)),
         )?),
-        doc: d.doc.as_deref().map(Doc::new),
+        doc: d.doc.as_deref().map(|x| Doc::new(place(), x)).transpose()?,
         members: members
             .into_iter()
             .map(|(entry, value)| {
+                let place = format!("entry `{}.{}`", d.name, entry.name);
+
                 Ok(Member {
-                    name: Ident::new(
-                        format!("entry `{}.{}`", d.name, entry.name),
-                        format!("{name}_{}", upper(&entry.name)),
-                    )?,
+                    name: Ident::new(place.clone(), format!("{name}_{}", upper(&entry.name)))?,
                     value,
-                    doc: entry.doc.as_deref().map(Doc::new),
+                    doc: entry
+                        .doc
+                        .as_deref()
+                        .map(|x| Doc::new(place, x))
+                        .transpose()?,
                 })
             })
             .collect::<Result<_, Error>>()?,
@@ -297,17 +300,26 @@ fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Result<Enum<'s>, Error>> 
                     .flatten()
                     .map(|x| Ident::new(place.clone(), lower(&x)))
                     .transpose()?,
-                doc: set.spec.doc.as_deref().map(Doc::new),
+                doc: set
+                    .spec
+                    .doc
+                    .as_deref()
+                    .map(|x| Doc::new(place.clone(), x))
+                    .transpose()?,
                 members: set
                     .attributes()
                     .map(|a| {
+                        let place = format!("attribute `{}.{}`", set.spec.name, a.spec.name);
+
                         Ok(Member {
-                            name: prefix.name(
-                                format!("attribute `{}.{}`", set.spec.name, a.spec.name),
-                                &a.spec.name,
-                            )?,
+                            name: prefix.name(place.clone(), &a.spec.name)?,
                             value: i64::from(a.value),
-                            doc: a.spec.doc.as_deref().map(Doc::new),
+                            doc: a
+                                .spec
+                                .doc
+                                .as_deref()
+                                .map(|x| Doc::new(place, x))
+                                .transpose()?,
                         })
                     })
                     .collect::<Result<_, Error>>()?,
@@ -341,17 +353,16 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
             .resolved
             .operations()
             .map(|op| {
-                let value = op.request.ok_or_else(|| {
-                    unsupported(
-                        format!("operation `{}`", op.spec.name),
-                        "an operation with no request number",
-                    )
-                })?;
+                let place = || format!("operation `{}`", op.spec.name);
+
+                let value = op
+                    .request
+                    .ok_or_else(|| unsupported(place(), "an operation with no request number"))?;
 
                 Ok(Member {
-                    name: prefix.name(format!("operation `{}`", op.spec.name), &op.spec.name)?,
+                    name: prefix.name(place(), &op.spec.name)?,
                     value: i64::from(value),
-                    doc: Some(Doc::new(&op.spec.doc)),
+                    doc: Some(Doc::new(place(), &op.spec.doc)?),
                 })
             })
             .collect::<Result<_, Error>>()?,
