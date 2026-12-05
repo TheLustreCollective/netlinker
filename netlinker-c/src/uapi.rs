@@ -128,7 +128,7 @@ fn quoted(place: impl Fn() -> String, x: &str) -> Result<String, Error> {
     let body: String = x
         .chars()
         .flat_map(|c| match c {
-            '"' | '\\' => vec!['\\', c],
+            '"' | '\\' | '?' => vec!['\\', c],
             _ => vec![c],
         })
         .collect();

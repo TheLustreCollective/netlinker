@@ -74,7 +74,8 @@ Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
 the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
 and a string `const` and the path of the spec have no control character; each
-other value is an error.
+other value is an error. A string `const` gets a backslash before each `"`, `\` and
+`?`, so that no trigraph can form in it.
 A `doc` string and the path of the spec go into a comment with a space in
 each comment mark (`/ *`, `* /`).
 

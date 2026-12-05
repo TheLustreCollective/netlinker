@@ -85,6 +85,8 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: linux/a-b_c.h", Output::Policy, "#include <linux/a-b_c.h>" ; "a header name with each mark")]
 #[test_case("MIT\n", "((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause)\n", Output::Uapi, "/* SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause) */" ; "a licence with each mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: 'say "hi" \ ~' }"#, Output::Uapi, "#define TINY_GREETING\t\"say \\\"hi\\\" \\\\ ~\"" ; "a string constant with each printable mark")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '??/"' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\?/\\\"\"" ; "a trigraph before a quotation mark")]
+#[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '?"??\?' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\\"\\?\\?\\\\\\?\"" ; "a question mark at each edge and next to each escape")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)
