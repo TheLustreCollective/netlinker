@@ -385,22 +385,13 @@ fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), E
     }
 }
 
-fn filler(
-    place: String,
-    mode: &'static str,
-    attributes: &[&Attr<'_, Strict>],
-) -> Result<(), Error> {
-    let filler = attributes.iter().all(|a| {
+fn filler(attributes: &[&Attr<'_, Strict>]) -> bool {
+    attributes.iter().all(|a| {
         matches!(
             a.property(|x| x.r#type.as_ref()),
             Some(AttrType::Pad | AttrType::Unused)
         )
-    });
-
-    match filler {
-        true => Err(Error::Filler { place, mode }),
-        false => Ok(()),
-    }
+    })
 }
 
 struct Request<'s> {
@@ -451,7 +442,12 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
 
-            filler(place(), mode, &attributes)?;
+            if filler(&attributes) {
+                return Err(Error::Filler {
+                    place: place(),
+                    mode,
+                });
+            }
 
             let op_name = lower(&op.spec.name);
 
@@ -534,13 +530,15 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
     }
 
     let nested = walk.done.iter().map(|(name, set)| {
-        policy(
-            x,
-            set,
-            nested_name(x, name)?,
-            None,
-            set.attributes().collect(),
-        )
+        let attributes: Vec<_> = set.attributes().collect();
+
+        if filler(&attributes) {
+            return Err(Error::EmptyNest {
+                set: (*name).to_owned(),
+            });
+        }
+
+        policy(x, set, nested_name(x, name)?, None, attributes)
     });
 
     let ops = requests.iter().map(|r| {

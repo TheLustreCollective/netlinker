@@ -121,7 +121,8 @@ name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
 in an enum with `render-max`. A `do` or `dump` request that names one
 attribute more than one time is an error of the policy and the family header;
 a reply can name an attribute again. A request with only `pad` and `unused`
-attributes is an error of the same headers, because its policy is empty. The policy header checks only its own names (its
+attributes is an error of the same headers, because its policy is empty; so is
+a set that a request nests when it has no attribute other than `pad` and `unused`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a

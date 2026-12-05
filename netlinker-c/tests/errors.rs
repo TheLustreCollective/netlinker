@@ -233,6 +233,47 @@ fn a_request_with_only_filler_attributes_is_refused(x: Output) {
     );
 }
 
+fn nest(inner: &str) -> String {
+    TINY.replacen(
+        "{ name: name, type: string }",
+        "{ name: name, type: nest, nested-attributes: inner }",
+        1,
+    )
+    .replacen(
+        "operations:",
+        &format!("  - {{ name: inner, attributes: [ {inner} ] }}\noperations:"),
+        1,
+    )
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_nested_set_with_only_filler_attributes_is_refused(x: Output) {
+    assert_eq!(
+        generate(
+            &nest("{ name: gap, type: pad }, { name: old, type: unused }"),
+            x
+        )
+        .map_err(|e| e.to_string()),
+        Err("attribute set `inner` is nested in a request, but has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute".to_owned())
+    );
+}
+
+#[test]
+fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
+    assert_eq!(
+        generate(
+            &nest("{ name: gap, type: pad }, { name: x, type: u32 }"),
+            Output::Policy
+        )
+        .map(|x| x
+            .lines()
+            .any(|l| l == "\t[TINY_A_INNER_X] = { .type = NLA_U32, },"))
+        .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
 #[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
 #[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
 #[test_case("pre: walk_start", "pre: _walk_start", "\t\t.start = _walk_start," ; "a hook with an underscore and a small letter first")]

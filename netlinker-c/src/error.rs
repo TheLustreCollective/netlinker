@@ -66,6 +66,10 @@ pub enum Error {
         "{place}: the `{mode}` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request"
     )]
     Filler { place: String, mode: &'static str },
+    #[error(
+        "attribute set `{set}` is nested in a request, but has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
+    )]
+    EmptyNest { set: String },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,
