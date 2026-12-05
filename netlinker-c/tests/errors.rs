@@ -57,7 +57,7 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: flags, entries: [ foo-bar, foo_bar ] }", "entry `perm.foo-bar` and entry `perm.foo_bar` give the same C name `TINY_PERM_FOO_BAR`" ; "two entries with one C name")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ max ], render-max: true }", "entry `perm.max` and the max of definition `perm` give the same C name `TINY_PERM_MAX`" ; "an entry with the name of the max")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: family-name, type: const, value: 1 }", "the family `tiny` and definition `family-name` give the same C name `TINY_FAMILY_NAME`" ; "a constant with the name of a family macro")]
-#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _uapi-linux-tiny-\n    attributes:\n      - { name: h, type: u32 }\n", "attribute `get.h`: the C name `_UAPI_LINUX_TINY_H` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "an attribute with the name of the include guard")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _uapi-linux-tiny-\n    attributes:\n      - { name: h, type: u32 }\n", "attribute `get.h`: the C name `_UAPI_LINUX_TINY_H` starts with `_`, and C keeps these names at file scope; choose another name" ; "an attribute with the name of the include guard")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    enum-name: tiny-perm\n    attributes:\n      - { name: id, type: u32 }\n", "definition `perm` and attribute set `get` give the same C name `tiny_perm`" ; "two enums with one tag")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: top, value: 2147483647 } ], render-max: true }", "definition `perm`: the count after the last entry is 2147483648, outside -2147483648..=2147483647" ; "a count out of range")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: tiny\n    subset-of: tiny\n    attributes:\n      - { name: id }\n", "attribute sets: attribute set `tiny` occurs more than once" ; "a subset with the name of its base")]
@@ -72,10 +72,10 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int\n    attributes:", "attribute set `get`: the C name `int` is a keyword of C; choose another name" ; "a set enum that is a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: while\n  list:", "the operations: the C name `while` is a keyword of C; choose another name" ; "a command enum that is a keyword")]
 #[test_case("tiny\ndoc: A tiny family.\ndefinitions:\n  - { name: perm", "thread\ndoc: A tiny family.\ndefinitions:\n  - { name: local", "definition `local`: the C name `thread_local` is a keyword of C; choose another name" ; "a definition enum that is a keyword")]
-#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: __func__\n    attributes:", "attribute set `get`: the C name `__func__` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a set enum that is a reserved word")]
-#[test_case("operations:\n  list:", "operations:\n  enum-name: _Commands\n  list:", "the operations: the C name `_Commands` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a command enum with an underscore and a capital letter first")]
-#[test_case("  - name: get\n    attributes:", "  - name: get\n    name-prefix: _get-\n    attributes:", "attribute `get.id`: the C name `_GET_ID` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a name prefix that starts the attribute names")]
-#[test_case("name: tiny", "name: _tiny", "the family `_tiny`: the C name `_TINY_FAMILY_NAME` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a family that starts the family macros")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: __func__\n    attributes:", "attribute set `get`: the C name `__func__` starts with `_`, and C keeps these names at file scope; choose another name" ; "a set enum that is a reserved word")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: _Commands\n  list:", "the operations: the C name `_Commands` starts with `_`, and C keeps these names at file scope; choose another name" ; "a command enum with an underscore and a capital letter first")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    name-prefix: _get-\n    attributes:", "attribute `get.id`: the C name `_GET_ID` starts with `_`, and C keeps these names at file scope; choose another name" ; "a name prefix that starts the attribute names")]
+#[test_case("name: tiny", "name: _tiny", "the family `_tiny`: the C name `_TINY_FAMILY_NAME` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the family macros")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
@@ -97,7 +97,7 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
 #[test_case("attributes: [ id, name ]", "attributes: [ id, name, id ]", "operation `get`: the `do` request names the attribute `id` more than one time" ; "a request that names one attribute two times")]
-#[test_case("name: tiny", "name: _tiny", "operation `get`: the C name `_TINY_CMD_GET` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a family that starts the command name in a policy comment")]
+#[test_case("name: tiny", "name: _tiny", "the `do` request of operation `get`: the C name `_tiny_get_nl_policy` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the policy names")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
@@ -206,10 +206,10 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ 'x\".h' ] }", &format!("the spec: `kernel-family.headers` gives the header `x\".h`, {PATH}") ; "a header with a quotation mark")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x>.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x>.h`, {PATH}") ; "a header with a greater-than mark")]
 #[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }\n", "    - { name: get, doc: Get. }\n", "operations: a family header with no `do` or `dump` is not supported" ; "no handler")]
-#[test_case("pre: walk_start", "pre: __func__", "the `dump.pre` of operation `walk`: the C name `__func__` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a pre that is a reserved word")]
-#[test_case("pre: walk_start", "post: _Walk_done", "the `dump.post` of operation `walk`: the C name `_Walk_done` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a post with an underscore and a capital letter first")]
-#[test_case("name: tiny", "name: _tiny", "operation `get`: the C name `_TINY_CMD_GET` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a family that starts the command names")]
-#[test_case("name: tiny", "name: __tiny", "the `do` handler of operation `get`: the C name `__tiny_nl_get_doit` starts with `__` or with `_` and a capital letter, and C keeps these names for the compiler; choose another name" ; "a family that starts the handler names")]
+#[test_case("pre: walk_start", "pre: __func__", "the `dump.pre` of operation `walk`: the C name `__func__` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre that is a reserved word")]
+#[test_case("pre: walk_start", "post: _Walk_done", "the `dump.post` of operation `walk`: the C name `_Walk_done` starts with `_`, and C keeps these names at file scope; choose another name" ; "a post with an underscore and a capital letter first")]
+#[test_case("name: tiny", "name: _tiny", "the `do` handler of operation `get`: the C name `_tiny_nl_get_doit` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the handler names")]
+#[test_case("pre: walk_start", "pre: _walk_start", "the `dump.pre` of operation `walk`: the C name `_walk_start` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre with an underscore and a small letter first")]
 fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
@@ -276,7 +276,7 @@ fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
 
 #[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
 #[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
-#[test_case("pre: walk_start", "pre: _walk_start", "\t\t.start = _walk_start," ; "a hook with an underscore and a small letter first")]
+#[test_case("pre: walk_start", "pre: walk_start", "\t\t.start = walk_start," ; "a hook with an underscore inside")]
 #[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]
 fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
     assert_eq!(

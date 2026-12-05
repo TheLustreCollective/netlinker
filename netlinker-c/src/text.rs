@@ -71,17 +71,11 @@ pub(crate) struct Ident {
     c: String,
 }
 
-fn reserved(c: &str) -> bool {
-    c.starts_with("__")
-        || c.strip_prefix('_')
-            .is_some_and(|x| x.starts_with(|x: char| x.is_ascii_uppercase()))
-}
-
 impl Ident {
     pub(crate) fn new(place: String, c: String) -> Result<Self, Error> {
         spelled(&place, &c)?;
 
-        match (KEYWORDS.contains(&c.as_str()), reserved(&c)) {
+        match (KEYWORDS.contains(&c.as_str()), c.starts_with('_')) {
             (true, _) => Err(Error::Keyword { place, name: c }),
             (false, true) => Err(Error::Reserved { place, name: c }),
             (false, false) => Ok(Self { place, c }),
