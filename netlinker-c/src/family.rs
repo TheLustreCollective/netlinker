@@ -39,6 +39,17 @@ impl Prefix {
     }
 }
 
+pub(crate) fn printable(
+    place: impl Fn() -> String,
+    construct: &'static str,
+    x: &str,
+) -> Result<(), Error> {
+    match x.chars().any(char::is_control) {
+        true => Err(unsupported(place(), construct)),
+        false => Ok(()),
+    }
+}
+
 pub(crate) fn comment(x: &str) -> String {
     x.replace("/*", "/ *").replace("*/", "* /")
 }
@@ -93,6 +104,12 @@ fn header(spec: &Spec) -> Result<String, Error> {
 impl<'s> Family<'s> {
     pub(crate) fn new(source: &'s Source, required: Option<&str>) -> Result<Self, Error> {
         let licence = licence(source, required)?;
+
+        printable(
+            || source.path.clone(),
+            "a control character in the path",
+            &source.path,
+        )?;
 
         plain::check(&source.spec)?;
 

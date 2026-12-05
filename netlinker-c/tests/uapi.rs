@@ -97,6 +97,14 @@ fn overlapping_comment_marks_in_the_spec_path_leave_no_mark() {
 }
 
 #[test]
+fn a_backslash_and_a_trigraph_in_the_spec_path_stay_as_they_are() {
+    assert_eq!(
+        path_line("specs*\\/??/sample.yaml"),
+        "/* Generated from specs*\\/??/sample.yaml by netlinker-c. Do not edit. */"
+    );
+}
+
+#[test]
 fn the_start_mark_of_a_comment_in_a_doc_string_is_escaped() {
     let text = "
 name: tiny

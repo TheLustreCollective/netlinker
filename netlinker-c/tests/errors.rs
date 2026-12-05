@@ -95,6 +95,20 @@ fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line
 }
 
 #[test]
+fn a_spec_path_with_a_line_break_is_refused() {
+    let x = Source::parse("specs*\\\n/ int x; /*.yaml", TINY)
+        .and_then(|x| configure().generate(&x, Output::Uapi));
+
+    assert_eq!(
+        x.map_err(|e| e.to_string()),
+        Err(
+            "specs*\\\n/ int x; /*.yaml: a control character in the path is not supported"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
 fn a_spec_that_does_not_parse_is_a_spec_error() {
     assert!(matches!(
         uapi(&TINY.replace("name: tiny", "name: [tiny")),

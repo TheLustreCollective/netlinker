@@ -1,6 +1,8 @@
 use crate::{
     Error,
-    family::{Family, Prefix, comment, flags, guard, lower, text, unsupported, upper, values},
+    family::{
+        Family, Prefix, comment, flags, guard, lower, printable, text, unsupported, upper, values,
+    },
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
@@ -121,9 +123,7 @@ fn int(place: impl Fn() -> String, what: &'static str, value: i64) -> Result<i64
 }
 
 fn quoted(place: impl Fn() -> String, x: &str) -> Result<String, Error> {
-    if x.chars().any(char::is_control) {
-        return Err(unsupported(place(), "a control character in a string"));
-    }
+    printable(place, "a control character in a string", x)?;
 
     let body: String = x
         .chars()
