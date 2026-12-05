@@ -1,8 +1,10 @@
 use crate::{
     Error,
     family::{Family, Prefix, flags, lower, unsupported, upper, values},
+    print::TAB,
     text::{Doc, Ident, Quoted, unique},
 };
+use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
 struct Member<'s> {
@@ -59,45 +61,16 @@ impl Detail {
     }
 }
 
-const WIDTH: usize = 80;
-
-fn columns(x: &str) -> usize {
-    x.chars().fold(0, |n, c| match c {
-        '\t' => (n / 8 + 1) * 8,
-        _ => n + 1,
-    })
-}
-
-fn wrap(open: &'static str, name: &Ident, close: &'static str, doc: &Doc<'_>) -> Vec<String> {
-    let mut lines = vec![];
-    let mut line = format!(" * {open}{name}{close}");
-
-    for word in doc.words() {
-        if columns(&line) + 1 + word.len() > WIDTH && !line.ends_with('\t') {
-            lines.push(line);
-
-            line = format!(" *\t{word}");
-        } else {
-            line.push(' ');
-            line.push_str(&word);
-        }
-    }
-
-    lines.push(line);
-
-    lines
-}
-
 enum Value {
     Int(i64),
     Text(Quoted),
 }
 
-impl Value {
-    fn text(&self) -> String {
+impl FormatInto<C> for &Value {
+    fn format_into(self, tokens: &mut c::Tokens) {
         match self {
-            Self::Int(x) => x.to_string(),
-            Self::Text(x) => x.to_string(),
+            Value::Int(x) => tokens.append(*x),
+            Value::Text(x) => tokens.append(x),
         }
     }
 }
@@ -113,12 +86,11 @@ enum Block<'s> {
 }
 
 impl Block<'_> {
-    fn render(&self, kernel_doc: bool) -> Vec<String> {
+    fn render(&self, kernel_doc: bool) -> c::Tokens {
         match self {
-            Self::Defines(xs) => xs
-                .iter()
-                .map(|x| format!("#define {}\t{}", x.name, x.value.text()))
-                .collect(),
+            Self::Defines(xs) => quote! {
+                $(for x in xs join ($['\r']) => #define $(&x.name)$TAB$(&x.value))
+            },
             Self::Enum(x) => x.render(kernel_doc),
         }
     }
@@ -150,62 +122,55 @@ impl Enum<'_> {
         members.chain(max).collect()
     }
 
-    fn kernel_doc(&self, name: &Ident) -> Vec<String> {
+    fn kernel_doc(&self, name: &Ident) -> c::Tokens {
         let head = match &self.doc {
-            Some(doc) => wrap("enum ", name, " -", doc),
-            None => vec![format!(" * enum {name}")],
+            Some(doc) => doc.wrap("enum ", name, " -"),
+            None => Doc::EMPTY.wrap("enum ", name, ""),
         };
 
         let members = self
             .members
             .iter()
-            .filter_map(|x| x.doc.as_ref().map(|doc| wrap("@", &x.name, ":", doc)))
+            .filter_map(|x| x.doc.as_ref().map(|doc| doc.wrap("@", &x.name, ":")))
             .flatten();
 
-        ["/**".to_owned()]
-            .into_iter()
-            .chain(head)
-            .chain(members)
-            .chain([" */".to_owned()])
-            .collect()
+        let lines = head.into_iter().chain(members);
+
+        quote! {
+            $("/**")
+            $(for line in lines join ($['\r']) => $(&line))
+            $(" */")
+        }
     }
 
-    fn render(&self, kernel_doc: bool) -> Vec<String> {
+    fn render(&self, kernel_doc: bool) -> c::Tokens {
         let doc = match (&self.name, kernel_doc) {
-            (Some(name), true) => self.kernel_doc(name),
-            _ => vec![],
-        };
-
-        let open = match &self.name {
-            Some(name) => format!("enum {name} {{"),
-            None => "enum {".to_owned(),
+            (Some(name), true) => Some(self.kernel_doc(name)),
+            _ => None,
         };
 
         let members = self.members.iter().scan(0, |expected, x| {
-            let line = match self.explicit || x.value != *expected {
-                true => format!("\t{} = {},", x.name, x.value),
-                false => format!("\t{},", x.name),
-            };
+            let value = (self.explicit || x.value != *expected).then_some(x.value);
 
             *expected = x.value.saturating_add(1);
 
-            Some(line)
+            Some((&x.name, value))
         });
 
-        let max = self.max.iter().flat_map(|x| {
-            [
-                String::new(),
-                format!("\t{},", x.count),
-                format!("\t{} = ({} - 1)", x.max, x.count),
-            ]
-        });
-
-        doc.into_iter()
-            .chain([open])
-            .chain(members)
-            .chain(max)
-            .chain(["};".to_owned()])
-            .collect()
+        quote! {
+            $doc
+            enum $(self.name.as_ref()) {
+                $(for (name, value) in members join ($['\r']) => $(match value {
+                    Some(value) => $name = $value,
+                    None => $name,
+                }),)
+                $(if let Some(x) = &self.max =>
+                    $['\n']
+                    $(&x.count),
+                    $(&x.max) = ($(&x.count) - 1)
+                )
+            };
+        }
     }
 }
 
@@ -466,12 +431,12 @@ pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
     let header = header(x)?;
 
-    Ok(x.file(
+    x.file(
         &header.guard,
         [&header.head]
             .into_iter()
             .chain(&header.definitions)
             .map(|block| block.render(kernel_doc))
             .chain(header.enums.iter().map(|x| x.render(kernel_doc))),
-    ))
+    )
 }

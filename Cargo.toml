@@ -18,6 +18,7 @@ version = "0.2.0"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
+genco = "0.20.2"
 hotpath = { version = "0.33", features = ["json"] }
 insta = "1"
 libc = "0.2"

@@ -1,7 +1,9 @@
 use crate::{
     Error, Source, plain,
+    print::{CLOSE, OPEN, print},
     text::{Ident, Include, Line, Spdx},
 };
+use genco::{lang::c, prelude::*};
 use netlinker_build::{
     resolve::{Resolved, Set},
     spec::{AttrSet, Definition, Entry, Spec, Strict},
@@ -105,20 +107,6 @@ impl<'s> Family<'s> {
         upper(&self.spec().name)
     }
 
-    fn preamble(&self) -> Vec<String> {
-        let licence = self
-            .licence
-            .iter()
-            .map(|x| format!("/* SPDX-License-Identifier: {x} */"));
-
-        licence
-            .chain([format!(
-                "/* Generated from {} by netlinker-c. Do not edit. */",
-                self.path
-            )])
-            .collect()
-    }
-
     pub(crate) fn prefix(&self, set: &'s AttrSet<Strict>) -> Prefix {
         let base = std::iter::successors(Some(set), |x| {
             x.subset_of
@@ -146,24 +134,19 @@ impl<'s> Family<'s> {
     pub(crate) fn file(
         &self,
         guard: &Ident,
-        blocks: impl IntoIterator<Item = Vec<String>>,
-    ) -> String {
-        let mut out = self.preamble();
+        blocks: impl IntoIterator<Item = c::Tokens>,
+    ) -> Result<String, Error> {
+        print(&quote! {
+            $(if let Some(x) = &self.licence => $OPEN SPDX-License-Identifier: $x $CLOSE)
+            $OPEN Generated from $(&self.path) by netlinker-c. Do not edit. $CLOSE
 
-        out.extend([
-            String::new(),
-            format!("#ifndef {guard}"),
-            format!("#define {guard}"),
-        ]);
+            #ifndef $guard
+            #define $guard
 
-        for block in blocks {
-            out.push(String::new());
-            out.extend(block);
-        }
+            $(for block in blocks join ($['\n']) => $block)
 
-        out.extend([String::new(), format!("#endif /* {guard} */")]);
-
-        text(out)
+            #endif $OPEN $guard $CLOSE
+        })
     }
 
     pub(crate) fn commands(&self) -> Prefix {
@@ -172,14 +155,6 @@ impl<'s> Family<'s> {
             None => format!("{}_CMD_", self.upper()),
         })
     }
-}
-
-fn text(lines: Vec<String>) -> String {
-    let mut x = lines.join("\n");
-
-    x.push('\n');
-
-    x
 }
 
 pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), Error> {

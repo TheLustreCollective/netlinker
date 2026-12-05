@@ -90,6 +90,8 @@ pub enum Error {
         "the spec: `{key}` gives the header `{value}`, but only a plain relative path of letters, digits and `. / _ -` is accepted"
     )]
     Header { key: &'static str, value: String },
+    #[error("the C printer failed")]
+    Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]
     Io { path: String, message: String },
 }
