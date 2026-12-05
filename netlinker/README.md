@@ -8,8 +8,9 @@ The runtime for the generic netlink code that
 With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
-transport for Linux, and a session recorder that works on every OS. The
-`capture` feature replays a recorded session in tests.
+transport for Linux. The `record` feature adds a session recorder for Linux,
+and the `replay` feature replays a recorded session on any OS. The `capture`
+feature turns on both, for tests.
 
 ```sh
 cargo add netlinker --features transport
@@ -138,29 +139,33 @@ A read that fails with `ENOBUFS` or another OS error is `Error::Transport`
 with the errno.
 
 The client has one owner and starts no task. On another OS the feature adds
-only `Record`, so the crate builds there with all features on.
+nothing, so the crate builds there with all features on.
 
 ## Record and replay
 
-With the `transport` feature, `Record` wraps a transport and writes the session
-to a Tokio `AsyncWrite` sink you pass in. Each datagram goes to the sink as it
-passes, so nothing is kept in memory. `Record::start` writes the capture
+With the `record` feature on Linux, `Record` wraps a transport and writes the
+session to a Tokio `AsyncWrite` sink you pass in. Each datagram goes to the sink
+as it passes, so nothing is kept in memory. `Record::start` writes the capture
 header. `Record::finish` flushes the sink and hands back the transport and the
 sink. If a write to the sink fails, the request in progress returns
 `Error::Sink`. Transport errors aren't recorded.
 
-`Replay::from_capture` needs the `capture` feature. So do the errors only a
-capture can raise: `Error::Magic`, `Error::CaptureVersion`, `Error::Direction`
-and `Error::Diverged`. Turn it on for tests only:
+The scripted `Replay` needs no feature. The `replay` feature adds
+`Replay::from_capture`, which replays a recorded capture on any OS, and the
+errors only a capture can raise: `Error::Magic`, `Error::CaptureVersion`,
+`Error::Direction` and `Error::Diverged`. Turn on `capture` for both sides, for
+tests only:
 
 ```sh
 cargo add --dev netlinker --features capture
 ```
 
+If you only need one side, turn on `record` or `replay` instead.
+
 `Error::Diverged` carries two owned datagrams, and that changes the layout of
-`Error` enough to slow every decode down. With the feature off, `Error` doesn't
-have those variants and a decode costs what it did before. `Record` only needs
-`transport`.
+`Error` enough to slow every decode down. With `replay` off, `Error` doesn't
+have those variants and a decode costs what it did before. The `record` feature
+doesn't slow a decode down.
 
 The replay answers each request with the datagrams that came back after the
 recorded request, up to the next one. It shares the capture's bytes (no copy if
@@ -186,7 +191,7 @@ let mut genl = Client::new(Replay::from_capture(std::fs::read("session.nlcp")?)?
 let device = genl.call(&GetDoRequest { id: 7 }).await?;
 ```
 
-The [capture example](https://github.com/TheLustreCollective/netlinker/blob/main/examples/examples/capture.rs)
+On Linux, the [capture example](https://github.com/TheLustreCollective/netlinker/blob/main/examples/examples/capture.rs)
 records a session over a scripted `Replay` and replays it:
 `cargo run --example capture`.
 
