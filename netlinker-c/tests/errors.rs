@@ -263,6 +263,10 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("pre: walk_start", "post: _Walk_done", "the `dump.post` of operation `walk`: the C name `_Walk_done` starts with `_`, and C keeps these names at file scope; choose another name" ; "a post with an underscore and a capital letter first")]
 #[test_case("name: tiny", "name: _tiny", "the `do` handler of operation `get`: the C name `_tiny_nl_get_doit` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the handler names")]
 #[test_case("pre: walk_start", "pre: _walk_start", "the `dump.pre` of operation `walk`: the C name `_walk_start` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre with an underscore and a small letter first")]
+#[test_case("pre: walk_start", "pre: tiny_nl_ops", "the operation table and the `dump.pre` of operation `walk` give the same C name `tiny_nl_ops`" ; "a pre with the name of the table")]
+#[test_case("pre: walk_start", "post: tiny_nl_family", "the family record and the `dump.post` of operation `walk` give the same C name `tiny_nl_family`" ; "a post with the name of the record")]
+#[test_case("pre: walk_start", "pre: tiny_nl_get_doit", "the `do` handler of operation `get` and the `dump.pre` of operation `walk` give the same C name `tiny_nl_get_doit`" ; "a pre with the name of a handler")]
+#[test_case("pre: walk_start", "post: tiny_walk_nl_policy", "the `dump` request of operation `walk` and the `dump.post` of operation `walk` give the same C name `tiny_walk_nl_policy`" ; "a post with the name of a policy")]
 fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
@@ -330,6 +334,8 @@ fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
 #[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
 #[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
 #[test_case("pre: walk_start", "pre: walk_start", "\t\t.start = walk_start," ; "a hook with an underscore inside")]
+#[test_case("pre: walk_start } }\n", "pre: walk_start } }\n    - { name: list, doc: List., dump: { pre: walk_start } }\n", "\t\t.start = walk_start," ; "a pre that two operations share")]
+#[test_case("pre: walk_start", "pre: walk_start, post: walk_start", "\t\t.done = walk_start," ; "one function as the pre and the post")]
 #[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]
 fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
     assert_eq!(

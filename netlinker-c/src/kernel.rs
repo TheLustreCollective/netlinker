@@ -5,6 +5,7 @@ use crate::{
     text::{Ident, Include, Macro, unique},
 };
 use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
@@ -129,6 +130,7 @@ impl Handler {
 
 struct Entry {
     handlers: Vec<Handler>,
+    hooks: Vec<Ident>,
     fields: Vec<Field>,
 }
 
@@ -262,9 +264,9 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
         joined(op.flags.as_ref(), flag).map(|x| Field::plain("flags", x)),
         validate,
         doit.as_ref().map(Handler::field),
-        start.map(|x| Field::plain("start", Value::Name(x))),
+        start.clone().map(|x| Field::plain("start", Value::Name(x))),
         dumpit.as_ref().map(Handler::field),
-        done.map(|x| Field::plain("done", Value::Name(x))),
+        done.clone().map(|x| Field::plain("done", Value::Name(x))),
     ]
     .into_iter()
     .flatten()
@@ -272,7 +274,11 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
 
     let handlers: Vec<_> = doit.into_iter().chain(dumpit).collect();
 
-    Ok((!handlers.is_empty()).then_some(Entry { handlers, fields }))
+    Ok((!handlers.is_empty()).then_some(Entry {
+        handlers,
+        hooks: start.into_iter().chain(done).collect(),
+        fields,
+    }))
 }
 
 fn headers(x: &Family<'_>) -> Result<Vec<Include>, Error> {
@@ -419,12 +425,21 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let handlers = entries.iter().flat_map(|e| &e.handlers);
 
+    let mut hooks = BTreeSet::new();
+
     unique(
         [guard.clone()]
             .into_iter()
             .chain(policies.iter().map(|p| p.name.clone()))
             .chain([record_name.clone(), table_name.clone()])
-            .chain(handlers.clone().map(|h| h.name.clone())),
+            .chain(handlers.clone().map(|h| h.name.clone()))
+            .chain(
+                entries
+                    .iter()
+                    .flat_map(|e| &e.hooks)
+                    .filter(|x| hooks.insert(x.to_string()))
+                    .cloned(),
+            ),
     )?;
 
     let includes = [

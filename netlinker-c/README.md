@@ -98,7 +98,10 @@ With no guard, the field has no `#ifdef`. A guard is a C identifier.
 The family header refuses, with an error that names the place: `pre` or
 `post` on a `do`, `config-cond`, `kernel-family.sock-priv`, an operation with
 `notify` or `event`, `mcgrp`, `mcast-groups`, and a spec with no `do` or
-`dump`. The other outputs accept these keys.
+`dump`. The other outputs accept these keys. A `pre` or `post` name that is
+equal to a name that the family header defines (its include guard, a policy,
+the record, the table or a handler) is an error that names both places; several
+operations can share one `pre` or `post` function.
 
 The hand-written kernel file still does this:
 
