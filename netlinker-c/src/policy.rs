@@ -1,6 +1,7 @@
 use crate::{
     Error,
-    family::{Family, Name, flags, lower, unique, unsupported, upper},
+    family::{Family, flags, lower, unsupported, upper},
+    text::{Ident, unique},
 };
 use netlinker_build::{
     resolve::{Attr, Set},
@@ -8,23 +9,71 @@ use netlinker_build::{
 };
 use ordermap::{OrderMap, ordermap};
 
+enum Bound {
+    Int(i64),
+    Name(Ident),
+}
+
+impl Bound {
+    fn text(&self) -> String {
+        match self {
+            Self::Int(x) => x.to_string(),
+            Self::Name(x) => x.to_string(),
+        }
+    }
+}
+
+enum Rule {
+    Plain(&'static str),
+    Len(&'static str, Bound),
+    Nested(Ident),
+    Mask(&'static str, i64),
+    Min(&'static str, Bound),
+    Max(&'static str, Bound),
+    Range(&'static str, Bound, Bound),
+    MinLen(Bound),
+    ExactLen(Bound),
+}
+
+impl Rule {
+    fn text(&self) -> String {
+        match self {
+            Self::Plain(nla) => format!("{{ .type = {nla}, }}"),
+            Self::Len(nla, len) => format!("{{ .type = {nla}, .len = {}, }}", len.text()),
+            Self::Nested(set) => format!("NLA_POLICY_NESTED({set})"),
+            Self::Mask(nla, mask) => format!("NLA_POLICY_MASK({nla}, {mask:#x})"),
+            Self::Min(nla, min) => format!("NLA_POLICY_MIN({nla}, {})", min.text()),
+            Self::Max(nla, max) => format!("NLA_POLICY_MAX({nla}, {})", max.text()),
+            Self::Range(nla, min, max) => {
+                format!("NLA_POLICY_RANGE({nla}, {}, {})", min.text(), max.text())
+            }
+            Self::MinLen(len) => format!("NLA_POLICY_MIN_LEN({})", len.text()),
+            Self::ExactLen(len) => format!("NLA_POLICY_EXACT_LEN({})", len.text()),
+        }
+    }
+}
+
 pub(crate) struct Policy {
-    pub(crate) name: Name,
-    comment: Option<String>,
-    max: String,
-    entries: Vec<String>,
+    pub(crate) name: Ident,
+    comment: Option<(Ident, &'static str)>,
+    max: Ident,
+    entries: Vec<(Ident, Rule)>,
 }
 
 impl Policy {
     pub(crate) fn render(&self) -> Vec<String> {
         self.comment
             .iter()
-            .cloned()
+            .map(|(command, mode)| format!("/* {command} - {mode} */"))
             .chain([format!(
                 "static const struct nla_policy {}[{} + 1] = {{",
-                self.name.c, self.max
+                self.name, self.max
             )])
-            .chain(self.entries.iter().cloned())
+            .chain(
+                self.entries
+                    .iter()
+                    .map(|(attribute, rule)| format!("\t[{attribute}] = {},", rule.text())),
+            )
             .chain(["};".to_owned()])
             .collect()
     }
@@ -65,17 +114,20 @@ impl Check<'_> {
         }
     }
 
-    fn literal(&self, what: &'static str, x: &Literal, bounds: &Bounds) -> Result<String, Error> {
-        let (value, text) = match x {
-            Literal::Int(v) => (*v, v.to_string()),
+    fn literal(&self, what: &'static str, x: &Literal, bounds: &Bounds) -> Result<Bound, Error> {
+        let (value, bound) = match x {
+            Literal::Int(v) => (*v, Bound::Int(*v)),
             Literal::Name(name) => (
                 self.constant(name)?,
-                format!("{}_{}", self.family.upper(), upper(name)),
+                Bound::Name(Ident::new(
+                    self.place.clone(),
+                    format!("{}_{}", self.family.upper(), upper(name)),
+                )?),
             ),
         };
 
         match (bounds.min..=bounds.max).contains(&value) {
-            true => Ok(text),
+            true => Ok(bound),
             false => Err(Error::Range {
                 place: self.place.clone(),
                 what,
@@ -114,7 +166,7 @@ impl Check<'_> {
         }
     }
 
-    fn integer(&self, nla: &str, signed: bool, checks: &Checks) -> Result<String, Error> {
+    fn integer(&self, nla: &'static str, signed: bool, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min-len", checks.min_len.is_some()),
             ("max-len", checks.max_len.is_some()),
@@ -140,25 +192,23 @@ impl Check<'_> {
             .transpose()?;
 
         match (&checks.flags_mask, min, max) {
-            (Some(name), None, None) => {
-                Ok(format!("NLA_POLICY_MASK({nla}, {:#x})", self.mask(name)?))
-            }
+            (Some(name), None, None) => Ok(Rule::Mask(nla, self.mask(name)?)),
             (Some(_), _, _) => Err(unsupported(
                 self.place.clone(),
                 "`flags-mask` with `min` or `max`",
             )),
-            (None, None, None) => Ok(format!("{{ .type = {nla}, }}")),
-            (None, Some(min), None) => Ok(format!("NLA_POLICY_MIN({nla}, {min})")),
-            (None, None, Some(max)) => Ok(format!("NLA_POLICY_MAX({nla}, {max})")),
-            (None, Some(min), Some(max)) => Ok(format!("NLA_POLICY_RANGE({nla}, {min}, {max})")),
+            (None, None, None) => Ok(Rule::Plain(nla)),
+            (None, Some(min), None) => Ok(Rule::Min(nla, min)),
+            (None, None, Some(max)) => Ok(Rule::Max(nla, max)),
+            (None, Some(min), Some(max)) => Ok(Rule::Range(nla, min, max)),
         }
     }
 
-    fn length(&self, what: &'static str, x: Option<&Literal>) -> Result<Option<String>, Error> {
+    fn length(&self, what: &'static str, x: Option<&Literal>) -> Result<Option<Bound>, Error> {
         x.map(|x| self.literal(what, x, &UNSIGNED)).transpose()
     }
 
-    fn string(&self, checks: &Checks) -> Result<String, Error> {
+    fn string(&self, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min", checks.min.is_some()),
             ("max", checks.max.is_some()),
@@ -168,12 +218,12 @@ impl Check<'_> {
         ])?;
 
         Ok(match self.length("max-len", checks.max_len.as_ref())? {
-            Some(len) => format!("{{ .type = NLA_NUL_STRING, .len = {len}, }}"),
-            None => "{ .type = NLA_NUL_STRING, }".to_owned(),
+            Some(len) => Rule::Len("NLA_NUL_STRING", len),
+            None => Rule::Plain("NLA_NUL_STRING"),
         })
     }
 
-    fn binary(&self, checks: &Checks) -> Result<String, Error> {
+    fn binary(&self, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min", checks.min.is_some()),
             ("max", checks.max.is_some()),
@@ -185,17 +235,15 @@ impl Check<'_> {
         let max = self.length("max-len", checks.max_len.as_ref())?;
 
         match (exact, min, max) {
-            (Some(len), None, None) => Ok(format!("NLA_POLICY_EXACT_LEN({len})")),
+            (Some(len), None, None) => Ok(Rule::ExactLen(len)),
             (Some(_), _, _) => Err(unsupported(
                 self.place.clone(),
                 "`exact-len` with `min-len` or `max-len`",
             )),
-            (None, None, None) => Ok("{ .type = NLA_BINARY, }".to_owned()),
-            (None, None, Some(max)) => Ok(format!("{{ .type = NLA_BINARY, .len = {max}, }}")),
-            (None, Some(min), None) => Ok(format!("NLA_POLICY_MIN_LEN({min})")),
-            (None, Some(min), Some(max)) => {
-                Ok(format!("NLA_POLICY_RANGE(NLA_BINARY, {min}, {max})"))
-            }
+            (None, None, None) => Ok(Rule::Plain("NLA_BINARY")),
+            (None, None, Some(max)) => Ok(Rule::Len("NLA_BINARY", max)),
+            (None, Some(min), None) => Ok(Rule::MinLen(min)),
+            (None, Some(min), Some(max)) => Ok(Rule::Range("NLA_BINARY", min, max)),
         }
     }
 
@@ -240,11 +288,14 @@ const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<(&'static str, 
     }
 }
 
-fn nested_name(x: &Family<'_>, set: &str) -> String {
-    format!("{}_{}_nl_policy", lower(&x.spec().name), lower(set))
+fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
+    Ident::new(
+        format!("the policy of attribute set `{set}`"),
+        format!("{}_{}_nl_policy", lower(&x.spec().name), lower(set)),
+    )
 }
 
-fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<String>, Error> {
+fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
         place: format!("attribute `{set}.{}`", a.spec.name),
@@ -264,7 +315,7 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Strin
         AttrType::Flag => {
             check.any(checks)?;
 
-            "{ .type = NLA_FLAG, }".to_owned()
+            Rule::Plain("NLA_FLAG")
         }
         AttrType::String => check.string(checks)?,
         AttrType::Binary => check.binary(checks)?,
@@ -272,8 +323,8 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Strin
             check.any(checks)?;
 
             match a.property(|x| x.nested_attributes.as_ref()) {
-                Some(nested) => format!("NLA_POLICY_NESTED({})", nested_name(x, nested)),
-                None => "{ .type = NLA_NESTED, }".to_owned(),
+                Some(nested) => Rule::Nested(nested_name(x, nested)?),
+                None => Rule::Plain("NLA_NESTED"),
             }
         }
         AttrType::IndexedArray | AttrType::NestTypeValue | AttrType::Bitfield32 => {
@@ -293,37 +344,37 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Strin
 fn policy<'s>(
     x: &Family<'s>,
     set: &Set<'s, Strict>,
-    name: Name,
-    comment: Option<String>,
+    name: Ident,
+    comment: Option<(Ident, &'static str)>,
     attributes: Vec<&Attr<'s, Strict>>,
 ) -> Result<Policy, Error> {
     let prefix = x.prefix(set.spec);
+    let place = |a: &Attr<'s, Strict>| format!("attribute `{}.{}`", set.spec.name, a.spec.name);
 
     let mut attributes = attributes;
 
     attributes.sort_by_key(|a| a.value);
 
-    let entries = attributes
-        .into_iter()
-        .filter_map(|a| {
-            entry(x, &set.spec.name, a)
-                .map(|e| e.map(|e| format!("\t[{}] = {e},", prefix.name(&a.spec.name))))
-                .transpose()
-        })
-        .collect::<Result<_, Error>>()?;
+    let mut entries = vec![];
+
+    for a in attributes {
+        if let Some(rule) = entry(x, &set.spec.name, a)? {
+            entries.push((prefix.name(place(a), &a.spec.name)?, rule));
+        }
+    }
 
     Ok(Policy {
         name,
         comment,
-        max: prefix.max(),
+        max: prefix.max(format!("the max of attribute set `{}`", set.spec.name))?,
         entries,
     })
 }
 
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
-    name: Name,
-    comment: String,
+    name: Ident,
+    comment: (Ident, &'static str),
     attributes: Vec<&'s Attr<'s, Strict>>,
 }
 
@@ -334,14 +385,15 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     let mut out = vec![];
 
     for op in x.resolved.operations() {
-        let modes: Vec<(&str, &Vec<String>)> = [("do", &op.spec.r#do), ("dump", &op.spec.dump)]
-            .into_iter()
-            .filter_map(|(mode, x): (_, &Option<SubOperation>)| {
-                let names = x.as_ref()?.request.as_ref()?.attributes.as_ref()?;
+        let modes: Vec<(&'static str, &Vec<String>)> =
+            [("do", &op.spec.r#do), ("dump", &op.spec.dump)]
+                .into_iter()
+                .filter_map(|(mode, x): (_, &Option<SubOperation>)| {
+                    let names = x.as_ref()?.request.as_ref()?.attributes.as_ref()?;
 
-                (!names.is_empty()).then_some((mode, names))
-            })
-            .collect();
+                    (!names.is_empty()).then_some((mode, names))
+                })
+                .collect();
 
         let place = || format!("operation `{}`", op.spec.name);
 
@@ -369,14 +421,14 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             out.push(Request {
                 set,
-                name: Name {
-                    place: format!("the `{mode}` request of operation `{}`", op.spec.name),
-                    c: match modes.len() {
+                name: Ident::new(
+                    format!("the `{mode}` request of operation `{}`", op.spec.name),
+                    match modes.len() {
                         1 => format!("{family}_{op_name}_nl_policy"),
                         _ => format!("{family}_{op_name}_{mode}_nl_policy"),
                     },
-                },
-                comment: format!("/* {} - {mode} */", commands.name(&op.spec.name)),
+                )?,
+                comment: (commands.name(place(), &op.spec.name)?, mode),
                 attributes,
             });
         }
@@ -449,10 +501,7 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
         policy(
             x,
             set,
-            Name {
-                place: format!("the policy of attribute set `{name}`"),
-                c: nested_name(x, name),
-            },
+            nested_name(x, name)?,
             None,
             set.attributes().collect(),
         )
@@ -472,16 +521,17 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
 }
 
 pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
-    let guard = format!("_{}_NL_POLICY_H", x.upper());
+    let guard = Ident::new(
+        "the include guard of the policy header".to_owned(),
+        format!("_{}_NL_POLICY_H", x.upper()),
+    )?;
+
     let policies = policies(x)?;
 
     unique(
-        [Name {
-            place: "the include guard of the policy header".to_owned(),
-            c: guard.clone(),
-        }]
-        .into_iter()
-        .chain(policies.iter().map(|p| p.name.clone())),
+        [guard.clone()]
+            .into_iter()
+            .chain(policies.iter().map(|p| p.name.clone())),
     )?;
 
     let includes = [

@@ -1,8 +1,8 @@
 use crate::{
     Error,
-    family::{Family, Name, bare, lower, path, unique, unsupported},
-    plain::identifier,
+    family::{Family, lower, unsupported},
     policy::{Policy, policies},
+    text::{Ident, Include, Macro, unique},
 };
 use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
 
@@ -23,14 +23,32 @@ impl Settings {
     }
 }
 
+enum Value {
+    Name(Ident),
+    Fixed(&'static str),
+    Joined(Vec<&'static str>),
+    Size(Ident),
+}
+
+impl Value {
+    fn text(&self) -> String {
+        match self {
+            Self::Name(x) => x.to_string(),
+            Self::Fixed(x) => (*x).to_owned(),
+            Self::Joined(xs) => xs.join(" | "),
+            Self::Size(x) => format!("ARRAY_SIZE({x})"),
+        }
+    }
+}
+
 struct Field {
     name: &'static str,
-    value: String,
-    guard: Option<String>,
+    value: Value,
+    guard: Option<Macro>,
 }
 
 impl Field {
-    const fn plain(name: &'static str, value: String) -> Self {
+    const fn plain(name: &'static str, value: Value) -> Self {
         Self {
             name,
             value,
@@ -39,7 +57,7 @@ impl Field {
     }
 
     fn render(&self, indent: &str) -> Vec<String> {
-        let line = format!("{indent}.{} = {},", self.name, self.value);
+        let line = format!("{indent}.{} = {},", self.name, self.value.text());
 
         match &self.guard {
             Some(guard) => vec![format!("#ifdef {guard}"), line, "#endif".to_owned()],
@@ -79,31 +97,31 @@ impl Mode {
 
 struct Handler {
     mode: Mode,
-    name: Name,
+    name: Ident,
 }
 
 impl Handler {
-    fn new(x: &Family<'_>, op: &Operation<Strict>, mode: Mode) -> Self {
-        Self {
+    fn new(x: &Family<'_>, op: &Operation<Strict>, mode: Mode) -> Result<Self, Error> {
+        Ok(Self {
             mode,
-            name: Name {
-                place: format!("the `{}` handler of operation `{}`", mode.key(), op.name),
-                c: format!(
+            name: Ident::new(
+                format!("the `{}` handler of operation `{}`", mode.key(), op.name),
+                format!(
                     "{}_nl_{}_{}",
                     lower(&x.spec().name),
                     lower(&op.name),
                     mode.handler()
                 ),
-            },
-        }
+            )?,
+        })
     }
 
     fn prototype(&self) -> String {
-        format!("static int {}({});", self.name.c, self.mode.parameters())
+        format!("static int {}({});", self.name, self.mode.parameters())
     }
 
     fn field(&self) -> Field {
-        Field::plain(self.mode.handler(), self.name.c.clone())
+        Field::plain(self.mode.handler(), Value::Name(self.name.clone()))
     }
 }
 
@@ -134,24 +152,18 @@ const fn validation(x: DontValidate) -> &'static str {
     }
 }
 
-fn joined<T: Copy>(xs: Option<&Vec<T>>, name: fn(T) -> &'static str) -> Option<String> {
+fn joined<T: Copy>(xs: Option<&Vec<T>>, name: fn(T) -> &'static str) -> Option<Value> {
     let xs: Vec<_> = xs.into_iter().flatten().map(|x| name(*x)).collect();
 
-    (!xs.is_empty()).then(|| xs.join(" | "))
+    (!xs.is_empty()).then_some(Value::Joined(xs))
 }
 
-fn hook(op: &Operation<Strict>, key: &str, x: Option<&String>) -> Result<Option<String>, Error> {
+fn hook(op: &Operation<Strict>, key: &str, x: Option<&String>) -> Result<Option<Ident>, Error> {
     x.map(|c| {
-        let name = Name {
-            place: format!("the `dump.{key}` of operation `{}`", op.name),
-            c: c.clone(),
-        };
-
-        identifier(|| name.place.clone(), &name.c)?;
-
-        bare(&name)?;
-
-        Ok(name.c)
+        Ident::new(
+            format!("the `dump.{key}` of operation `{}`", op.name),
+            c.clone(),
+        )
     })
     .transpose()
 }
@@ -199,34 +211,58 @@ fn checked(op: &Operation<Strict>) -> Result<(), Error> {
     }
 }
 
-fn entry(
-    x: &Family<'_>,
-    settings: &Settings,
-    op: &Operation<Strict>,
-) -> Result<Option<Entry>, Error> {
+struct Guards {
+    validate: Option<Macro>,
+    resv_start_op: Option<Macro>,
+}
+
+fn guard(place: &str, x: Option<&String>) -> Result<Option<Macro>, Error> {
+    x.map(|x| Macro::new(place, x)).transpose()
+}
+
+fn guards(settings: &Settings) -> Result<Guards, Error> {
+    Ok(Guards {
+        validate: guard("the validate guard", settings.validate_guard.as_ref())?,
+        resv_start_op: guard(
+            "the resv_start_op guard",
+            settings.resv_start_op_guard.as_ref(),
+        )?,
+    })
+}
+
+fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Option<Entry>, Error> {
     checked(op)?;
 
     let dump = op.dump.as_ref();
     let start = hook(op, "pre", dump.and_then(|x| x.pre.as_ref()))?;
     let done = hook(op, "post", dump.and_then(|x| x.post.as_ref()))?;
 
-    let doit = op.r#do.as_ref().map(|_| Handler::new(x, op, Mode::Do));
-    let dumpit = dump.map(|_| Handler::new(x, op, Mode::Dump));
+    let doit = op
+        .r#do
+        .as_ref()
+        .map(|_| Handler::new(x, op, Mode::Do))
+        .transpose()?;
+
+    let dumpit = dump.map(|_| Handler::new(x, op, Mode::Dump)).transpose()?;
 
     let validate = joined(op.dont_validate.as_ref(), validation).map(|value| Field {
         name: "validate",
         value,
-        guard: settings.validate_guard.clone(),
+        guard: guards.validate.clone(),
     });
 
+    let command = x
+        .commands()
+        .name(format!("operation `{}`", op.name), &op.name)?;
+
     let fields = [
-        Some(Field::plain("cmd", x.commands().name(&op.name))),
+        Some(Field::plain("cmd", Value::Name(command))),
         joined(op.flags.as_ref(), flag).map(|x| Field::plain("flags", x)),
         validate,
         doit.as_ref().map(Handler::field),
-        start.map(|x| Field::plain("start", x)),
+        start.map(|x| Field::plain("start", Value::Name(x))),
         dumpit.as_ref().map(Handler::field),
-        done.map(|x| Field::plain("done", x)),
+        done.map(|x| Field::plain("done", Value::Name(x))),
     ]
     .into_iter()
     .flatten()
@@ -237,22 +273,12 @@ fn entry(
     Ok((!handlers.is_empty()).then_some(Entry { handlers, fields }))
 }
 
-fn guards(settings: &Settings) -> Result<(), Error> {
-    [
-        ("the validate guard", &settings.validate_guard),
-        ("the resv_start_op guard", &settings.resv_start_op_guard),
-    ]
-    .into_iter()
-    .filter_map(|(place, x)| x.as_ref().map(|x| (place, x)))
-    .try_for_each(|(place, x)| identifier(|| place.to_owned(), x))
-}
-
-fn headers(x: &Family<'_>) -> Result<Vec<String>, Error> {
+fn headers(x: &Family<'_>) -> Result<Vec<Include>, Error> {
     x.spec()
         .kernel_family
         .iter()
         .flat_map(|k| k.headers.iter().flatten())
-        .map(|h| path("kernel-family.headers", h.clone()).map(|h| format!("#include <{h}>")))
+        .map(|h| Include::new("kernel-family.headers", h.clone()))
         .collect()
 }
 
@@ -264,7 +290,7 @@ fn braced(open: String, body: impl IntoIterator<Item = String>, close: &str) -> 
         .collect()
 }
 
-fn table(name: &Name, entries: &[Entry]) -> Vec<String> {
+fn table(name: &Ident, entries: &[Entry]) -> Vec<String> {
     let entries = entries.iter().flat_map(|e| {
         braced(
             "\t{".to_owned(),
@@ -274,45 +300,59 @@ fn table(name: &Name, entries: &[Entry]) -> Vec<String> {
     });
 
     braced(
-        format!("static const struct genl_ops {}[] = {{", name.c),
+        format!("static const struct genl_ops {name}[] = {{"),
         entries,
         "};",
     )
 }
 
-fn record(x: &Family<'_>, settings: &Settings, name: &Name, table: &Name) -> Vec<String> {
+fn record(
+    x: &Family<'_>,
+    guards: Guards,
+    parallel_ops: bool,
+    name: &Ident,
+    table: &Ident,
+) -> Result<Vec<String>, Error> {
     let family = x.upper();
+    let place = || format!("the family `{}`", x.spec().name);
 
     let fields = [
-        Some(Field::plain("name", format!("{family}_FAMILY_NAME"))),
-        Some(Field::plain("version", format!("{family}_FAMILY_VERSION"))),
-        Some(Field::plain("module", "THIS_MODULE".to_owned())),
-        settings
-            .parallel_ops
-            .then(|| Field::plain("parallel_ops", "true".to_owned())),
-        Some(Field::plain("ops", table.c.clone())),
-        Some(Field::plain("n_ops", format!("ARRAY_SIZE({})", table.c))),
+        Some(Field::plain(
+            "name",
+            Value::Name(Ident::new(place(), format!("{family}_FAMILY_NAME"))?),
+        )),
+        Some(Field::plain(
+            "version",
+            Value::Name(Ident::new(place(), format!("{family}_FAMILY_VERSION"))?),
+        )),
+        Some(Field::plain("module", Value::Fixed("THIS_MODULE"))),
+        parallel_ops.then(|| Field::plain("parallel_ops", Value::Fixed("true"))),
+        Some(Field::plain("ops", Value::Name(table.clone()))),
+        Some(Field::plain("n_ops", Value::Size(table.clone()))),
         Some(Field {
             name: "resv_start_op",
-            value: x.commands().count(),
-            guard: settings.resv_start_op_guard.clone(),
+            value: Value::Name(
+                x.commands()
+                    .count("the count of the operations".to_owned())?,
+            ),
+            guard: guards.resv_start_op,
         }),
     ];
 
-    braced(
-        format!("static struct genl_family {} = {{", name.c),
+    Ok(braced(
+        format!("static struct genl_family {name} = {{"),
         fields.iter().flatten().flat_map(|f| f.render("\t")),
         "};",
-    )
+    ))
 }
 
-fn entries(x: &Family<'_>, settings: &Settings) -> Result<Vec<Entry>, Error> {
+fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
     let entries = x
         .spec()
         .operations
         .list
         .iter()
-        .filter_map(|op| entry(x, settings, op).transpose())
+        .filter_map(|op| entry(x, guards, op).transpose())
         .collect::<Result<Vec<_>, Error>>()?;
 
     match entries.is_empty() {
@@ -325,7 +365,7 @@ fn entries(x: &Family<'_>, settings: &Settings) -> Result<Vec<Entry>, Error> {
 }
 
 pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Error> {
-    guards(settings)?;
+    let guards = guards(settings)?;
 
     let spec = x.spec();
 
@@ -346,24 +386,21 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     )?;
 
     let headers = headers(x)?;
-    let entries = entries(x, settings)?;
+    let entries = entries(x, &guards)?;
     let policies = policies(x)?;
     let family = lower(&spec.name);
 
-    let guard = Name {
-        place: "the include guard of the family header".to_owned(),
-        c: format!("_{}_NL_FAMILY_H", x.upper()),
-    };
+    let guard = Ident::new(
+        "the include guard of the family header".to_owned(),
+        format!("_{}_NL_FAMILY_H", x.upper()),
+    )?;
 
-    let record_name = Name {
-        place: "the family record".to_owned(),
-        c: format!("{family}_nl_family"),
-    };
+    let record_name = Ident::new(
+        "the family record".to_owned(),
+        format!("{family}_nl_family"),
+    )?;
 
-    let table_name = Name {
-        place: "the operation table".to_owned(),
-        c: format!("{family}_nl_ops"),
-    };
+    let table_name = Ident::new("the operation table".to_owned(), format!("{family}_nl_ops"))?;
 
     let handlers = entries.iter().flat_map(|e| &e.handlers);
 
@@ -383,16 +420,20 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         vec![format!("#include <{}>", x.header)],
     ];
 
+    let record = record(x, guards, settings.parallel_ops, &record_name, &table_name)?;
+
+    let headers: Vec<String> = headers.iter().map(|h| format!("#include <{h}>")).collect();
+
     let blocks = includes
         .into_iter()
         .chain((!headers.is_empty()).then_some(headers))
         .chain(policies.iter().map(Policy::render))
         .chain([
-            vec![format!("static struct genl_family {};", record_name.c)],
+            vec![format!("static struct genl_family {record_name};")],
             handlers.map(Handler::prototype).collect(),
             table(&table_name, &entries),
-            record(x, settings, &record_name, &table_name),
+            record,
         ]);
 
-    Ok(x.file(&guard.c, blocks))
+    Ok(x.file(&guard, blocks))
 }

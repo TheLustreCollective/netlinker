@@ -7,6 +7,7 @@ mod kernel;
 mod plain;
 mod policy;
 mod source;
+mod text;
 mod uapi;
 
 pub use crate::{
