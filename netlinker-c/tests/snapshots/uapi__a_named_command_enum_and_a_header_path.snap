@@ -1,0 +1,34 @@
+---
+source: netlinker-c/tests/uapi.rs
+expression: x
+---
+/* Generated from specs/sample.yaml by netlinker-c. Do not edit. */
+
+#ifndef _UAPI_LINUX_TINY_NL_H
+#define _UAPI_LINUX_TINY_NL_H
+
+#define TINY_FAMILY_NAME	"tiny"
+#define TINY_FAMILY_VERSION	1
+
+/**
+ * enum tiny_attrs
+ */
+enum tiny_attrs {
+	TINY_A_ID = 1,
+
+	__TINY_A_MAX,
+	TINY_A_MAX = (__TINY_A_MAX - 1)
+};
+
+/**
+ * enum tiny_msgs
+ * @TINY_MSG_GET: Get.
+ */
+enum tiny_msgs {
+	TINY_MSG_GET = 1,
+
+	__TINY_MSG_MAX,
+	TINY_MSG_MAX = (__TINY_MSG_MAX - 1)
+};
+
+#endif /* _UAPI_LINUX_TINY_NL_H */

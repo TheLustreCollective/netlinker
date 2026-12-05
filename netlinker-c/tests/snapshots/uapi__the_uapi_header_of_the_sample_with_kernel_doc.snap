@@ -1,0 +1,103 @@
+---
+source: netlinker-c/tests/uapi.rs
+expression: x
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/sample.yaml by netlinker-c. Do not edit. */
+
+#ifndef _UAPI_LINUX_SAMPLE_H
+#define _UAPI_LINUX_SAMPLE_H
+
+#define SAMPLE_FAMILY_NAME	"sample"
+#define SAMPLE_FAMILY_VERSION	1
+
+#define SAMPLE_LIMIT	16
+
+#define SAMPLE_LABEL	"sample \"one\""
+
+/**
+ * enum sample_mode - The mode of a device.
+ * @SAMPLE_MODE_BUSY: The device works on a request that took a long time to
+ *	arrive here.
+ */
+enum sample_mode {
+	SAMPLE_MODE_IDLE,
+	SAMPLE_MODE_BUSY,
+	SAMPLE_MODE_GONE = 9,
+	SAMPLE_MODE_LAST,
+
+	__SAMPLE_MODE_MAX,
+	SAMPLE_MODE_MAX = (__SAMPLE_MODE_MAX - 1)
+};
+
+/**
+ * enum sample_perm - The permissions of a link.
+ */
+enum sample_perm {
+	SAMPLE_PERM_READ = 1,
+	SAMPLE_PERM_WRITE = 2,
+	SAMPLE_PERM_EXEC = 16,
+};
+
+enum {
+	SAMPLE_A_PAD = 1,
+	SAMPLE_A_UNUSED,
+	SAMPLE_A_FLAG,
+	SAMPLE_A_BLOB,
+	SAMPLE_A_UINT,
+	SAMPLE_A_SINT,
+	SAMPLE_A_MODE,
+	SAMPLE_A_PORT,
+	SAMPLE_A_ID,
+	SAMPLE_A_BYTES,
+	SAMPLE_A_S8,
+	SAMPLE_A_S16,
+	SAMPLE_A_S32,
+	SAMPLE_A_S64,
+	SAMPLE_A_NAME,
+	SAMPLE_A_LINK,
+	SAMPLE_A_LINKS,
+	SAMPLE_A_LABEL,
+	SAMPLE_A_RAW,
+	SAMPLE_A_ADDR,
+	SAMPLE_A_VLAN,
+	SAMPLE_A_OPAQUE,
+
+	__SAMPLE_A_MAX,
+	SAMPLE_A_MAX = (__SAMPLE_A_MAX - 1)
+};
+
+/**
+ * enum sample_link_attrs - One link of a device.
+ */
+enum sample_link_attrs {
+	SAMPLE_LINK_ID = 1,
+	SAMPLE_LINK_MASK,
+	SAMPLE_LINK_KEY,
+	SAMPLE_LINK_SALT,
+	SAMPLE_LINK_DATA,
+
+	__SAMPLE_LINK_MAX,
+	SAMPLE_LINK_MAX = (__SAMPLE_LINK_MAX - 1)
+};
+
+enum {
+	SAMPLE_A_STATS_COUNTERS = 1,
+	SAMPLE_A_STATS_VALUES,
+
+	__SAMPLE_A_STATS_MAX,
+	SAMPLE_A_STATS_MAX = (__SAMPLE_A_STATS_MAX - 1)
+};
+
+enum {
+	SAMPLE_CMD_GET = 1,
+	SAMPLE_CMD_SET,
+	SAMPLE_CMD_RESET,
+	SAMPLE_CMD_LIST,
+	SAMPLE_CMD_STATS,
+
+	__SAMPLE_CMD_MAX,
+	SAMPLE_CMD_MAX = (__SAMPLE_CMD_MAX - 1)
+};
+
+#endif /* _UAPI_LINUX_SAMPLE_H */

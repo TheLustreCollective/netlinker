@@ -4,6 +4,7 @@ members = [
   "netlinker",
   "netlinker-bench",
   "netlinker-build",
+  "netlinker-c",
   "netlinker-fixtures",
 ]
 resolver = "3"

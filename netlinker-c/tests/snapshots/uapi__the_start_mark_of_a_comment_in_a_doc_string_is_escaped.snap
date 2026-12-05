@@ -1,0 +1,6 @@
+---
+source: netlinker-c/tests/uapi.rs
+expression: "comment.join(\"\\n\")"
+---
+ * @TINY_CMD_GET: Get the id of a / * tiny * / object; a wrapped line can start
+ *	/ *x, end with x/ * or hold * / * and / ** / and still no mark is made.

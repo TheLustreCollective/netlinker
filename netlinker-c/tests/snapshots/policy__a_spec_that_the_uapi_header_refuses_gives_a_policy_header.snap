@@ -1,0 +1,19 @@
+---
+source: netlinker-c/tests/policy.rs
+expression: x
+---
+/* Generated from tiny.yaml by netlinker-c. Do not edit. */
+
+#ifndef _TINY_NL_POLICY_H
+#define _TINY_NL_POLICY_H
+
+#include <net/netlink.h>
+
+#include <linux/tiny.h>
+
+/* TINY_CMD_GET - do */
+static const struct nla_policy tiny_get_nl_policy[TINY_A_MAX + 1] = {
+	[TINY_A_ID] = { .type = NLA_U32, },
+};
+
+#endif /* _TINY_NL_POLICY_H */

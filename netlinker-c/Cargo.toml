@@ -1,0 +1,36 @@
+[package]
+categories = ["development-tools", "network-programming"]
+description = "C code generator for generic netlink families from YNL specs"
+edition.workspace = true
+keywords = ["netlink", "genetlink", "ynl", "codegen", "kernel"]
+license.workspace = true
+name = "netlinker-c"
+readme = "README.md"
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[features]
+cli = ["dep:clap"]
+
+[[bin]]
+name = "netlinker-c"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[dependencies]
+clap = { workspace = true, optional = true }
+netlinker-build = { path = "../netlinker-build", version = "0.2.0" }
+ordermap.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+test-case.workspace = true
+
+[lints]
+workspace = true
