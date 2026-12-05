@@ -25,6 +25,8 @@ pub enum Error {
     NoType { place: String },
     #[error("{place}: `{name}` cannot be part of a C identifier")]
     Name { place: String, name: String },
+    #[error("{place}: the C name `{name}` is a keyword of C; choose another name")]
+    Keyword { place: String, name: String },
     #[error("{place}: no {kind} `{name}`")]
     Reference {
         place: String,

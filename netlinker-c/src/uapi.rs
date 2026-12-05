@@ -1,8 +1,8 @@
 use crate::{
     Error,
     family::{
-        Family, Name, Prefix, comment, flags, guard, lower, printable, text, unique, unsupported,
-        upper, values,
+        Family, Name, Prefix, bare, comment, flags, guard, lower, printable, text, unique,
+        unsupported, upper, values,
     },
 };
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
@@ -400,7 +400,11 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
 
     unique(header.names())?;
 
-    unique(header.blocks.iter().filter_map(Block::tag))?;
+    let tags: Vec<Name> = header.blocks.iter().filter_map(Block::tag).collect();
+
+    tags.iter().try_for_each(bare)?;
+
+    unique(tags)?;
 
     Ok(header)
 }
