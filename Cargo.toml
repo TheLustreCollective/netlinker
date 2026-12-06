@@ -23,6 +23,7 @@ hotpath = { version = "0.33", features = ["json"] }
 insta = "1"
 libc = "0.2"
 netlink-sys = { version = "=1.0.0-rc2", default-features = false }
+netlinker-build = { path = "netlinker-build", version = "=0.3.0" }
 ordermap = "1"
 prettyplease = "0.3"
 proc-macro2 = "1"
