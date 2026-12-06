@@ -79,16 +79,16 @@ impl<'s> Family<'s> {
 
         named(&source.spec)?;
 
-        resolved
+        for (op, n) in resolved
             .operations()
             .filter_map(|op| op.request.map(|n| (op, n)))
-            .try_for_each(|(op, n)| {
-                byte(
-                    format!("operation `{}`", op.spec.name),
-                    "the command number",
-                    i64::from(n),
-                )
-            })?;
+        {
+            BYTE.check(
+                format!("operation `{}`", op.spec.name),
+                "the command number",
+                i64::from(n),
+            )?;
+        }
 
         Ok(Self {
             source,
@@ -157,36 +157,47 @@ impl<'s> Family<'s> {
     }
 }
 
-pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), Error> {
-    match u8::try_from(value) {
-        Ok(_) => Ok(()),
-        Err(_) => Err(Error::Range {
-            place,
-            what,
-            value,
-            min: 0,
-            max: i64::from(u8::MAX),
-        }),
+pub(crate) struct Bounds {
+    pub(crate) min: i64,
+    pub(crate) max: i64,
+}
+
+impl Bounds {
+    pub(crate) fn check(
+        &self,
+        place: String,
+        what: &'static str,
+        value: i64,
+    ) -> Result<i64, Error> {
+        match (self.min..=self.max).contains(&value) {
+            true => Ok(value),
+            false => Err(Error::Range {
+                place,
+                what,
+                value,
+                min: self.min,
+                max: self.max,
+            }),
+        }
     }
 }
 
-const LONGEST_FAMILY_NAME: u8 = 15;
+pub(crate) const BYTE: Bounds = Bounds {
+    min: 0,
+    max: u8::MAX as i64,
+};
+
+const FAMILY_NAME: Bounds = Bounds { min: 0, max: 15 };
 
 fn named(spec: &Spec) -> Result<(), Error> {
     let place = || format!("the family `{}`", spec.name);
-    let length = spec.name.len();
 
-    match length <= usize::from(LONGEST_FAMILY_NAME) {
-        true => Ok(()),
-        false => Err(Error::Range {
-            place: place(),
-            what: "the length of the name in bytes",
-            value: i64::try_from(length)
-                .map_err(|_| unsupported(place(), "a family name of this length"))?,
-            min: 0,
-            max: i64::from(LONGEST_FAMILY_NAME),
-        }),
-    }
+    let length = i64::try_from(spec.name.len())
+        .map_err(|_| unsupported(place(), "a family name of this length"))?;
+
+    FAMILY_NAME.check(place(), "the length of the name in bytes", length)?;
+
+    Ok(())
 }
 
 pub(crate) fn first_present(
@@ -214,20 +225,11 @@ pub(crate) fn values(d: &Definition) -> Result<Vec<(&Entry, i64)>, Error> {
         .collect()
 }
 
-const LARGEST_FLAG_BIT: i64 = 30;
+const FLAG_BIT: Bounds = Bounds { min: 0, max: 30 };
 
 pub(crate) fn flags(d: &Definition) -> Result<Vec<(&Entry, i64)>, Error> {
     values(d)?
         .into_iter()
-        .map(|(entry, bit)| match bit {
-            0..=LARGEST_FLAG_BIT => Ok((entry, 1 << bit)),
-            _ => Err(Error::Range {
-                place: place(d),
-                what: "a flag bit",
-                value: bit,
-                min: 0,
-                max: LARGEST_FLAG_BIT,
-            }),
-        })
+        .map(|(entry, bit)| Ok((entry, 1 << FLAG_BIT.check(place(d), "a flag bit", bit)?)))
         .collect()
 }

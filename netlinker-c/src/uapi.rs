@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, Prefix, flags, lower, unsupported, upper, values},
+    family::{Bounds, Family, Prefix, flags, lower, unsupported, upper, values},
     print::TAB,
     text::{Doc, Ident, Quoted, unique},
 };
@@ -190,18 +190,10 @@ impl Enum<'_> {
     }
 }
 
-fn int(place: impl Fn() -> String, what: &'static str, value: i64) -> Result<i64, Error> {
-    match i32::try_from(value) {
-        Ok(_) => Ok(value),
-        Err(_) => Err(Error::Range {
-            place: place(),
-            what,
-            value,
-            min: i64::from(i32::MIN),
-            max: i64::from(i32::MAX),
-        }),
-    }
-}
+const INT: Bounds = Bounds {
+    min: i32::MIN as i64,
+    max: i32::MAX as i64,
+};
 
 fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {
     let place = || format!("definition `{}`", d.name);
@@ -237,7 +229,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
         DefinitionType::Enum => (
             values(d)?
                 .into_iter()
-                .map(|(entry, value)| Ok((entry, int(place, "an entry value", value)?)))
+                .map(|(entry, value)| Ok((entry, INT.check(place(), "an entry value", value)?)))
                 .collect::<Result<Vec<_>, Error>>()?,
             Kind::Counted(
                 render_max
@@ -258,8 +250,8 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
     if max.is_some()
         && let Some((_, last)) = members.last()
     {
-        int(
-            place,
+        INT.check(
+            place(),
             "the count after the last entry",
             last.saturating_add(1),
         )?;

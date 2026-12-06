@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, byte, first_present, lower, unsupported},
+    family::{BYTE, Family, first_present, lower, unsupported},
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
     uapi,
@@ -379,7 +379,7 @@ fn record(
 ) -> Result<c::Tokens, Error> {
     let count = "the count of the operations";
 
-    byte(
+    BYTE.check(
         count.to_owned(),
         "`.resv_start_op`",
         x.resolved

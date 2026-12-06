@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, first_present, flags, lower, unsupported, upper},
+    family::{Bounds, Family, first_present, flags, lower, unsupported, upper},
     nest::{self, Shape},
     print::{CLOSE, OPEN},
     text::{Ident, unique},
@@ -75,11 +75,6 @@ impl Policy {
     }
 }
 
-struct Bounds {
-    min: i64,
-    max: i64,
-}
-
 const UNSIGNED: Bounds = Bounds {
     min: 0,
     max: i16::MAX as i64,
@@ -119,16 +114,9 @@ impl Check<'_> {
             ),
         };
 
-        match (bounds.min..=bounds.max).contains(&value) {
-            true => Ok(bound),
-            false => Err(Error::Range {
-                place: self.place.clone(),
-                what,
-                value,
-                min: bounds.min,
-                max: bounds.max,
-            }),
-        }
+        bounds.check(self.place.clone(), what, value)?;
+
+        Ok(bound)
     }
 
     fn constant(&self, name: &str) -> Result<i64, Error> {
