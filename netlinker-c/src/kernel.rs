@@ -5,6 +5,7 @@ use crate::{
     text::{Ident, Include, Macro, unique},
     uapi,
 };
+use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
 use std::collections::BTreeSet;
 
@@ -34,13 +35,15 @@ enum Value {
     Size(Ident),
 }
 
-impl Value {
-    fn text(&self) -> String {
-        match self {
-            Self::Name(x) => x.to_string(),
-            Self::Fixed(x) => (*x).to_owned(),
-            Self::Joined(xs) => xs.join(" | "),
-            Self::Size(x) => format!("ARRAY_SIZE({x})"),
+impl FormatInto<C> for &Value {
+    fn format_into(self, tokens: &mut c::Tokens) {
+        quote_in! { *tokens =>
+            $(match self {
+                Value::Name(x) => $x,
+                Value::Fixed(x) => $(*x),
+                Value::Joined(xs) => $(for x in xs join ( | ) => $(*x)),
+                Value::Size(x) => ARRAY_SIZE($x),
+            })
         }
     }
 }
@@ -59,13 +62,14 @@ impl Field {
             guard: None,
         }
     }
+}
 
-    fn render(&self, indent: &str) -> Vec<String> {
-        let line = format!("{indent}.{} = {},", self.name, self.value.text());
-
-        match &self.guard {
-            Some(guard) => vec![format!("#ifdef {guard}"), line, "#endif".to_owned()],
-            None => vec![line],
+impl FormatInto<C> for &Field {
+    fn format_into(self, tokens: &mut c::Tokens) {
+        quote_in! { *tokens =>
+            $(if let Some(guard) = &self.guard => #ifdef $guard)
+            .$(self.name) = $(&self.value),
+            $(if self.guard.is_some() => #endif)
         }
     }
 }
@@ -88,13 +92,6 @@ impl Mode {
         match self {
             Self::Do => "doit",
             Self::Dump => "dumpit",
-        }
-    }
-
-    const fn parameters(self) -> &'static str {
-        match self {
-            Self::Do => "struct sk_buff *skb, struct genl_info *info",
-            Self::Dump => "struct sk_buff *skb, struct netlink_callback *cb",
         }
     }
 }
@@ -120,8 +117,13 @@ impl Handler {
         })
     }
 
-    fn prototype(&self) -> String {
-        format!("static int {}({});", self.name, self.mode.parameters())
+    fn prototype(&self) -> c::Tokens {
+        quote! {
+            static int $(&self.name)($(match self.mode {
+                Mode::Do => { struct sk_buff *skb, struct genl_info *info }
+                Mode::Dump => { struct sk_buff *skb, struct netlink_callback *cb }
+            }));
+        }
     }
 
     fn field(&self) -> Field {
@@ -291,28 +293,16 @@ fn headers(x: &Family<'_>) -> Result<Vec<Include>, Error> {
         .collect()
 }
 
-fn braced(open: String, body: impl IntoIterator<Item = String>, close: &str) -> Vec<String> {
-    [open]
-        .into_iter()
-        .chain(body)
-        .chain([close.to_owned()])
-        .collect()
-}
-
-fn table(name: &Ident, entries: &[Entry]) -> Vec<String> {
-    let entries = entries.iter().flat_map(|e| {
-        braced(
-            "\t{".to_owned(),
-            e.fields.iter().flat_map(|f| f.render("\t\t")),
-            "\t},",
-        )
-    });
-
-    braced(
-        format!("static const struct genl_ops {name}[] = {{"),
-        entries,
-        "};",
-    )
+fn table(name: &Ident, entries: &[Entry]) -> c::Tokens {
+    quote! {
+        static const struct genl_ops $name[] = {
+            $(for entry in entries join ($['\r']) =>
+            {
+                $(for field in &entry.fields join ($['\r']) => $field)
+            },
+            )
+        };
+    }
 }
 
 fn macros(x: &Family<'_>) -> Result<[Ident; 2], Error> {
@@ -332,7 +322,7 @@ fn record(
     [family_name, version]: [Ident; 2],
     name: &Ident,
     table: &Ident,
-) -> Result<Vec<String>, Error> {
+) -> Result<c::Tokens, Error> {
     let count = "the count of the operations";
 
     byte(
@@ -364,11 +354,11 @@ fn record(
         }),
     ];
 
-    Ok(braced(
-        format!("static struct genl_family {name} = {{"),
-        fields.iter().flatten().flat_map(|f| f.render("\t")),
-        "};",
-    ))
+    Ok(quote! {
+        static struct genl_family $name = {
+            $(for field in fields.iter().flatten() join ($['\r']) => $field)
+        };
+    })
 }
 
 fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
@@ -453,28 +443,31 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
             ),
     )?;
 
-    let includes = [
-        vec![
-            "#include <net/genetlink.h>".to_owned(),
-            "#include <net/netlink.h>".to_owned(),
-        ],
-        vec![format!("#include <{}>", x.header)],
-    ];
+    let includes = quote! {
+        #include <net/genetlink.h>
+        #include <net/netlink.h>
+
+        #include <$(&x.header)>
+    };
+
+    let headers = (!headers.is_empty()).then(|| {
+        quote! {
+            $(for header in &headers join ($['\r']) => #include <$header>)
+        }
+    });
 
     let record = record(x, guards, settings, macros, &record_name, &table_name)?;
 
-    let headers: Vec<String> = headers.iter().map(|h| format!("#include <{h}>")).collect();
-
-    let blocks = includes
+    let blocks = [includes]
         .into_iter()
-        .chain((!headers.is_empty()).then_some(headers))
+        .chain(headers)
         .chain(policies.iter().map(Policy::render))
         .chain([
-            vec![format!("static struct genl_family {record_name};")],
-            handlers.map(Handler::prototype).collect(),
+            quote!(static struct genl_family $(&record_name);),
+            quote!($(for handler in handlers join ($['\r']) => $(handler.prototype()))),
             table(&table_name, &entries),
             record,
         ]);
 
-    Ok(x.file(&guard, blocks))
+    x.file(&guard, blocks)
 }

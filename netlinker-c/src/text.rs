@@ -1,4 +1,5 @@
 use crate::Error;
+use genco::{lang::C, prelude::*};
 use std::{
     collections::{BTreeMap, btree_map::Entry as Slot},
     fmt,
@@ -147,6 +148,19 @@ fn printable(
 
 pub(crate) struct Doc<'s>(&'s str);
 
+const WIDTH: usize = 80;
+
+fn columns(x: &str) -> usize {
+    x.chars().fold(0, |n, c| match c {
+        '\t' => (n / 8 + 1) * 8,
+        _ => n + 1,
+    })
+}
+
+impl Doc<'static> {
+    pub(crate) const EMPTY: Self = Self("");
+}
+
 impl<'s> Doc<'s> {
     pub(crate) fn new(place: String, x: &'s str) -> Result<Self, Error> {
         printable(
@@ -158,8 +172,37 @@ impl<'s> Doc<'s> {
         Ok(Self(x))
     }
 
-    pub(crate) fn words(&self) -> impl Iterator<Item = String> + 's {
-        self.0.split_whitespace().map(escaped)
+    pub(crate) fn wrap(
+        &self,
+        open: &'static str,
+        name: &Ident,
+        close: &'static str,
+    ) -> Vec<Comment> {
+        let mut lines = vec![];
+        let mut line = format!(" * {open}{name}{close}");
+
+        for word in self.0.split_whitespace().map(escaped) {
+            if columns(&line) + 1 + word.len() > WIDTH && !line.ends_with('\t') {
+                lines.push(Comment(line));
+
+                line = format!(" *\t{word}");
+            } else {
+                line.push(' ');
+                line.push_str(&word);
+            }
+        }
+
+        lines.push(Comment(line));
+
+        lines
+    }
+}
+
+pub(crate) struct Comment(String);
+
+impl fmt::Display for Comment {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 
@@ -257,3 +300,15 @@ impl fmt::Display for Spdx {
         f.write_str(&self.0)
     }
 }
+
+macro_rules! checked {
+    ($($x:ty),*) => {$(
+        impl FormatInto<C> for &$x {
+            fn format_into(self, tokens: &mut Tokens<C>) {
+                tokens.append(self.to_string());
+            }
+        }
+    )*};
+}
+
+checked!(Ident, Macro, Comment, Line, Quoted, Include, Spdx);

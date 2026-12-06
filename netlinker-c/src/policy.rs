@@ -2,9 +2,11 @@ use crate::{
     Error,
     family::{Family, flags, lower, unsupported, upper},
     nest,
+    print::{CLOSE, OPEN},
     text::{Ident, unique},
     uapi,
 };
+use genco::{lang::c, prelude::*};
 use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
@@ -16,11 +18,11 @@ enum Bound {
     Name(Ident),
 }
 
-impl Bound {
-    fn text(&self) -> String {
+impl FormatInto<C> for &Bound {
+    fn format_into(self, tokens: &mut c::Tokens) {
         match self {
-            Self::Int(x) => x.to_string(),
-            Self::Name(x) => x.to_string(),
+            Bound::Int(x) => tokens.append(*x),
+            Bound::Name(x) => tokens.append(x),
         }
     }
 }
@@ -37,20 +39,20 @@ enum Rule {
     ExactLen(Bound),
 }
 
-impl Rule {
-    fn text(&self) -> String {
-        match self {
-            Self::Plain(nla) => format!("{{ .type = {nla}, }}"),
-            Self::Len(nla, len) => format!("{{ .type = {nla}, .len = {}, }}", len.text()),
-            Self::Nested(set) => format!("NLA_POLICY_NESTED({set})"),
-            Self::Mask(nla, mask) => format!("NLA_POLICY_MASK({nla}, {mask:#x})"),
-            Self::Min(nla, min) => format!("NLA_POLICY_MIN({nla}, {})", min.text()),
-            Self::Max(nla, max) => format!("NLA_POLICY_MAX({nla}, {})", max.text()),
-            Self::Range(nla, min, max) => {
-                format!("NLA_POLICY_RANGE({nla}, {}, {})", min.text(), max.text())
-            }
-            Self::MinLen(len) => format!("NLA_POLICY_MIN_LEN({})", len.text()),
-            Self::ExactLen(len) => format!("NLA_POLICY_EXACT_LEN({})", len.text()),
+impl FormatInto<C> for &Rule {
+    fn format_into(self, tokens: &mut c::Tokens) {
+        quote_in! { *tokens =>
+            $(match self {
+                Rule::Plain(nla) => { { .type = $(*nla), } }
+                Rule::Len(nla, len) => { { .type = $(*nla), .len = $len, } }
+                Rule::Nested(set) => { NLA_POLICY_NESTED($set) }
+                Rule::Mask(nla, mask) => { NLA_POLICY_MASK($(*nla), $(format_args!("{mask:#x}"))) }
+                Rule::Min(nla, min) => { NLA_POLICY_MIN($(*nla), $min) }
+                Rule::Max(nla, max) => { NLA_POLICY_MAX($(*nla), $max) }
+                Rule::Range(nla, min, max) => { NLA_POLICY_RANGE($(*nla), $min, $max) }
+                Rule::MinLen(len) => { NLA_POLICY_MIN_LEN($len) }
+                Rule::ExactLen(len) => { NLA_POLICY_EXACT_LEN($len) }
+            })
         }
     }
 }
@@ -63,21 +65,13 @@ pub(crate) struct Policy {
 }
 
 impl Policy {
-    pub(crate) fn render(&self) -> Vec<String> {
-        self.comment
-            .iter()
-            .map(|(command, mode)| format!("/* {command} - {mode} */"))
-            .chain([format!(
-                "static const struct nla_policy {}[{} + 1] = {{",
-                self.name, self.max
-            )])
-            .chain(
-                self.entries
-                    .iter()
-                    .map(|(attribute, rule)| format!("\t[{attribute}] = {},", rule.text())),
-            )
-            .chain(["};".to_owned()])
-            .collect()
+    pub(crate) fn render(&self) -> c::Tokens {
+        quote! {
+            $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(*mode) $CLOSE)
+            static const struct nla_policy $(&self.name)[$(&self.max) + 1] = {
+                $(for (attribute, rule) in &self.entries join ($['\r']) => [$attribute] = $rule,)
+            };
+        }
     }
 }
 
@@ -522,15 +516,16 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
             .chain(policies.iter().map(|p| p.name.clone())),
     )?;
 
-    let includes = [
-        vec!["#include <net/netlink.h>".to_owned()],
-        vec![format!("#include <{}>", x.header)],
-    ];
+    let includes = quote! {
+        #include <net/netlink.h>
 
-    Ok(x.file(
+        #include <$(&x.header)>
+    };
+
+    x.file(
         &guard,
-        includes
+        [includes]
             .into_iter()
             .chain(policies.iter().map(Policy::render)),
-    ))
+    )
 }

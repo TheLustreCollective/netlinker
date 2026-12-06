@@ -32,7 +32,7 @@ enum Path {
 
 enum Rule {
     Rename(Ident),
-    FieldType(syn::Type),
+    FieldType(Box<syn::Type>),
     Optional(Sides),
     TypeAttribute(TokenStream),
     FieldAttribute(TokenStream),
@@ -109,9 +109,9 @@ fn rule(text: &str, path: &Path, setting: &Setting) -> Result<Rule, Error> {
             syn::parse_str(x)
                 .map_err(|_| problem(text, "the new name is not a Rust identifier"))?,
         ),
-        Setting::FieldType(x) if field => Rule::FieldType(
+        Setting::FieldType(x) if field => Rule::FieldType(Box::new(
             syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust type"))?,
-        ),
+        )),
         Setting::Optional(x) if field => Rule::Optional(*x),
         Setting::FieldAttribute(x) if field => Rule::FieldAttribute(attributes(text, x)?),
         Setting::TypeAttribute(x) if !field => Rule::TypeAttribute(attributes(text, x)?),
@@ -220,7 +220,7 @@ impl Rules {
                 }
                 (Rule::Optional(Sides::One(wanted)), Some(side)) if *wanted != side => continue,
                 (Rule::Rename(name), _) => out.rename = Some(name.clone()),
-                (Rule::FieldType(ty), _) => out.ty = Some((x.text.clone(), ty.clone())),
+                (Rule::FieldType(ty), _) => out.ty = Some((x.text.clone(), ty.as_ref().clone())),
                 (Rule::Optional(_), _) => out.optional = Some(x.text.clone()),
                 (Rule::FieldAttribute(attrs), _) => out.attrs.push(attrs.clone()),
                 (Rule::TypeAttribute(_) | Rule::ExternPath(_), _) => continue,
