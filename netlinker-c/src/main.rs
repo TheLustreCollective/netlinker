@@ -20,18 +20,34 @@ struct Args {
     #[arg(
         long,
         value_name = "MACRO",
+        requires = "family",
         help = "Write `.validate` of the family header only when this macro is defined"
     )]
     validate_guard: Option<String>,
     #[arg(
         long,
         value_name = "MACRO",
+        requires = "family",
         help = "Write `.resv_start_op` of the family header only when this macro is defined"
     )]
     resv_start_op_guard: Option<String>,
-    #[arg(long, help = "Set `.parallel_ops` of the family header")]
+    #[arg(
+        long,
+        requires = "family",
+        help = "Set `.parallel_ops` of the family header"
+    )]
     parallel_ops: bool,
-    #[arg(long, help = "Add a kernel-doc comment to each named enum")]
+    #[arg(
+        long,
+        requires = "family",
+        help = "Set `.netnsok` of the family header"
+    )]
+    netnsok: bool,
+    #[arg(
+        long,
+        requires = "uapi",
+        help = "Add a kernel-doc comment to each named enum"
+    )]
     kernel_doc: bool,
     #[arg(
         long,
@@ -64,7 +80,8 @@ fn run(args: &Args) -> Result<bool, Error> {
             None => builder,
         })
         .kernel_doc(args.kernel_doc)
-        .parallel_ops(args.parallel_ops);
+        .parallel_ops(args.parallel_ops)
+        .netnsok(args.netnsok);
 
     let outputs = [
         (Output::Uapi, &args.uapi),

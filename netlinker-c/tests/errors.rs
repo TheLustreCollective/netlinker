@@ -57,7 +57,7 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: flags, entries: [ foo-bar, foo_bar ] }", "entry `perm.foo-bar` and entry `perm.foo_bar` give the same C name `TINY_PERM_FOO_BAR`" ; "two entries with one C name")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ max ], render-max: true }", "entry `perm.max` and the max of definition `perm` give the same C name `TINY_PERM_MAX`" ; "an entry with the name of the max")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: family-name, type: const, value: 1 }", "the family `tiny` and definition `family-name` give the same C name `TINY_FAMILY_NAME`" ; "a constant with the name of a family macro")]
-#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _uapi-linux-tiny-\n    attributes:\n      - { name: h, type: u32 }\n", "the include guard of `linux/tiny.h` and attribute `get.h` give the same C name `_UAPI_LINUX_TINY_H`" ; "an attribute with the name of the include guard")]
+#[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    name-prefix: _uapi-linux-tiny-\n    attributes:\n      - { name: h, type: u32 }\n", "attribute `get.h`: the C name `_UAPI_LINUX_TINY_H` starts with `_`, and C keeps these names at file scope; choose another name" ; "an attribute with the name of the include guard")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: get\n    enum-name: tiny-perm\n    attributes:\n      - { name: id, type: u32 }\n", "definition `perm` and attribute set `get` give the same C name `tiny_perm`" ; "two enums with one tag")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: perm, type: enum, entries: [ { name: top, value: 2147483647 } ], render-max: true }", "definition `perm`: the count after the last entry is 2147483648, outside -2147483648..=2147483647" ; "a count out of range")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - name: tiny\n    subset-of: tiny\n    attributes:\n      - { name: id }\n", "attribute sets: attribute set `tiny` occurs more than once" ; "a subset with the name of its base")]
@@ -72,6 +72,15 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int\n    attributes:", "attribute set `get`: the C name `int` is a keyword of C; choose another name" ; "a set enum that is a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: while\n  list:", "the operations: the C name `while` is a keyword of C; choose another name" ; "a command enum that is a keyword")]
 #[test_case("tiny\ndoc: A tiny family.\ndefinitions:\n  - { name: perm", "thread\ndoc: A tiny family.\ndefinitions:\n  - { name: local", "definition `local`: the C name `thread_local` is a keyword of C; choose another name" ; "a definition enum that is a keyword")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: __func__\n    attributes:", "attribute set `get`: the C name `__func__` starts with `_`, and C keeps these names at file scope; choose another name" ; "a set enum that is a reserved word")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: _Commands\n  list:", "the operations: the C name `_Commands` starts with `_`, and C keeps these names at file scope; choose another name" ; "a command enum with an underscore and a capital letter first")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    name-prefix: _get-\n    attributes:", "attribute `get.id`: the C name `_GET_ID` starts with `_`, and C keeps these names at file scope; choose another name" ; "a name prefix that starts the attribute names")]
+#[test_case("name: tiny", "name: _tiny", "the family `_tiny`: the C name `_TINY_FAMILY_NAME` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the family macros")]
+#[test_case("  - name: get\n    attributes:", "  - name: get\n    doc: \"a\\x01b\"\n    attributes:", "attribute set `get`: a control character in a doc is not supported" ; "a set doc with a control character")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, doc: \"a\\0b\" }", "attribute `tiny.id`: a control character in a doc is not supported" ; "an attribute doc with a NUL")]
+#[test_case("entries: [ read ]", "entries: [ read ], doc: \"a\\x7fb\"", "definition `perm`: a control character in a doc is not supported" ; "a definition doc with a delete character")]
+#[test_case("entries: [ read ]", "entries: [ { name: read, doc: \"a\\x1bb\" } ]", "entry `perm.read`: a control character in a doc is not supported" ; "an entry doc with an escape character")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: \"G\\0et.\",", "operation `get`: a control character in a doc is not supported" ; "an operation doc with a NUL")]
 fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         uapi(&TINY.replacen(from, to, 1)).map_err(|e| e.to_string()),
@@ -92,6 +101,7 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, checks: { max: 1 } }", "attribute `tiny.name`: the check `max` does not apply to this attribute type" ; "a check on a nest")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
+#[test_case("attributes: [ id, name ]", "attributes: [ id, name, id ]", "operation `get`: the `do` request names the attribute `id` more than one time" ; "a request that names one attribute two times")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
@@ -109,9 +119,84 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: interval\n    attributes:", Output::Uapi, "enum interval {" ; "an enum that starts with a keyword")]
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int-x\n    attributes:", Output::Uapi, "enum int_x {" ; "an enum that holds a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: INT\n  list:", Output::Uapi, "enum INT {" ; "a keyword in upper case")]
+#[test_case("{ name: name, type: string }", "{ name: name, type: pad }", Output::Policy, "\t[TINY_A_ID] = { .type = NLA_U32, }," ; "a request with a pad and another attribute")]
+#[test_case("attributes: [ id, name ] } } }", "attributes: [ id, name ] }, reply: { attributes: [ id, id ] } } }", Output::Policy, "\t[TINY_A_ID] = { .type = NLA_U32, }," ; "a reply that names one attribute two times")]
 fn a_value_at_the_edge_is_written_as_it_is(from: &str, to: &str, x: Output, line: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+#[test]
+fn a_doc_with_a_line_break_and_a_tab_is_written() {
+    let x = Source::parse(
+        "tiny.yaml",
+        &TINY.replacen(
+            "entries: [ read ]",
+            "entries: [ read ], doc: \"Some\\n\\tflags.\"",
+            1,
+        ),
+    )
+    .and_then(|x| configure().kernel_doc(true).generate(&x, Output::Uapi));
+
+    assert_eq!(
+        x.map(|x| x.lines().any(|l| l == " * enum tiny_perm - Some flags."))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+fn operations(count: u16) -> String {
+    (2..=count).fold(TINY.to_owned(), |text, n| {
+        format!("{text}    - {{ name: op{n}, doc: Op., attribute-set: tiny, do: {{ request: {{ attributes: [ id ] }} }} }}\n")
+    })
+}
+
+#[test_case(Output::Uapi ; "in the uapi header")]
+#[test_case(Output::Policy ; "in the policy header")]
+#[test_case(Output::Family ; "in the family header")]
+fn a_family_name_above_15_bytes_is_refused(x: Output) {
+    assert_eq!(
+        generate(&TINY.replacen("name: tiny", "name: tiny-family-name", 1), x)
+            .map_err(|e| e.to_string()),
+        Err(
+            "the family `tiny-family-name`: the length of the name in bytes is 16, outside 0..=15"
+                .to_owned()
+        )
+    );
+}
+
+#[test_case(Output::Uapi, "#define TINY_FAMILY_NAM_FAMILY_NAME\t\"tiny-family-nam\"" ; "in the uapi header")]
+#[test_case(Output::Family, "\t.name = TINY_FAMILY_NAM_FAMILY_NAME," ; "in the family header")]
+fn a_family_name_of_15_bytes_is_written(x: Output, line: &str) {
+    assert_eq!(
+        generate(&TINY.replacen("name: tiny", "name: tiny-family-nam", 1), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+#[test_case(256, Output::Uapi, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the uapi header")]
+#[test_case(256, Output::Policy, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the policy header")]
+#[test_case(256, Output::Family, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the family header")]
+#[test_case(255, Output::Family, "the count of the operations: `.resv_start_op` is 256, outside 0..=255" ; "a resv_start_op above one byte")]
+fn a_command_that_does_not_fit_one_byte_is_refused(count: u16, x: Output, message: &str) {
+    assert_eq!(
+        generate(&operations(count), x).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(255, Output::Uapi, "\tTINY_CMD_OP255," ; "the largest command in the uapi header")]
+#[test_case(255, Output::Policy, "/* TINY_CMD_OP255 - do */" ; "the largest command in the policy header")]
+#[test_case(254, Output::Family, "\t\t.cmd = TINY_CMD_OP254," ; "the largest command in the family header")]
+fn the_largest_command_is_written(count: u16, x: Output, line: &str) {
+    assert_eq!(
+        generate(&operations(count), x)
             .map(|x| x.lines().any(|l| l == line))
             .map_err(|e| e.to_string()),
         Ok(true)
@@ -184,7 +269,8 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { sock-priv: struct tiny_priv }", "the spec: `kernel-family.sock-priv` in the family header is not supported" ; "a socket private type")]
 #[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
 #[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
-#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name")]
+#[test_case("  list:\n    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "  list:\n    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "operation `walk-a` and operation `walk_a` give the same C name `TINY_CMD_WALK_A`" ; "two operations with one C name")]
+#[test_case("dump: { request: { attributes: [ id ] }", "dump: { request: { attributes: [ id, id ] }", "operation `walk`: the `dump` request names the attribute `id` more than one time" ; "a dump request that names one attribute two times")]
 #[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "the `dump.pre` of operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
 #[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
 #[test_case("pre: walk_start", "pre: 'walk\"start'", "the `dump.pre` of operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]
@@ -197,6 +283,16 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ 'x\".h' ] }", &format!("the spec: `kernel-family.headers` gives the header `x\".h`, {PATH}") ; "a header with a quotation mark")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x>.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x>.h`, {PATH}") ; "a header with a greater-than mark")]
 #[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }\n", "    - { name: get, doc: Get. }\n", "operations: a family header with no `do` or `dump` is not supported" ; "no handler")]
+#[test_case("pre: walk_start", "pre: __func__", "the `dump.pre` of operation `walk`: the C name `__func__` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre that is a reserved word")]
+#[test_case("pre: walk_start", "post: _Walk_done", "the `dump.post` of operation `walk`: the C name `_Walk_done` starts with `_`, and C keeps these names at file scope; choose another name" ; "a post with an underscore and a capital letter first")]
+#[test_case("name: tiny", "name: _tiny", "the `do` handler of operation `get`: the C name `_tiny_nl_get_doit` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the handler names")]
+#[test_case("pre: walk_start", "pre: _walk_start", "the `dump.pre` of operation `walk`: the C name `_walk_start` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre with an underscore and a small letter first")]
+#[test_case("pre: walk_start", "pre: tiny_nl_ops", "the operation table and the `dump.pre` of operation `walk` give the same C name `tiny_nl_ops`" ; "a pre with the name of the table")]
+#[test_case("pre: walk_start", "post: tiny_nl_family", "the family record and the `dump.post` of operation `walk` give the same C name `tiny_nl_family`" ; "a post with the name of the record")]
+#[test_case("pre: walk_start", "pre: tiny_nl_get_doit", "the `do` handler of operation `get` and the `dump.pre` of operation `walk` give the same C name `tiny_nl_get_doit`" ; "a pre with the name of a handler")]
+#[test_case("pre: walk_start", "post: tiny_walk_nl_policy", "the `dump` request of operation `walk` and the `dump.post` of operation `walk` give the same C name `tiny_walk_nl_policy`" ; "a post with the name of a policy")]
+#[test_case("pre: walk_start", "pre: TINY_CMD_WALK", "operation `walk` and the `dump.pre` of operation `walk` give the same C name `TINY_CMD_WALK`" ; "a pre with the name of a command")]
+#[test_case("pre: walk_start", "post: TINY_FAMILY_NAME", "the family `tiny` and the `dump.post` of operation `walk` give the same C name `TINY_FAMILY_NAME`" ; "a post with the name of a uapi macro")]
 fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
@@ -204,8 +300,246 @@ fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, m
     );
 }
 
+#[test]
+fn a_hook_with_the_name_of_a_command_is_refused_when_the_uapi_header_cannot_be_made() {
+    let text = RELAY
+        .replacen("doc: Walk.", "doc: \"Walk\\x01.\"", 1)
+        .replacen("pre: walk_start", "pre: TINY_CMD_WALK", 1);
+
+    assert_eq!(
+        generate(&text, Output::Family).map_err(|e| e.to_string()),
+        Err("operation `walk` and the `dump.pre` of operation `walk` give the same C name `TINY_CMD_WALK`".to_owned())
+    );
+}
+
+#[test_case("post: TINY_FAMILY_NAME", "the family `tiny` and the `dump.post` of operation `walk` give the same C name `TINY_FAMILY_NAME`" ; "a post with the name of the family name macro")]
+#[test_case("pre: TINY_FAMILY_VERSION", "the family `tiny` and the `dump.pre` of operation `walk` give the same C name `TINY_FAMILY_VERSION`" ; "a pre with the name of the family version macro")]
+fn a_hook_with_the_name_of_a_family_macro_is_refused_when_the_uapi_header_cannot_be_made(
+    hook: &str,
+    message: &str,
+) {
+    let text = RELAY
+        .replacen("doc: Walk.", "doc: \"Walk\\x01.\"", 1)
+        .replacen("pre: walk_start", hook, 1);
+
+    assert_eq!(
+        generate(&text, Output::Family).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_request_with_only_filler_attributes_is_refused(x: Output) {
+    let text = RELAY.replacen(
+        "attributes:\n      - { name: id, type: u32 }",
+        "attributes:\n      - { name: id, type: u32 }\n      - { name: gap, type: pad }\n      - { name: old, type: unused }",
+        1,
+    );
+
+    assert_eq!(
+        generate(&text.replacen("attributes: [ id ]", "attributes: [ gap, old ]", 1), x)
+            .map_err(|e| e.to_string()),
+        Err("operation `get`: the `do` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request".to_owned())
+    );
+}
+
+fn nest(inner: &str) -> String {
+    TINY.replacen(
+        "{ name: name, type: string }",
+        "{ name: name, type: nest, nested-attributes: inner }",
+        1,
+    )
+    .replacen(
+        "operations:",
+        &format!("  - {{ name: inner, attributes: [ {inner} ] }}\noperations:"),
+        1,
+    )
+}
+
+fn fold(second: &str) -> String {
+    TINY.replacen(
+        "      - { name: name, type: string }\n",
+        &format!(
+            "      - {{ name: foo-bar, type: string }}\n      - {{ name: {second}, type: u32 }}\n"
+        ),
+        1,
+    )
+    .replacen(
+        "attributes: [ id, name ]",
+        &format!("attributes: [ foo-bar, {second} ]"),
+        1,
+    )
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn two_entries_of_one_policy_with_one_c_name_are_refused(x: Output) {
+    assert_eq!(
+        generate(&fold("foo_bar"), x).map_err(|e| e.to_string()),
+        Err("attribute `tiny.foo-bar` and attribute `tiny.foo_bar` give the same C name `TINY_A_FOO_BAR`".to_owned())
+    );
+}
+
+#[test]
+fn two_entries_of_one_policy_with_two_c_names_are_written() {
+    assert_eq!(
+        generate(&fold("foo_baz"), Output::Policy)
+            .map(|x| x
+                .lines()
+                .any(|l| l == "\t[TINY_A_FOO_BAZ] = { .type = NLA_U32, },"))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+const MAX: [(&str, &str); 2] = [
+    (
+        "{ name: name, type: string }",
+        "{ name: max, type: string }",
+    ),
+    ("[ id, name ]", "[ id, max ]"),
+];
+
+const SHARED: [(&str, &str); 1] = [(
+    "  - name: get\n    attributes:\n      - { name: id, type: u32 }",
+    "  - name: get\n    name-prefix: tiny-a-\n    attributes:\n      - { name: key, type: u32 }",
+)];
+
+const COMMAND: [(&str, &str); 1] = [("{ name: get, doc: Get.,", "{ name: max, doc: Get.,")];
+
+const MAXI: [(&str, &str); 2] = [
+    (
+        "{ name: name, type: string }",
+        "{ name: maxi, type: string }",
+    ),
+    ("[ id, name ]", "[ id, maxi ]"),
+];
+
+fn edited(edits: &[(&str, &str)]) -> String {
+    edits.iter().fold(TINY.to_owned(), |text, (from, to)| {
+        text.replacen(from, to, 1)
+    })
+}
+
+#[test_case(&MAX, Output::Policy, "attribute `tiny.max` and the max of attribute set `tiny` give the same C name `TINY_A_MAX`" ; "an attribute max in a request, the policy header")]
+#[test_case(&MAX, Output::Family, "attribute `tiny.max` and the max of attribute set `tiny` give the same C name `TINY_A_MAX`" ; "an attribute max in a request, the family header")]
+#[test_case(&COMMAND, Output::Policy, "operation `max` and the max of the operations give the same C name `TINY_CMD_MAX`" ; "an operation max, the policy header")]
+#[test_case(&COMMAND, Output::Family, "operation `max` and the max of the operations give the same C name `TINY_CMD_MAX`" ; "an operation max, the family header")]
+#[test_case(&SHARED, Output::Policy, "the count of attribute set `tiny` and the count of attribute set `get` give the same C name `__TINY_A_MAX`" ; "two sets with one prefix, the policy header")]
+#[test_case(&SHARED, Output::Family, "the count of attribute set `tiny` and the count of attribute set `get` give the same C name `__TINY_A_MAX`" ; "two sets with one prefix, the family header")]
+fn a_name_of_a_set_or_command_enum_that_another_member_has_is_refused(
+    edits: &[(&str, &str)],
+    x: Output,
+    message: &str,
+) {
+    assert_eq!(
+        generate(&edited(edits), x).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_spec_whose_set_or_command_enums_cannot_be_made_is_refused(x: Output) {
+    let text = edited(&MAX).replacen(
+        "operations:\n  list:",
+        "operations:\n  async-prefix: tiny-ntf-\n  list:",
+        1,
+    );
+
+    assert_eq!(
+        generate(&text, x).map_err(|e| e.to_string()),
+        Err("operations: a separate enum for notifications is not supported".to_owned())
+    );
+}
+
+const UNDERSCORE: [(&str, &str); 4] = [
+    ("name: tiny", "name: _tiny"),
+    (
+        "  - name: tiny\n",
+        "  - name: tiny\n    name-prefix: tiny-a-\n",
+    ),
+    (
+        "  - name: get\n",
+        "  - name: get\n    name-prefix: tiny-get-\n",
+    ),
+    ("operations:\n", "operations:\n  name-prefix: tiny-cmd-\n"),
+];
+
+#[test]
+fn a_family_that_starts_the_policy_names_is_refused() {
+    assert_eq!(
+        generate(&edited(&UNDERSCORE), Output::Policy).map_err(|e| e.to_string()),
+        Err("the `do` request of operation `get`: the C name `_tiny_get_nl_policy` starts with `_`, and C keeps these names at file scope; choose another name".to_owned())
+    );
+}
+
+#[test_case(Output::Policy, "\t[TINY_A_MAXI] = { .type = NLA_NUL_STRING, }," ; "the policy header")]
+#[test_case(Output::Family, "\t[TINY_A_MAXI] = { .type = NLA_NUL_STRING, }," ; "the family header")]
+fn an_attribute_maxi_is_written(x: Output, line: &str) {
+    assert_eq!(
+        generate(&edited(&MAXI), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+const FILLER: &str = "{ name: gap, type: pad }, { name: old, type: unused }";
+
+fn empty(attribute: &str, set: &str) -> String {
+    format!(
+        "attribute `{attribute}` nests the attribute set `{set}`, but the set has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
+    )
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_nested_set_with_only_filler_attributes_is_refused(x: Output) {
+    assert_eq!(
+        generate(&nest(FILLER), x).map_err(|e| e.to_string()),
+        Err(empty("tiny.name", "inner"))
+    );
+}
+
+#[test]
+fn a_set_with_only_filler_attributes_in_a_nest_of_a_nest_names_the_nearest_nest() {
+    let text = nest("{ name: deep, type: nest, nested-attributes: bottom }").replacen(
+        "operations:",
+        &format!("  - {{ name: bottom, attributes: [ {FILLER} ] }}\noperations:"),
+        1,
+    );
+
+    assert_eq!(
+        generate(&text, Output::Policy).map_err(|e| e.to_string()),
+        Err(empty("inner.deep", "bottom"))
+    );
+}
+
+#[test]
+fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
+    assert_eq!(
+        generate(
+            &nest("{ name: gap, type: pad }, { name: x, type: u32 }"),
+            Output::Policy
+        )
+        .map(|x| x
+            .lines()
+            .any(|l| l == "\t[TINY_A_INNER_X] = { .type = NLA_U32, },"))
+        .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
 #[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
 #[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
+#[test_case("pre: walk_start", "pre: walk_x_start", "\t\t.start = walk_x_start," ; "a hook with an underscore inside")]
+#[test_case("pre: walk_start } }\n", "pre: walk_start } }\n    - { name: list, doc: List., dump: { pre: walk_start } }\n", "\t\t.start = walk_start," ; "a pre that two operations share")]
+#[test_case("pre: walk_start", "pre: walk_start, post: walk_start", "\t\t.done = walk_start," ; "one function as the pre and the post")]
+#[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: walk-start\n  list:", "\t\t.start = walk_start," ; "a hook with the name of a uapi enum tag")]
+#[test_case("pre: walk_start", "pre: tiny_cmd_walk", "\t\t.start = tiny_cmd_walk," ; "a hook that differs from a uapi name only in case")]
 fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family)

@@ -27,6 +27,10 @@ pub enum Error {
     Name { place: String, name: String },
     #[error("{place}: the C name `{name}` is a keyword of C; choose another name")]
     Keyword { place: String, name: String },
+    #[error(
+        "{place}: the C name `{name}` starts with `_`, and C keeps these names at file scope; choose another name"
+    )]
+    Reserved { place: String, name: String },
     #[error("{place}: no {kind} `{name}`")]
     Reference {
         place: String,
@@ -52,6 +56,20 @@ pub enum Error {
         "{place}: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`"
     )]
     Unvalidated { place: String },
+    #[error("{place}: the `{mode}` request names the attribute `{attribute}` more than one time")]
+    Repeated {
+        place: String,
+        mode: &'static str,
+        attribute: String,
+    },
+    #[error(
+        "{place}: the `{mode}` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request"
+    )]
+    Filler { place: String, mode: &'static str },
+    #[error(
+        "attribute `{attribute}` nests the attribute set `{set}`, but the set has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
+    )]
+    EmptyNest { attribute: String, set: String },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,

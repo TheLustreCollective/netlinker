@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
 };
+use test_case::test_case;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample.yaml");
 
@@ -90,12 +91,13 @@ fn an_error_exits_2_with_its_message() {
 
 const KERNEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.yaml");
 
-const SETTINGS: [&str; 5] = [
+const SETTINGS: [&str; 6] = [
     "--validate-guard",
     "HAVE_GENL_VALIDATE",
     "--resv-start-op-guard",
     "HAVE_GENL_RESV_START_OP",
     "--parallel-ops",
+    "--netnsok",
 ];
 
 fn family(path: &Path, args: &[&str]) -> Output {
@@ -118,6 +120,7 @@ fn the_family_header_follows_the_settings() {
         .validate_guard("HAVE_GENL_VALIDATE")
         .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
         .parallel_ops(true)
+        .netnsok(true)
         .generate(
             &netlinker_c::Source::read(KERNEL).unwrap(),
             netlinker_c::Output::Family,
@@ -141,4 +144,61 @@ fn check_of_the_family_header_uses_the_settings() {
     .map(|x| x.status.code());
 
     assert_eq!(codes, [Some(0), Some(0), Some(1)]);
+}
+
+#[test_case(&["--validate-guard", "HAVE_GENL_VALIDATE"] ; "the validate guard")]
+#[test_case(&["--resv-start-op-guard", "HAVE_GENL_RESV_START_OP"] ; "the resv_start_op guard")]
+#[test_case(&["--parallel-ops"] ; "parallel ops")]
+#[test_case(&["--netnsok"] ; "netnsok")]
+fn a_setting_of_the_family_header_requires_the_family_header(setting: &[&str]) {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--uapi")
+        .arg(dir("cli-requires").join("relay.h"))
+        .args(setting)
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --family <FAMILY>"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn kernel_doc_requires_the_uapi_header() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--family")
+        .arg(dir("cli-kernel-doc").join("family.h"))
+        .arg("--kernel-doc")
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --uapi <UAPI>"
+                .to_owned()
+        )
+    );
 }

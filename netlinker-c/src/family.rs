@@ -1,14 +1,17 @@
-use crate::{Error, Source, plain};
+use crate::{
+    Error, Source, plain,
+    text::{Ident, Include, Line, Spdx},
+};
 use netlinker_build::{
     resolve::{Resolved, Set},
     spec::{AttrSet, Definition, Entry, Spec, Strict},
 };
-use std::collections::{BTreeMap, btree_map::Entry as Slot};
 
 pub(crate) struct Family<'s> {
-    pub(crate) source: &'s Source,
-    pub(crate) licence: Option<String>,
-    pub(crate) header: String,
+    source: &'s Source,
+    licence: Option<Spdx>,
+    path: Line,
+    pub(crate) header: Include,
     pub(crate) resolved: Resolved<'s, Strict>,
 }
 
@@ -27,197 +30,70 @@ impl Prefix {
         Self(x)
     }
 
-    pub(crate) fn name(&self, x: &str) -> String {
-        format!("{}{}", self.0, upper(x))
+    pub(crate) fn name(&self, place: String, x: &str) -> Result<Ident, Error> {
+        Ident::new(place, format!("{}{}", self.0, upper(x)))
     }
 
-    pub(crate) fn max(&self) -> String {
-        self.name("max")
+    pub(crate) fn max(&self, place: String) -> Result<Ident, Error> {
+        self.name(place, "max")
     }
 
-    pub(crate) fn count(&self) -> String {
-        format!("__{}", self.max())
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct Name {
-    pub(crate) place: String,
-    pub(crate) c: String,
-}
-
-const KEYWORDS: [&str; 59] = [
-    "_Alignas",
-    "_Alignof",
-    "_Atomic",
-    "_BitInt",
-    "_Bool",
-    "_Complex",
-    "_Decimal128",
-    "_Decimal32",
-    "_Decimal64",
-    "_Generic",
-    "_Imaginary",
-    "_Noreturn",
-    "_Static_assert",
-    "_Thread_local",
-    "alignas",
-    "alignof",
-    "auto",
-    "bool",
-    "break",
-    "case",
-    "char",
-    "const",
-    "constexpr",
-    "continue",
-    "default",
-    "do",
-    "double",
-    "else",
-    "enum",
-    "extern",
-    "false",
-    "float",
-    "for",
-    "goto",
-    "if",
-    "inline",
-    "int",
-    "long",
-    "nullptr",
-    "register",
-    "restrict",
-    "return",
-    "short",
-    "signed",
-    "sizeof",
-    "static",
-    "static_assert",
-    "struct",
-    "switch",
-    "thread_local",
-    "true",
-    "typedef",
-    "typeof",
-    "typeof_unqual",
-    "union",
-    "unsigned",
-    "void",
-    "volatile",
-    "while",
-];
-
-pub(crate) fn bare(x: &Name) -> Result<(), Error> {
-    match KEYWORDS.contains(&x.c.as_str()) {
-        true => Err(Error::Keyword {
-            place: x.place.clone(),
-            name: x.c.clone(),
-        }),
-        false => Ok(()),
+    pub(crate) fn count(&self, place: String) -> Result<Ident, Error> {
+        Ok(self.max(place.clone())?.behind(place, "__"))
     }
 }
 
-pub(crate) fn unique(names: impl IntoIterator<Item = Name>) -> Result<(), Error> {
-    let mut seen = BTreeMap::<String, String>::new();
-
-    names.into_iter().try_for_each(|x| match seen.entry(x.c) {
-        Slot::Occupied(first) => Err(Error::Collision {
-            first: first.get().clone(),
-            second: x.place,
-            name: first.key().clone(),
-        }),
-        Slot::Vacant(slot) => {
-            slot.insert(x.place);
-
-            Ok(())
-        }
-    })
-}
-
-pub(crate) fn printable(
-    place: impl Fn() -> String,
-    construct: &'static str,
-    x: &str,
-) -> Result<(), Error> {
-    match x.chars().any(char::is_control) {
-        true => Err(unsupported(place(), construct)),
-        false => Ok(()),
-    }
-}
-
-pub(crate) fn comment(x: &str) -> String {
-    x.replace("/*", "/ *").replace("*/", "* /")
-}
-
-fn spdx(x: &str) -> Result<String, Error> {
-    match x
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || " .-+:()".contains(c))
-    {
-        true => Ok(x.to_owned()),
-        false => Err(Error::Spdx {
-            found: x.to_owned(),
-        }),
-    }
-}
-
-fn licence(source: &Source, required: Option<&str>) -> Result<Option<String>, Error> {
-    let found = source.licence.as_deref().map(spdx).transpose()?;
+fn licence(source: &Source, required: Option<&str>) -> Result<Option<Spdx>, Error> {
+    let found = source.licence.as_deref().map(Spdx::new).transpose()?;
 
     match (required, &found) {
         (None, _) => Ok(found),
         (Some(required), None) => Err(Error::NoLicence {
             required: required.to_owned(),
         }),
-        (Some(required), Some(found)) if found != required => Err(Error::Licence {
-            found: found.clone(),
+        (Some(required), Some(found)) if found.to_string() != required => Err(Error::Licence {
+            found: found.to_string(),
             required: required.to_owned(),
         }),
         (Some(_), Some(_)) => Ok(found),
     }
 }
 
-fn header(spec: &Spec) -> Result<String, Error> {
-    let (key, value) = match &spec.uapi_header {
-        Some(x) => ("uapi-header", x.clone()),
-        None => ("name", format!("linux/{}.h", spec.name)),
-    };
-
-    path(key, value)
-}
-
-pub(crate) fn path(key: &'static str, value: String) -> Result<String, Error> {
-    let plain = value.split('/').all(|part| {
-        !matches!(part, "" | "." | "..")
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-    });
-
-    match plain {
-        true => Ok(value),
-        false => Err(Error::Header { key, value }),
+fn header(spec: &Spec) -> Result<Include, Error> {
+    match &spec.uapi_header {
+        Some(x) => Include::new("uapi-header", x.clone()),
+        None => Include::new("name", format!("linux/{}.h", spec.name)),
     }
 }
 
 impl<'s> Family<'s> {
     pub(crate) fn new(source: &'s Source, required: Option<&str>) -> Result<Self, Error> {
         let licence = licence(source, required)?;
-
-        printable(
-            || source.path.clone(),
-            "a control character in the path",
-            &source.path,
-        )?;
+        let path = Line::new(&source.path)?;
 
         plain::check(&source.spec)?;
+
+        let resolved = Resolved::new(&source.spec)?;
+
+        named(&source.spec)?;
+
+        resolved
+            .operations()
+            .filter_map(|op| op.request.map(|n| (op, n)))
+            .try_for_each(|(op, n)| {
+                byte(
+                    format!("operation `{}`", op.spec.name),
+                    "the command number",
+                    i64::from(n),
+                )
+            })?;
 
         Ok(Self {
             source,
             licence,
+            path,
             header: header(&source.spec)?,
-            resolved: Resolved::new(&source.spec)?,
+            resolved,
         })
     }
 
@@ -229,7 +105,7 @@ impl<'s> Family<'s> {
         upper(&self.spec().name)
     }
 
-    pub(crate) fn preamble(&self) -> Vec<String> {
+    fn preamble(&self) -> Vec<String> {
         let licence = self
             .licence
             .iter()
@@ -238,7 +114,7 @@ impl<'s> Family<'s> {
         licence
             .chain([format!(
                 "/* Generated from {} by netlinker-c. Do not edit. */",
-                comment(&self.source.path)
+                self.path
             )])
             .collect()
     }
@@ -269,7 +145,7 @@ impl<'s> Family<'s> {
 
     pub(crate) fn file(
         &self,
-        guard: &str,
+        guard: &Ident,
         blocks: impl IntoIterator<Item = Vec<String>>,
     ) -> String {
         let mut out = self.preamble();
@@ -298,21 +174,44 @@ impl<'s> Family<'s> {
     }
 }
 
-pub(crate) fn guard(x: &str) -> String {
-    x.chars()
-        .map(|c| match c.is_ascii_alphanumeric() {
-            true => c.to_ascii_uppercase(),
-            false => '_',
-        })
-        .collect()
-}
-
 fn text(lines: Vec<String>) -> String {
     let mut x = lines.join("\n");
 
     x.push('\n');
 
     x
+}
+
+pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), Error> {
+    match u8::try_from(value) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(Error::Range {
+            place,
+            what,
+            value,
+            min: 0,
+            max: i64::from(u8::MAX),
+        }),
+    }
+}
+
+const LONGEST_FAMILY_NAME: u8 = 15;
+
+fn named(spec: &Spec) -> Result<(), Error> {
+    let place = || format!("the family `{}`", spec.name);
+    let length = spec.name.len();
+
+    match length <= usize::from(LONGEST_FAMILY_NAME) {
+        true => Ok(()),
+        false => Err(Error::Range {
+            place: place(),
+            what: "the length of the name in bytes",
+            value: i64::try_from(length)
+                .map_err(|_| unsupported(place(), "a family name of this length"))?,
+            min: 0,
+            max: i64::from(LONGEST_FAMILY_NAME),
+        }),
+    }
 }
 
 pub(crate) const fn unsupported(place: String, construct: &'static str) -> Error {

@@ -93,18 +93,6 @@ fn ident(place: impl Fn() -> String, x: &str) -> Result<(), Error> {
     }
 }
 
-pub(crate) fn identifier(place: impl Fn() -> String, x: &str) -> Result<(), Error> {
-    ident(&place, x)?;
-
-    match x.contains('-') {
-        true => Err(Error::Name {
-            place: place(),
-            name: x.to_owned(),
-        }),
-        false => Ok(()),
-    }
-}
-
 fn definition(x: &Definition) -> Result<(), Error> {
     let place = || format!("definition `{}`", x.name);
 
