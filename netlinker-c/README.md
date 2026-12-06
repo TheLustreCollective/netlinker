@@ -164,23 +164,24 @@ headers, for example `async-prefix`, and so is a C name that two of their
 members, maxes or counts share, because a shared name gives a wrong bound: for
 example an attribute or an operation `max`, or two sets with one `name-prefix`.
 Apart from these enums, the policy header checks only its own names (its
-include guard and each policy array), so a policy-only run gives no other
-error of the uAPI header; a name that both headers define is not found. An enum
-tag of the uAPI header or a `pre` or `post` name of the family header that is a
-keyword of C (C99 to C23) or of GNU C (`asm`), for example `enum-name: int` or
-`pre: while`, is an error; C is case-sensitive, so `INT` or `int-x` is not a
-keyword. A C name that starts with text of the spec is an error when it starts
-with `_`, because C keeps these names at file scope (`_Bool`, `__func__`,
-`_walk`): for example `pre: _walk`, `enum-name: _Commands`, `name-prefix: _x-`,
-or the family `_x`, which starts many C names; the error names the first one
-that the header writes. The include guards and the `__<PREFIX>MAX` counts start
-with fixed text of the generator and keep the kernel form. The generator checks
-each C name that it writes in its final spelling; each other C name has a fixed
-part or is upper case, so it is never a keyword. An enum value and the count
-after the last entry must fit a C `int`. Some plain keys are not supported yet
-and are an error: `async-prefix`, `async-enum`, a definition with `header` or a
-`scope` other than `uapi`, and `indexed-array` or `nest-type-value` in a
-policy.
+include guard and each policy array) and each definition that a check of an
+attribute names (the flags definition of a `flags-mask`, the constant of a
+bound), so a policy-only run gives no other error of the uAPI header; a name
+that both headers define is not found. An enum tag of the uAPI header or a
+`pre` or `post` name of the family header that is a keyword of C (C99 to C23)
+or of GNU C (`asm`), for example `enum-name: int` or `pre: while`, is an error;
+C is case-sensitive, so `INT` or `int-x` is not a keyword. A C name that starts
+with text of the spec is an error when it starts with `_`, because C keeps
+these names at file scope (`_Bool`, `__func__`, `_walk`): for example
+`pre: _walk`, `enum-name: _Commands`, `name-prefix: _x-`, or the family `_x`,
+which starts many C names; the error names one of them. The include guards and
+the `__<PREFIX>MAX` counts start with fixed text of the generator and keep the
+kernel form. The generator checks each C name that it writes in its final
+spelling; each other C name has a fixed part or is upper case, so it is never a
+keyword. An enum value and the count after the last entry must fit a C `int`.
+Some plain keys are not supported yet and are an error: `async-prefix`,
+`async-enum`, a definition with `header` or a `scope` other than `uapi`, and
+`indexed-array` or `nest-type-value` in a policy.
 
 Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
