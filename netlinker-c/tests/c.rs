@@ -265,6 +265,7 @@ fn hooks(names: &[&str]) -> String {
         .chain(
             names
                 .iter()
+                .map(|x| x.replace('-', "_"))
                 .map(|x| format!("\nint {x}(struct netlink_callback *cb);\n")),
         )
         .collect()
