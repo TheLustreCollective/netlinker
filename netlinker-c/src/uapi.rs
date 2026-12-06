@@ -433,14 +433,10 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
 }
 
 pub(crate) fn enums(x: &Family<'_>) -> Result<(), Error> {
-    let enums = sets(x, Detail::Names)
-        .chain([commands(x, Detail::Names)])
-        .collect::<Result<Vec<_>, Error>>();
+    let commands = commands(x, Detail::Names)?;
+    let sets = sets(x, Detail::Names).collect::<Result<Vec<_>, Error>>()?;
 
-    match enums {
-        Ok(xs) => unique(xs.iter().flat_map(Enum::names)),
-        Err(_) => Ok(()),
-    }
+    unique(sets.iter().chain([&commands]).flat_map(Enum::names))
 }
 
 pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {

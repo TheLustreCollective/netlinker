@@ -139,12 +139,13 @@ the policy and the family header; a reply can name an attribute again. A
 request with only `pad` and `unused` attributes is an error of the same
 headers, because its policy is empty; so is a set that a request nests when it
 has no attribute other than `pad` and `unused`. The policy and the family
-header also check the C names of each attribute set enum and of the command
-enum of the uAPI header (each member, max and count), used by a request or not,
-when the generator can write these enums, because a shared name gives a wrong
-bound: for example an attribute or an operation `max`, or two sets with one
-`name-prefix`. Apart from these enums, the policy header checks only its own
-names (its include guard and each policy array), so a policy-only run gives no
+header also check each attribute set enum and the command enum of the uAPI
+header, used by a request or not: an error of these enums is an error of these
+headers, for example `async-prefix`, and so is a C name that two of their
+members, maxes or counts share, because a shared name gives a wrong bound: for
+example an attribute or an operation `max`, or two sets with one `name-prefix`.
+Apart from these enums, the policy header checks only its own names (its
+include guard and each policy array), so a policy-only run gives no other
 error of the uAPI header; a name that both headers define is not found. An enum
 tag of the uAPI header or a `pre` or `post` name of the family header that is a
 keyword of C (C99 to C23) or of GNU C (`asm`), for example `enum-name: int` or

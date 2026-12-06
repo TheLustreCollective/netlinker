@@ -102,7 +102,6 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, byte-order: little-endian }", "attribute `tiny.id`: this `byte-order` is not supported" ; "a little-endian integer")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { max-len: 40000 } }", "attribute `tiny.name`: max-len is 40000, outside 0..=32767" ; "a length out of range")]
 #[test_case("attributes: [ id, name ]", "attributes: [ id, name, id ]", "operation `get`: the `do` request names the attribute `id` more than one time" ; "a request that names one attribute two times")]
-#[test_case("name: tiny", "name: _tiny", "the `do` request of operation `get`: the C name `_tiny_get_nl_policy` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the policy names")]
 fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&TINY.replacen(from, to, 1), Output::Policy).map_err(|e| e.to_string()),
@@ -270,7 +269,7 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { sock-priv: struct tiny_priv }", "the spec: `kernel-family.sock-priv` in the family header is not supported" ; "a socket private type")]
 #[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
 #[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
-#[test_case("  list:\n    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "  async-prefix: tiny-ntf-\n  list:\n    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name when the uapi header cannot be made")]
+#[test_case("  list:\n    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "  list:\n    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "operation `walk-a` and operation `walk_a` give the same C name `TINY_CMD_WALK_A`" ; "two handlers with one C name")]
 #[test_case("dump: { request: { attributes: [ id ] }", "dump: { request: { attributes: [ id, id ] }", "operation `walk`: the `dump` request names the attribute `id` more than one time" ; "a dump request that names one attribute two times")]
 #[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "the `dump.pre` of operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
 #[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
@@ -366,20 +365,6 @@ fn two_entries_of_one_policy_with_two_c_names_are_written() {
     );
 }
 
-#[test]
-fn two_entries_of_one_policy_with_one_c_name_are_refused_when_the_uapi_header_cannot_be_made() {
-    let text = fold("foo_bar").replacen(
-        "operations:\n  list:",
-        "operations:\n  async-prefix: tiny-ntf-\n  list:",
-        1,
-    );
-
-    assert_eq!(
-        generate(&text, Output::Policy).map_err(|e| e.to_string()),
-        Err("attribute `tiny.foo-bar` and attribute `tiny.foo_bar` give the same C name `TINY_A_FOO_BAR`".to_owned())
-    );
-}
-
 const MAX: [(&str, &str); 2] = [
     (
         "{ name: name, type: string }",
@@ -423,6 +408,42 @@ fn a_name_of_a_set_or_command_enum_that_another_member_has_is_refused(
     assert_eq!(
         generate(&edited(edits), x).map_err(|e| e.to_string()),
         Err(message.to_owned())
+    );
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_spec_whose_set_or_command_enums_cannot_be_made_is_refused(x: Output) {
+    let text = edited(&MAX).replacen(
+        "operations:\n  list:",
+        "operations:\n  async-prefix: tiny-ntf-\n  list:",
+        1,
+    );
+
+    assert_eq!(
+        generate(&text, x).map_err(|e| e.to_string()),
+        Err("operations: a separate enum for notifications is not supported".to_owned())
+    );
+}
+
+const UNDERSCORE: [(&str, &str); 4] = [
+    ("name: tiny", "name: _tiny"),
+    (
+        "  - name: tiny\n",
+        "  - name: tiny\n    name-prefix: tiny-a-\n",
+    ),
+    (
+        "  - name: get\n",
+        "  - name: get\n    name-prefix: tiny-get-\n",
+    ),
+    ("operations:\n", "operations:\n  name-prefix: tiny-cmd-\n"),
+];
+
+#[test]
+fn a_family_that_starts_the_policy_names_is_refused() {
+    assert_eq!(
+        generate(&edited(&UNDERSCORE), Output::Policy).map_err(|e| e.to_string()),
+        Err("the `do` request of operation `get`: the C name `_tiny_get_nl_policy` starts with `_`, and C keeps these names at file scope; choose another name".to_owned())
     );
 }
 
