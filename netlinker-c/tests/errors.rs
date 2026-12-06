@@ -162,7 +162,10 @@ fn two_range_records_with_one_name_are_refused() {
 
     assert_eq!(
         generate(&text, Output::Policy).map_err(|e| e.to_string()),
-        Err("the range record of attribute `tiny.id` and the range record of attribute `get.id` give the same C name `tiny_a_id_range`".to_owned())
+        Err(
+            "attribute `tiny.id` and attribute `get.id` give the same C name `tiny_a_id_range`"
+                .to_owned()
+        )
     );
 }
 

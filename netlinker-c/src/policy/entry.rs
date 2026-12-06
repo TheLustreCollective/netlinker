@@ -101,7 +101,7 @@ impl Check<'_> {
             .name(self.place.clone(), self.attribute)?;
 
         Ident::new(
-            Place::Range(Box::new(self.place.clone())),
+            self.place.clone(),
             format!("{}_range", constant.to_string().to_lowercase()),
         )
     }
