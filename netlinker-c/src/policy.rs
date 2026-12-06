@@ -3,6 +3,7 @@ use crate::{
     family::{Family, flags, lower, unsupported, upper},
     nest,
     text::{Ident, unique},
+    uapi,
 };
 use netlinker_build::{
     resolve::{Attr, Set},
@@ -472,6 +473,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 }
 
 pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
+    uapi::enums(x)?;
+
     let requests = requests(x)?;
 
     let sets = nest::sets(

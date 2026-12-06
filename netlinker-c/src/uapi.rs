@@ -35,6 +35,30 @@ struct Enum<'s> {
     max: Option<Max>,
 }
 
+#[derive(Clone, Copy)]
+enum Detail {
+    Header,
+    Names,
+}
+
+impl Detail {
+    fn doc<'s>(self, place: String, x: Option<&'s str>) -> Result<Option<Doc<'s>>, Error> {
+        match self {
+            Self::Header => x.map(|x| Doc::new(place, x)).transpose(),
+            Self::Names => Ok(None),
+        }
+    }
+
+    fn tag(self, place: &str, x: Option<String>) -> Result<Option<Ident>, Error> {
+        match self {
+            Self::Header => x
+                .map(|x| Ident::new(place.to_owned(), lower(&x)))
+                .transpose(),
+            Self::Names => Ok(None),
+        }
+    }
+}
+
 const WIDTH: usize = 80;
 
 fn columns(x: &str) -> usize {
@@ -284,28 +308,17 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
     }))
 }
 
-fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Result<Enum<'s>, Error>> {
+fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<Enum<'s>, Error>> {
     x.resolved
         .sets()
         .filter(|set| set.spec.subset_of.is_none())
-        .map(|set| {
+        .map(move |set| {
             let prefix = x.prefix(set.spec);
             let place = format!("attribute set `{}`", set.spec.name);
 
             Ok(Enum {
-                name: set
-                    .spec
-                    .enum_name
-                    .clone()
-                    .flatten()
-                    .map(|x| Ident::new(place.clone(), lower(&x)))
-                    .transpose()?,
-                doc: set
-                    .spec
-                    .doc
-                    .as_deref()
-                    .map(|x| Doc::new(place.clone(), x))
-                    .transpose()?,
+                name: detail.tag(&place, set.spec.enum_name.clone().flatten())?,
+                doc: detail.doc(place.clone(), set.spec.doc.as_deref())?,
                 members: set
                     .attributes()
                     .map(|a| {
@@ -314,12 +327,7 @@ fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Result<Enum<'s>, Error>> 
                         Ok(Member {
                             name: prefix.name(place.clone(), &a.spec.name)?,
                             value: i64::from(a.value),
-                            doc: a
-                                .spec
-                                .doc
-                                .as_deref()
-                                .map(|x| Doc::new(place, x))
-                                .transpose()?,
+                            doc: detail.doc(place, a.spec.doc.as_deref())?,
                         })
                     })
                     .collect::<Result<_, Error>>()?,
@@ -329,7 +337,7 @@ fn sets<'s>(x: &'s Family<'s>) -> impl Iterator<Item = Result<Enum<'s>, Error>> 
         })
 }
 
-fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
+fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
     let ops = &x.spec().operations;
 
     let place = || "operations".to_owned();
@@ -342,12 +350,7 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
     let place = "the operations";
 
     Ok(Enum {
-        name: ops
-            .enum_name
-            .clone()
-            .flatten()
-            .map(|x| Ident::new(place.to_owned(), lower(&x)))
-            .transpose()?,
+        name: detail.tag(place, ops.enum_name.clone().flatten())?,
         doc: None,
         members: x
             .resolved
@@ -362,7 +365,7 @@ fn commands<'s>(x: &'s Family<'s>) -> Result<Enum<'s>, Error> {
                 Ok(Member {
                     name: prefix.name(place(), &op.spec.name)?,
                     value: i64::from(value),
-                    doc: Some(Doc::new(place(), &op.spec.doc)?),
+                    doc: detail.doc(place(), Some(&op.spec.doc))?,
                 })
             })
             .collect::<Result<_, Error>>()?,
@@ -408,8 +411,8 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
         .map(|d| definition(x, d))
         .collect::<Result<Vec<_>, Error>>()?;
 
-    let commands = commands(x)?;
-    let sets = sets(x).collect::<Result<Vec<_>, Error>>()?;
+    let commands = commands(x, Detail::Header)?;
+    let sets = sets(x, Detail::Header).collect::<Result<Vec<_>, Error>>()?;
 
     let guard = format!("the include guard of `{}`", x.header);
 
@@ -427,6 +430,17 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     unique(header.blocks.iter().filter_map(Block::tag))?;
 
     Ok(header)
+}
+
+pub(crate) fn enums(x: &Family<'_>) -> Result<(), Error> {
+    let enums = sets(x, Detail::Names)
+        .chain([commands(x, Detail::Names)])
+        .collect::<Result<Vec<_>, Error>>();
+
+    match enums {
+        Ok(xs) => unique(xs.iter().flat_map(Enum::names)),
+        Err(_) => Ok(()),
+    }
 }
 
 pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {

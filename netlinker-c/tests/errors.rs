@@ -270,7 +270,7 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { sock-priv: struct tiny_priv }", "the spec: `kernel-family.sock-priv` in the family header is not supported" ; "a socket private type")]
 #[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
 #[test_case("dont-validate: [ dump ], ", "dont-validate: [ dump-strict ], ", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with only strict validation off")]
-#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name")]
+#[test_case("  list:\n    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk", "  async-prefix: tiny-ntf-\n  list:\n    - { name: walk-a, doc: A., do: {} }\n    - { name: walk_a, doc: B., do: {} }\n    - { name: walk", "the `do` handler of operation `walk-a` and the `do` handler of operation `walk_a` give the same C name `tiny_nl_walk_a_doit`" ; "two handlers with one C name when the uapi header cannot be made")]
 #[test_case("dump: { request: { attributes: [ id ] }", "dump: { request: { attributes: [ id, id ] }", "operation `walk`: the `dump` request names the attribute `id` more than one time" ; "a dump request that names one attribute two times")]
 #[test_case("pre: walk_start", "pre: \"walk\\nstart\"", "the `dump.pre` of operation `walk`: `walk\nstart` cannot be part of a C identifier" ; "a hook with a line break")]
 #[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
@@ -362,6 +362,77 @@ fn two_entries_of_one_policy_with_two_c_names_are_written() {
             .map(|x| x
                 .lines()
                 .any(|l| l == "\t[TINY_A_FOO_BAZ] = { .type = NLA_U32, },"))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+#[test]
+fn two_entries_of_one_policy_with_one_c_name_are_refused_when_the_uapi_header_cannot_be_made() {
+    let text = fold("foo_bar").replacen(
+        "operations:\n  list:",
+        "operations:\n  async-prefix: tiny-ntf-\n  list:",
+        1,
+    );
+
+    assert_eq!(
+        generate(&text, Output::Policy).map_err(|e| e.to_string()),
+        Err("attribute `tiny.foo-bar` and attribute `tiny.foo_bar` give the same C name `TINY_A_FOO_BAR`".to_owned())
+    );
+}
+
+const MAX: [(&str, &str); 2] = [
+    (
+        "{ name: name, type: string }",
+        "{ name: max, type: string }",
+    ),
+    ("[ id, name ]", "[ id, max ]"),
+];
+
+const SHARED: [(&str, &str); 1] = [(
+    "  - name: get\n    attributes:\n      - { name: id, type: u32 }",
+    "  - name: get\n    name-prefix: tiny-a-\n    attributes:\n      - { name: key, type: u32 }",
+)];
+
+const COMMAND: [(&str, &str); 1] = [("{ name: get, doc: Get.,", "{ name: max, doc: Get.,")];
+
+const MAXI: [(&str, &str); 2] = [
+    (
+        "{ name: name, type: string }",
+        "{ name: maxi, type: string }",
+    ),
+    ("[ id, name ]", "[ id, maxi ]"),
+];
+
+fn edited(edits: &[(&str, &str)]) -> String {
+    edits.iter().fold(TINY.to_owned(), |text, (from, to)| {
+        text.replacen(from, to, 1)
+    })
+}
+
+#[test_case(&MAX, Output::Policy, "attribute `tiny.max` and the max of attribute set `tiny` give the same C name `TINY_A_MAX`" ; "an attribute max in a request, the policy header")]
+#[test_case(&MAX, Output::Family, "attribute `tiny.max` and the max of attribute set `tiny` give the same C name `TINY_A_MAX`" ; "an attribute max in a request, the family header")]
+#[test_case(&COMMAND, Output::Policy, "operation `max` and the max of the operations give the same C name `TINY_CMD_MAX`" ; "an operation max, the policy header")]
+#[test_case(&COMMAND, Output::Family, "operation `max` and the max of the operations give the same C name `TINY_CMD_MAX`" ; "an operation max, the family header")]
+#[test_case(&SHARED, Output::Policy, "the count of attribute set `tiny` and the count of attribute set `get` give the same C name `__TINY_A_MAX`" ; "two sets with one prefix, the policy header")]
+#[test_case(&SHARED, Output::Family, "the count of attribute set `tiny` and the count of attribute set `get` give the same C name `__TINY_A_MAX`" ; "two sets with one prefix, the family header")]
+fn a_name_of_a_set_or_command_enum_that_another_member_has_is_refused(
+    edits: &[(&str, &str)],
+    x: Output,
+    message: &str,
+) {
+    assert_eq!(
+        generate(&edited(edits), x).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case(Output::Policy, "\t[TINY_A_MAXI] = { .type = NLA_NUL_STRING, }," ; "the policy header")]
+#[test_case(Output::Family, "\t[TINY_A_MAXI] = { .type = NLA_NUL_STRING, }," ; "the family header")]
+fn an_attribute_maxi_is_written(x: Output, line: &str) {
+    assert_eq!(
+        generate(&edited(&MAXI), x)
+            .map(|x| x.lines().any(|l| l == line))
             .map_err(|e| e.to_string()),
         Ok(true)
     );
