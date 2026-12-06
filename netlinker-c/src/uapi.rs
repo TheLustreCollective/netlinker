@@ -33,8 +33,21 @@ struct Enum<'s> {
     name: Option<Ident>,
     doc: Option<Doc<'s>>,
     members: Vec<Member<'s>>,
-    explicit: bool,
-    max: Option<Max>,
+    kind: Kind,
+}
+
+enum Kind {
+    Flags,
+    Counted(Option<Max>),
+}
+
+impl Kind {
+    const fn max(&self) -> Option<&Max> {
+        match self {
+            Self::Flags => None,
+            Self::Counted(x) => x.as_ref(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -115,8 +128,9 @@ impl Enum<'_> {
         let members = self.members.iter().map(|x| x.name.clone());
 
         let max = self
-            .max
-            .iter()
+            .kind
+            .max()
+            .into_iter()
             .flat_map(|x| [x.count.clone(), x.max.clone()]);
 
         members.chain(max).collect()
@@ -149,8 +163,10 @@ impl Enum<'_> {
             _ => None,
         };
 
+        let explicit = matches!(self.kind, Kind::Flags);
+
         let members = self.members.iter().scan(0, |expected, x| {
-            let value = (self.explicit || x.value != *expected).then_some(x.value);
+            let value = (explicit || x.value != *expected).then_some(x.value);
 
             *expected = x.value.saturating_add(1);
 
@@ -164,7 +180,7 @@ impl Enum<'_> {
                     Some(value) => $name = $value,
                     None => $name,
                 }),)
-                $(if let Some(x) = &self.max =>
+                $(if let Some(x) = self.kind.max() =>
                     $['\n']
                     $(&x.count),
                     $(&x.max) = ($(&x.count) - 1)
@@ -202,7 +218,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
 
     let render_max = d.render_max == Some(true);
 
-    let (members, explicit, max) = match d.r#type {
+    let (members, kind) = match d.r#type {
         DefinitionType::Const => {
             let value = match &d.value {
                 Some(Literal::Int(v)) => Value::Int(*v),
@@ -223,14 +239,17 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
                 .into_iter()
                 .map(|(entry, value)| Ok((entry, int(place, "an entry value", value)?)))
                 .collect::<Result<Vec<_>, Error>>()?,
-            false,
-            render_max
-                .then(|| Max::new(&Prefix::new(format!("{name}_")), &place()))
-                .transpose()?,
+            Kind::Counted(
+                render_max
+                    .then(|| Max::new(&Prefix::new(format!("{name}_")), &place()))
+                    .transpose()?,
+            ),
         ),
-        DefinitionType::Flags => (flags(d)?, true, None),
+        DefinitionType::Flags => (flags(d)?, Kind::Flags),
         DefinitionType::Struct => return Err(unsupported(place(), "a `struct`")),
     };
+
+    let max = kind.max();
 
     if members.is_empty() && max.is_none() {
         return Err(unsupported(place(), "an enum with no entries"));
@@ -268,8 +287,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
                 })
             })
             .collect::<Result<_, Error>>()?,
-        explicit,
-        max,
+        kind,
     }))
 }
 
@@ -296,8 +314,7 @@ fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<En
                         })
                     })
                     .collect::<Result<_, Error>>()?,
-                explicit: false,
-                max: Some(Max::new(&prefix, &place)?),
+                kind: Kind::Counted(Some(Max::new(&prefix, &place)?)),
             })
         })
 }
@@ -334,8 +351,7 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
                 })
             })
             .collect::<Result<_, Error>>()?,
-        explicit: false,
-        max: Some(Max::new(&prefix, place)?),
+        kind: Kind::Counted(Some(Max::new(&prefix, place)?)),
     })
 }
 
