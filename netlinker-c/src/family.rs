@@ -195,19 +195,21 @@ pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), 
     }
 }
 
-const LONGEST_FAMILY_NAME: i64 = 15;
+const LONGEST_FAMILY_NAME: u8 = 15;
 
 fn named(spec: &Spec) -> Result<(), Error> {
-    let length = i64::try_from(spec.name.len()).unwrap_or(i64::MAX);
+    let place = || format!("the family `{}`", spec.name);
+    let length = spec.name.len();
 
-    match length {
-        0..=LONGEST_FAMILY_NAME => Ok(()),
-        _ => Err(Error::Range {
-            place: format!("the family `{}`", spec.name),
+    match length <= usize::from(LONGEST_FAMILY_NAME) {
+        true => Ok(()),
+        false => Err(Error::Range {
+            place: place(),
             what: "the length of the name in bytes",
-            value: length,
+            value: i64::try_from(length)
+                .map_err(|_| unsupported(place(), "a family name of this length"))?,
             min: 0,
-            max: LONGEST_FAMILY_NAME,
+            max: i64::from(LONGEST_FAMILY_NAME),
         }),
     }
 }
