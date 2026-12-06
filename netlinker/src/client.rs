@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
 
-/// Sends and receives whole netlink datagrams: a socket, or [`Replay`](crate::Replay) in tests.
+/// Sends and receives whole netlink datagrams: a socket, or `Replay` of the `replay` feature in tests.
 pub trait Transport {
     /// Sends one datagram that holds one request.
     fn send(&mut self, datagram: &[u8]) -> impl Future<Output = Result<(), Error>> + Send;
@@ -50,7 +50,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    /// The transport, for example to read the requests that a [`Replay`](crate::Replay) kept.
+    /// The transport, for example to read the requests that a `Replay` kept.
     pub const fn transport(&self) -> &T {
         &self.transport
     }

@@ -9,8 +9,9 @@ With its default features the only dependency is `thiserror` and the crate
 opens no socket. Its async `Client` runs over any `Transport`, and the traits
 below also work without the client. The `transport` feature adds a socket
 transport for Linux. The `record` feature adds a session recorder for Linux,
-and the `replay` feature replays a recorded session on any OS. The `capture`
-feature turns on both, for tests.
+and the `replay` feature adds a transport for tests that answers from a script
+or from a recorded session, on any OS. The `capture` feature turns on both, for
+tests.
 
 ```sh
 cargo add netlinker --features transport
@@ -96,7 +97,12 @@ text when the kernel sent one. A dump with the interrupted flag gives
 answer of its script (a family id, a typed reply, an ack, a kernel error or a
 dump in parts) and keeps the requests that it received.
 A typed reply needs the reply encoders, which the generator writes with
-`build_server(true)`.
+`build_server(true)`. `Replay` needs the `replay` feature, which a crate turns
+on in its dev-dependency:
+
+```sh
+cargo add --dev netlinker --features replay
+```
 
 ## The socket transport
 
@@ -156,11 +162,10 @@ sink. If a write to the sink fails, the request in progress returns
 request while it writes to the sink, you get `Error::Sink` with `WriteZero`.
 Transport errors aren't recorded.
 
-The scripted `Replay` needs no feature. The `replay` feature adds
-`Replay::from_capture`, which replays a recorded capture on any OS, and the
-errors only a capture can raise: `Error::Magic`, `Error::CaptureVersion`,
-`Error::Direction` and `Error::Diverged`. Turn on `capture` for both sides, for
-tests only:
+`Replay::from_capture` replays a recorded capture on any OS. The `replay`
+feature also adds the errors only a capture can raise: `Error::Magic`,
+`Error::CaptureVersion`, `Error::Direction` and `Error::Diverged`. Turn on
+`capture` for both sides, for tests only:
 
 ```sh
 cargo add --dev netlinker --features capture
@@ -170,7 +175,7 @@ If you only need one side, turn on `record` or `replay` instead.
 
 `Error::Diverged` carries two owned datagrams, and that changes the layout of
 `Error` enough to slow every decode down. With `replay` off, `Error` doesn't
-have those variants and a decode costs what it did before. The `record` feature
+have those variants and a decode doesn't pay that cost. The `record` feature
 doesn't slow a decode down.
 
 The replay answers each request with the datagrams that came back after the

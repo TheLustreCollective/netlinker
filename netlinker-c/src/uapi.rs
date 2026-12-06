@@ -434,9 +434,7 @@ pub(crate) fn header<'s>(x: &'s Family<'s>, kernel_doc: bool) -> Result<Header<'
         enums: sets.into_iter().chain([commands]).collect(),
     };
 
-    unique(header.names())?;
-
-    unique(header.tags())?;
+    unique(header.names().chain(header.tags()))?;
 
     Ok(header)
 }

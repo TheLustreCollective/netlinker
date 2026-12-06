@@ -9,6 +9,7 @@ pub(crate) const ERROR: u16 = 2;
 pub(crate) const DONE: u16 = 3;
 
 pub(crate) const REQUEST: u16 = 0x1;
+#[cfg(feature = "replay")]
 pub(crate) const MULTI: u16 = 0x2;
 pub(crate) const ACK: u16 = 0x4;
 pub(crate) const DUMP_INTR: u16 = 0x10;

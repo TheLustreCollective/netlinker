@@ -1,4 +1,3 @@
-#[cfg(feature = "replay")]
 mod capture;
 
 use crate::{
@@ -33,10 +32,9 @@ pub struct Sent {
 
 #[derive(Default)]
 /// A [`Transport`] for tests that answers each request with the next answer of
-/// its script, and keeps the requests of the script. With the `replay`
-/// feature, a replay of a capture answers from the capture first.
+/// its script, and keeps the requests of the script. A replay of a capture
+/// answers from the capture first.
 pub struct Replay {
-    #[cfg(feature = "replay")]
     capture: capture::Capture,
     script: VecDeque<Answer>,
     datagrams: VecDeque<Vec<u8>>,
@@ -63,7 +61,6 @@ impl Replay {
     /// A capture cut short replays its whole entries. The first request or read
     /// past the cut gives the transport error `UnexpectedEof`, as a script that
     /// runs out does.
-    #[cfg(feature = "replay")]
     pub fn from_capture(bytes: impl Into<std::sync::Arc<[u8]>>) -> Result<Self, Error> {
         Ok(Self {
             capture: capture::Capture::new(bytes.into())?,
@@ -223,7 +220,6 @@ fn exhausted() -> Error {
 
 impl Transport for Replay {
     async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
-        #[cfg(feature = "replay")]
         if let Some(x) = self.capture.send(datagram) {
             return x;
         }
@@ -263,7 +259,6 @@ impl Transport for Replay {
     }
 
     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
-        #[cfg(feature = "replay")]
         if let Some(x) = self.capture.recv(buf) {
             return x;
         }

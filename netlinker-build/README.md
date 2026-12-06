@@ -33,7 +33,7 @@ sets, the attributes of one set, and the operations. A repeat is
 Two switches choose the output. `build_client(false)` leaves the client out,
 for code that has its own transport loop. `build_server(true)` adds the
 `Encode` of the reply records, which a test needs to script replies, for
-example with `netlinker::Replay`. The client is on by default, and the reply
+example with `netlinker::Replay` of the `replay` feature. The client is on by default, and the reply
 encoders are off. With `build_server(true)`, each `field_type` or
 `extern_path` type in a reply must also give `From<Type> for wire` and `Copy`.
 
