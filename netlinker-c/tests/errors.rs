@@ -156,6 +156,31 @@ fn operations(count: u16) -> String {
     })
 }
 
+#[test_case(Output::Uapi ; "in the uapi header")]
+#[test_case(Output::Policy ; "in the policy header")]
+#[test_case(Output::Family ; "in the family header")]
+fn a_family_name_above_15_bytes_is_refused(x: Output) {
+    assert_eq!(
+        generate(&TINY.replacen("name: tiny", "name: tiny-family-name", 1), x)
+            .map_err(|e| e.to_string()),
+        Err(
+            "the family `tiny-family-name`: the length of the name in bytes is 16, outside 0..=15"
+                .to_owned()
+        )
+    );
+}
+
+#[test_case(Output::Uapi, "#define TINY_FAMILY_NAM_FAMILY_NAME\t\"tiny-family-nam\"" ; "in the uapi header")]
+#[test_case(Output::Family, "\t.name = TINY_FAMILY_NAM_FAMILY_NAME," ; "in the family header")]
+fn a_family_name_of_15_bytes_is_written(x: Output, line: &str) {
+    assert_eq!(
+        generate(&TINY.replacen("name: tiny", "name: tiny-family-nam", 1), x)
+            .map(|x| x.lines().any(|l| l == line))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
 #[test_case(256, Output::Uapi, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the uapi header")]
 #[test_case(256, Output::Policy, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the policy header")]
 #[test_case(256, Output::Family, "operation `op256`: the command number is 256, outside 0..=255" ; "a command above one byte in the family header")]

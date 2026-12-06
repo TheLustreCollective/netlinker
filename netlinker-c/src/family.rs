@@ -75,6 +75,8 @@ impl<'s> Family<'s> {
 
         let resolved = Resolved::new(&source.spec)?;
 
+        named(&source.spec)?;
+
         resolved
             .operations()
             .filter_map(|op| op.request.map(|n| (op, n)))
@@ -189,6 +191,23 @@ pub(crate) fn byte(place: String, what: &'static str, value: i64) -> Result<(), 
             value,
             min: 0,
             max: i64::from(u8::MAX),
+        }),
+    }
+}
+
+const LONGEST_FAMILY_NAME: i64 = 15;
+
+fn named(spec: &Spec) -> Result<(), Error> {
+    let length = i64::try_from(spec.name.len()).unwrap_or(i64::MAX);
+
+    match length {
+        0..=LONGEST_FAMILY_NAME => Ok(()),
+        _ => Err(Error::Range {
+            place: format!("the family `{}`", spec.name),
+            what: "the length of the name in bytes",
+            value: length,
+            min: 0,
+            max: LONGEST_FAMILY_NAME,
         }),
     }
 }

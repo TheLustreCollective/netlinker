@@ -149,7 +149,7 @@ struct genl_ops {
 };
 
 struct genl_family {
-\tconst char *name;
+\tchar name[16];
 \tunsigned int version;
 \tstruct module *module;
 \tbool netnsok;
@@ -434,6 +434,12 @@ const SHAPES: [&str; 9] = [
     "get-id", "9get", "_get", "x", "X", "GET", "Get", "gEt", "get_id",
 ];
 
+const LONG: [&str; 2] = ["walk-relay-port", "walk-relay-ports"];
+
+fn family() -> impl Strategy<Value = &'static str> {
+    prop_oneof![30 => name(), 1 => select(&LONG[..])]
+}
+
 const CONTROL: [&str; 2] = ["\0", "a\x01b"];
 
 const DOCS: [&str; 14] = [
@@ -711,7 +717,7 @@ struct Spec {
 
 fn spec() -> impl Strategy<Value = Spec> {
     (
-        name(),
+        family(),
         doc(),
         option::of(name()),
         definitions(),
