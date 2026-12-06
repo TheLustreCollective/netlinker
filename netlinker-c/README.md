@@ -9,10 +9,12 @@ the parser of [`netlinker-build`](https://docs.rs/netlinker-build).
 | --- | --- |
 | `Output::Uapi` | the uAPI header: the family name and version macros, each definition, one enum for each attribute set, the command enum |
 | `Output::Policy` | one header for a single kernel source: a `static const struct nla_policy` array for each request |
+| `Output::Family` | one header for a single kernel source: the policies, the `genl_ops` table and the `genl_family` record |
 
 Each output starts with the SPDX line of the spec and a line that names the
-spec. The policy header has no operation table, so it does not need the
-`genl_split_ops` type of Linux 6.2. `NLA_UINT`, `NLA_SINT` and
+spec. The policy header has no operation table, and the table of the family
+header is a `struct genl_ops` array, so neither needs the `genl_split_ops`
+type of Linux 6.2. `NLA_UINT`, `NLA_SINT` and
 `NLA_POLICY_MASK` are newer than some kernels: a spec that uses `uint`,
 `sint` or `flags-mask` in a request needs a kernel that has them.
 
@@ -60,6 +62,50 @@ attributes get no entry.
 A check value is an integer or the name of a constant. It must fit the `s16`
 fields of the policy (0 to 32767 for an unsigned type and a length).
 
+## The kernel family header
+
+The family header holds the text of the policy header, then a `static`
+declaration of `<family>_nl_family`, a prototype for each handler, the table
+`static const struct genl_ops <family>_nl_ops[]` and the record
+`static struct genl_family <family>_nl_family`. The command list, the flags
+and the family name of the record come from the spec, so they cannot differ
+from it. It includes `<net/genetlink.h>`, `<net/netlink.h>`, the uAPI header
+and each path of `kernel-family.headers`, in spec order.
+
+Each operation with a `do` or a `dump` has one entry. Its handlers have fixed
+names: `<family>_nl_<op>_doit` and `<family>_nl_<op>_dumpit`. `pre` and `post`
+of a `dump` name its `.start` and `.done` functions; the header gives them no
+prototype, so declare them in a header of `kernel-family.headers`. `flags`
+gives `.flags` (`GENL_ADMIN_PERM`, `GENL_UNS_ADMIN_PERM`) and `dont-validate`
+gives `.validate` (`GENL_DONT_VALIDATE_STRICT`, `GENL_DONT_VALIDATE_DUMP`,
+`GENL_DONT_VALIDATE_DUMP_STRICT`). The record has `.name` and `.version` from
+the uAPI macros, `.module = THIS_MODULE`, `.ops`, `.n_ops` and
+`.resv_start_op`, the count of the command enum.
+
+The table has no policy for each operation: the handler parses its request
+with the policy of the header. So a `dump` with request attributes must have
+`dump` in `dont-validate`; else it is an error.
+
+| setting | CLI | effect |
+| --- | --- | --- |
+| `validate_guard("<MACRO>")` | `--validate-guard <MACRO>` | `.validate` is inside `#ifdef <MACRO>` |
+| `resv_start_op_guard("<MACRO>")` | `--resv-start-op-guard <MACRO>` | `.resv_start_op` is inside `#ifdef <MACRO>` |
+| `parallel_ops(true)` | `--parallel-ops` | the record has `.parallel_ops = true` |
+
+With no guard, the field has no `#ifdef`. A guard is a C identifier.
+
+The family header refuses, with an error that names the place: `pre` or
+`post` on a `do`, `config-cond`, `kernel-family.sock-priv`, an operation with
+`notify` or `event`, `mcgrp`, `mcast-groups`, and a spec with no `do` or
+`dump`. The other outputs accept these keys.
+
+The hand-written kernel file still does this:
+
+- fills each reply;
+- parses each request with the generated policy;
+- defines each handler and each `pre` and `post` function;
+- registers and unregisters `<family>_nl_family`.
+
 ## Input
 
 Only the plain `genetlink` level is accepted. Each of these is an error that
@@ -74,9 +120,12 @@ definition, a multicast group), and so are two different names that give one C
 name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
 in an enum with `render-max`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
-the uAPI header; a name that both headers define is not found. An enum tag that is a
-keyword of C (C99 to C23), for example `enum-name: int`, is an error; C is
-case-sensitive, so `INT` or `int-x` is not a keyword. An enum value
+the uAPI header; a name that both headers define is not found. An enum tag of
+the uAPI header or a `pre` or `post` name of the family header that is a
+keyword of C (C99 to C23), for example `enum-name: int` or `pre: while`, is an
+error; C is case-sensitive, so `INT` or `int-x` is not a keyword. Each other C
+name that the headers make from the spec has a fixed part or is upper case, so
+it cannot be a keyword. An enum value
 and the count after the last entry must fit a C `int`. Some plain keys are not
 supported yet and are an error: `async-prefix`, `async-enum`, a definition with
 `header` or a `scope` other than `uapi`, and `indexed-array` or
@@ -86,9 +135,11 @@ Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
 the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
 and a string `const` and the path of the spec have no control character; each
-other value is an error. A string `const` gets a backslash before each `"`, `\`
-and `?`, so that no trigraph can form in it. A `doc` string and the path of the
-spec go into a comment with a space in each comment mark (`/ *`, `* /`).
+other value is an error. A `pre` or `post` name is a C identifier, and each
+path of `kernel-family.headers` follows the rule of `uapi-header`. A string
+`const` gets a backslash before each `"`, `\` and `?`, so that no trigraph can
+form in it. A `doc` string and the path of the spec go into a comment with a
+space in each comment mark (`/ *`, `* /`).
 
 `licence("<SPDX>")` makes the first line of the spec,
 `# SPDX-License-Identifier: <SPDX>`, a requirement.
@@ -130,7 +181,9 @@ own:
 cargo install netlinker-c --features cli
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
+netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
 ```
 
 `--check` writes nothing. It names each file that differs and exits 1. An
-error exits 2. `--kernel-doc` and `--licence <SPDX>` are the options above.
+error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
+family header are the options above; `--check` uses them too.

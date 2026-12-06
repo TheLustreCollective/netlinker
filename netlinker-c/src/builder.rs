@@ -1,10 +1,11 @@
-use crate::{Error, Source, family::Family, policy, uapi};
+use crate::{Error, Source, family::Family, kernel, policy, uapi};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Uapi,
     Policy,
+    Family,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,12 +52,14 @@ pub fn compare(committed: &str, generated: &str) -> Option<Difference> {
 pub struct Builder {
     kernel_doc: bool,
     licence: Option<String>,
+    kernel: kernel::Settings,
 }
 
 pub const fn configure() -> Builder {
     Builder {
         kernel_doc: false,
         licence: None,
+        kernel: kernel::Settings::new(),
     }
 }
 
@@ -82,12 +85,34 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub fn validate_guard(mut self, name: impl Into<String>) -> Self {
+        self.kernel.validate_guard = Some(name.into());
+
+        self
+    }
+
+    #[must_use]
+    pub fn resv_start_op_guard(mut self, name: impl Into<String>) -> Self {
+        self.kernel.resv_start_op_guard = Some(name.into());
+
+        self
+    }
+
+    #[must_use]
+    pub const fn parallel_ops(mut self, x: bool) -> Self {
+        self.kernel.parallel_ops = x;
+
+        self
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 
         match x {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
             Output::Policy => policy::render(&family),
+            Output::Family => kernel::render(&family, &self.kernel),
         }
     }
 

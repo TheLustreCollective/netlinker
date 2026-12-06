@@ -1,5 +1,5 @@
 use clap::{ArgGroup, Parser};
-use netlinker_c::{Error, Output, Source, configure};
+use netlinker_c::{Builder, Error, Output, Source, configure};
 use std::{io::Write as _, path::PathBuf, process::ExitCode};
 
 #[derive(Parser)]
@@ -7,7 +7,7 @@ use std::{io::Write as _, path::PathBuf, process::ExitCode};
     version,
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
-#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy"])))]
+#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family"])))]
 struct Args {
     #[arg(help = "The YNL spec")]
     spec: PathBuf,
@@ -15,6 +15,22 @@ struct Args {
     uapi: Option<PathBuf>,
     #[arg(long, help = "The kernel policy header to write")]
     policy: Option<PathBuf>,
+    #[arg(long, help = "The kernel family header to write")]
+    family: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "MACRO",
+        help = "Write `.validate` of the family header only when this macro is defined"
+    )]
+    validate_guard: Option<String>,
+    #[arg(
+        long,
+        value_name = "MACRO",
+        help = "Write `.resv_start_op` of the family header only when this macro is defined"
+    )]
+    resv_start_op_guard: Option<String>,
+    #[arg(long, help = "Set `.parallel_ops` of the family header")]
+    parallel_ops: bool,
     #[arg(long, help = "Add a kernel-doc comment to each named enum")]
     kernel_doc: bool,
     #[arg(
@@ -30,18 +46,33 @@ struct Args {
     check: bool,
 }
 
+type Setting = fn(Builder, &String) -> Builder;
+
 fn run(args: &Args) -> Result<bool, Error> {
     let source = Source::read(&args.spec)?;
 
-    let builder = match &args.licence {
-        Some(x) => configure().licence(x),
-        None => configure(),
-    }
-    .kernel_doc(args.kernel_doc);
+    let settings: [(&Option<String>, Setting); 3] = [
+        (&args.licence, |b, x| b.licence(x)),
+        (&args.validate_guard, |b, x| b.validate_guard(x)),
+        (&args.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
+    ];
 
-    let outputs = [(Output::Uapi, &args.uapi), (Output::Policy, &args.policy)]
+    let builder = settings
         .into_iter()
-        .filter_map(|(x, path)| path.as_ref().map(|path| (x, path)));
+        .fold(configure(), |builder, (x, set)| match x {
+            Some(x) => set(builder, x),
+            None => builder,
+        })
+        .kernel_doc(args.kernel_doc)
+        .parallel_ops(args.parallel_ops);
+
+    let outputs = [
+        (Output::Uapi, &args.uapi),
+        (Output::Policy, &args.policy),
+        (Output::Family, &args.family),
+    ]
+    .into_iter()
+    .filter_map(|(x, path)| path.as_ref().map(|path| (x, path)));
 
     let mut same = true;
 

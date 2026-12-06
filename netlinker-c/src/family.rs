@@ -184,6 +184,10 @@ fn header(spec: &Spec) -> Result<String, Error> {
         None => ("name", format!("linux/{}.h", spec.name)),
     };
 
+    path(key, value)
+}
+
+pub(crate) fn path(key: &'static str, value: String) -> Result<String, Error> {
     let plain = value.split('/').all(|part| {
         !matches!(part, "" | "." | "..")
             && part
@@ -263,6 +267,29 @@ impl<'s> Family<'s> {
         })
     }
 
+    pub(crate) fn file(
+        &self,
+        guard: &str,
+        blocks: impl IntoIterator<Item = Vec<String>>,
+    ) -> String {
+        let mut out = self.preamble();
+
+        out.extend([
+            String::new(),
+            format!("#ifndef {guard}"),
+            format!("#define {guard}"),
+        ]);
+
+        for block in blocks {
+            out.push(String::new());
+            out.extend(block);
+        }
+
+        out.extend([String::new(), format!("#endif /* {guard} */")]);
+
+        text(out)
+    }
+
     pub(crate) fn commands(&self) -> Prefix {
         Prefix(match &self.spec().operations.name_prefix {
             Some(x) => upper(x),
@@ -280,7 +307,7 @@ pub(crate) fn guard(x: &str) -> String {
         .collect()
 }
 
-pub(crate) fn text(lines: Vec<String>) -> String {
+fn text(lines: Vec<String>) -> String {
     let mut x = lines.join("\n");
 
     x.push('\n');

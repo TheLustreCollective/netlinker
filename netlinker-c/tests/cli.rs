@@ -87,3 +87,58 @@ fn an_error_exits_2_with_its_message() {
         )
     );
 }
+
+const KERNEL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/kernel.yaml");
+
+const SETTINGS: [&str; 5] = [
+    "--validate-guard",
+    "HAVE_GENL_VALIDATE",
+    "--resv-start-op-guard",
+    "HAVE_GENL_RESV_START_OP",
+    "--parallel-ops",
+];
+
+fn family(path: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--family")
+        .arg(path)
+        .args(args)
+        .output()
+        .expect("the tool runs")
+}
+
+#[test]
+fn the_family_header_follows_the_settings() {
+    let path = dir("cli-family").join("relay_nl_family.h");
+
+    family(&path, &SETTINGS);
+
+    let expected = netlinker_c::configure()
+        .validate_guard("HAVE_GENL_VALIDATE")
+        .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
+        .parallel_ops(true)
+        .generate(
+            &netlinker_c::Source::read(KERNEL).unwrap(),
+            netlinker_c::Output::Family,
+        )
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn check_of_the_family_header_uses_the_settings() {
+    let path = dir("cli-family-check").join("relay_nl_family.h");
+
+    let check: Vec<_> = SETTINGS.iter().copied().chain(["--check"]).collect();
+
+    let codes = [
+        family(&path, &SETTINGS),
+        family(&path, &check),
+        family(&path, &["--check"]),
+    ]
+    .map(|x| x.status.code());
+
+    assert_eq!(codes, [Some(0), Some(0), Some(1)]);
+}

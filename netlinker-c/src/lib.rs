@@ -3,6 +3,7 @@
 mod builder;
 mod error;
 mod family;
+mod kernel;
 mod plain;
 mod policy;
 mod source;
