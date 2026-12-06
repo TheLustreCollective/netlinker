@@ -1,4 +1,4 @@
-mod nla;
+pub(crate) mod nla;
 
 use crate::{
     Error,
@@ -17,7 +17,7 @@ use netlinker_build::{
 use nla::{Nla, scalar};
 use std::collections::BTreeSet;
 
-enum Bound {
+pub(crate) enum Bound {
     Int(i64),
     Name(Ident),
 }
@@ -31,7 +31,7 @@ impl FormatInto<C> for &Bound {
     }
 }
 
-enum Rule {
+pub(crate) enum Rule {
     Plain(Nla),
     Len(Nla, Bound),
     Nested(Ident),
@@ -57,6 +57,21 @@ impl FormatInto<C> for &Rule {
                 Rule::MinLen(len) => { NLA_POLICY_MIN_LEN($len) }
                 Rule::ExactLen(len) => { NLA_POLICY_EXACT_LEN($len) }
             })
+        }
+    }
+}
+
+impl Rule {
+    pub(crate) const fn nla(&self) -> Nla {
+        match self {
+            Self::Plain(x)
+            | Self::Len(x, _)
+            | Self::Mask(x, _)
+            | Self::Min(x, _)
+            | Self::Max(x, _)
+            | Self::Range(x, _, _) => *x,
+            Self::Nested(_) => Nla::Nested,
+            Self::MinLen(_) | Self::ExactLen(_) => Nla::Binary,
         }
     }
 }
@@ -267,7 +282,11 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
     )
 }
 
-fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>, Error> {
+pub(crate) fn entry(
+    x: &Family<'_>,
+    set: &str,
+    a: &Attr<'_, Strict>,
+) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
         place: Place::Attribute(set.to_owned(), a.spec.name.clone()),

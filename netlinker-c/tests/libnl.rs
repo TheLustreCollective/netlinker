@@ -1,4 +1,4 @@
-use netlinker_c::configure;
+use netlinker_c::{Output, Source, configure};
 use std::{fs, path::PathBuf, process::Command};
 use test_case::test_matrix;
 
@@ -10,7 +10,12 @@ fn compile(compiler: &str, std: &str, dir: &str, files: &[(&str, String)]) -> (b
     fs::create_dir_all(&dir).expect("a scratch directory");
 
     for (name, text) in files {
-        fs::write(dir.join(name), text).expect("a scratch file");
+        let path = dir.join(name);
+
+        fs::create_dir_all(path.parent().expect("a file in the scratch directory"))
+            .expect("a scratch directory");
+
+        fs::write(path, text).expect("a scratch file");
     }
 
     let x = Command::new(compiler)
@@ -46,6 +51,28 @@ fn the_runtime_header_is_valid_c(compiler: &str, std: &str) {
 
     assert_eq!(
         compile(compiler, std, &format!("runtime-{compiler}{std}"), &files),
+        (true, String::new())
+    );
+}
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
+fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/reader.yaml", include_str!("reader.yaml")).expect("a valid spec");
+    let header = |x| configure().generate(&source, x).expect("a header");
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/reader.h", header(Output::Uapi)),
+        ("reader.h", header(Output::User)),
+        ("main.c", "#include <reader.h>\n".to_owned()),
+    ];
+
+    assert_eq!(
+        compile(compiler, std, &format!("user-{compiler}{std}"), &files),
         (true, String::new())
     );
 }

@@ -72,6 +72,10 @@ pub enum Error {
         "attribute `{attribute}` nests the attribute set `{set}`, but the set has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
     )]
     EmptyNest { attribute: String, set: String },
+    #[error(
+        "attribute set `{set}` is part of a reply, but it has no attribute other than `pad` and `unused`, so its struct is empty; give the set another attribute"
+    )]
+    EmptyReply { set: String },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,
@@ -92,6 +96,13 @@ pub enum Error {
         "the spec: `{key}` gives the header `{value}`, but only a plain relative path of letters, digits and `. / _ -` is accepted"
     )]
     Header { key: &'static str, value: String },
+    #[error(
+        "the `{setting}` setting gives the header `{value}`, but only a plain relative path of letters, digits and `. / _ -` is accepted"
+    )]
+    Include {
+        setting: &'static str,
+        value: String,
+    },
     #[error("the C printer failed")]
     Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]

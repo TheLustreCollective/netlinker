@@ -560,3 +560,48 @@ fn a_guard_that_is_no_c_identifier_is_refused(builder: netlinker_c::Builder, mes
 
     assert_eq!(x.map_err(|e| e.to_string()), Err(message.to_owned()));
 }
+
+const REPLY: &str = "do: { request: { attributes: [ id, name ] } }";
+
+fn user(edits: &[(&str, &str)]) -> Result<String, Error> {
+    let text = edits.iter().fold(
+        TINY.replacen(
+            REPLY,
+            "do: { request: { attributes: [ id ] }, reply: { attributes: [ id, name ] } }",
+            1,
+        ),
+        |text, (from, to)| text.replacen(from, to, 1),
+    );
+
+    generate(&text, Output::User)
+}
+
+#[test_case(&[("{ name: name, type: string }", "{ name: int, type: string }"), ("id, name ]", "id, int ]")], "attribute `tiny.int`: the C name `int` is a keyword of C; choose another name" ; "a field that is a keyword")]
+#[test_case(&[("{ name: name, type: string }", "{ name: present, type: string }"), ("id, name ]", "id, present ]")], "the presence bits of attribute set `tiny` and attribute `tiny.present` give the same C name `present`" ; "a field with the name of the presence bits")]
+#[test_case(&[("{ name: name, type: string }", "{ name: a-b, type: string }\n      - { name: a_b, type: u8 }"), ("id, name ]", "id, a-b ]")], "attribute `tiny.a-b` and attribute `tiny.a_b` give the same C name `TINY_A_A_B`" ; "two fields with one C name")]
+#[test_case(&[("{ name: name, type: string }", "{ name: name, type: flag, multi-attr: true }")], "attribute `tiny.name`: a `multi-attr` flag in the user header is not supported" ; "a flag with multi-attr")]
+#[test_case(&[("{ name: name, type: string }", "{ name: name, type: binary, sub-type: u32 }")], "attribute `tiny.name`: `sub-type` in the user header is not supported" ; "a sub-type")]
+#[test_case(&[("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: inner }"), ("  - name: get\n", "  - { name: inner, attributes: [ { name: gap, type: pad } ] }\n  - name: get\n")], "attribute set `inner` is part of a reply, but it has no attribute other than `pad` and `unused`, so its struct is empty; give the set another attribute" ; "a reply set with only filler")]
+#[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, mcgrp: m, ")], "operation `get`: `mcgrp` in the user header is not supported" ; "an operation with a multicast group")]
+#[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, notify: get, ")], "operation `get`: `notify` in the user header is not supported" ; "a notification")]
+#[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, event: { attributes: [ id ] }, ")], "operation `get`: `event` in the user header is not supported" ; "an event")]
+#[test_case(&[("operations:", "mcast-groups: { list: [ { name: m } ] }\noperations:")], "the spec: `mcast-groups` in the user header is not supported" ; "multicast groups")]
+fn a_spec_that_the_user_header_cannot_read_is_refused(edits: &[(&str, &str)], message: &str) {
+    assert_eq!(
+        user(edits).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test]
+fn a_runtime_header_path_with_a_parent_part_is_refused() {
+    let x = configure().runtime_header("../netlinker.h").generate(
+        &Source::parse("tiny.yaml", TINY).expect("a valid spec"),
+        Output::User,
+    );
+
+    assert_eq!(
+        x.map_err(|e| e.to_string()),
+        Err("the `runtime_header` setting gives the header `../netlinker.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted".to_owned())
+    );
+}

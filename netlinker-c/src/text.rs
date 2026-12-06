@@ -265,7 +265,7 @@ impl fmt::Display for Quoted {
 pub(crate) struct Include(String);
 
 impl Include {
-    pub(crate) fn new(key: &'static str, value: String) -> Result<Self, Error> {
+    fn checked(value: String, error: impl FnOnce(String) -> Error) -> Result<Self, Error> {
         let plain = value.split('/').all(|part| {
             !matches!(part, "" | "." | "..")
                 && part
@@ -275,8 +275,16 @@ impl Include {
 
         match plain {
             true => Ok(Self(value)),
-            false => Err(Error::Header { key, value }),
+            false => Err(error(value)),
         }
+    }
+
+    pub(crate) fn new(key: &'static str, value: String) -> Result<Self, Error> {
+        Self::checked(value, |value| Error::Header { key, value })
+    }
+
+    pub(crate) fn setting(setting: &'static str, value: String) -> Result<Self, Error> {
+        Self::checked(value, |value| Error::Include { setting, value })
     }
 
     pub(crate) fn guard(&self) -> String {

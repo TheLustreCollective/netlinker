@@ -11,7 +11,7 @@ use std::{
     version,
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
-#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "runtime"])))]
+#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "user", "runtime"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present = "runtime")]
     spec: Option<PathBuf>,
@@ -21,6 +21,8 @@ struct Args {
     policy: Option<PathBuf>,
     #[arg(long, requires = "spec", help = "The kernel family header to write")]
     family: Option<PathBuf>,
+    #[arg(long, requires = "spec", help = "The libnl3 user header to write")]
+    user: Option<PathBuf>,
     #[arg(long, help = "The libnl3 runtime header to write; it needs no spec")]
     runtime: Option<PathBuf>,
     #[arg(
@@ -49,6 +51,13 @@ struct Args {
         help = "Set `.netnsok` of the family header"
     )]
     netnsok: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "user",
+        help = "The include path of the runtime header in the user header [default: netlinker.h]"
+    )]
+    runtime_header: Option<String>,
     #[arg(
         long,
         requires = "uapi",
@@ -84,10 +93,11 @@ fn same(path: &Path, x: Option<Difference>) -> bool {
 fn run(args: &Args) -> Result<bool, Error> {
     let source = args.spec.as_ref().map(Source::read).transpose()?;
 
-    let settings: [(&Option<String>, Setting); 3] = [
+    let settings: [(&Option<String>, Setting); 4] = [
         (&args.licence, |b, x| b.licence(x)),
         (&args.validate_guard, |b, x| b.validate_guard(x)),
         (&args.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
+        (&args.runtime_header, |b, x| b.runtime_header(x)),
     ];
 
     let builder = settings
@@ -105,6 +115,7 @@ fn run(args: &Args) -> Result<bool, Error> {
             (Output::Uapi, &args.uapi),
             (Output::Policy, &args.policy),
             (Output::Family, &args.family),
+            (Output::User, &args.user),
         ]
         .into_iter()
         .filter_map(move |(x, path)| path.as_ref().map(|path| (source, x, path)))

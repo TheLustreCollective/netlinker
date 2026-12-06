@@ -13,6 +13,7 @@ mod runtime;
 mod source;
 mod text;
 mod uapi;
+mod user;
 
 pub use crate::{
     builder::{Builder, Difference, Output, compare, configure},
