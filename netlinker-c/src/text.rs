@@ -89,6 +89,13 @@ impl Ident {
         }
     }
 
+    pub(crate) fn between(&self, before: &str, after: &'static str) -> Self {
+        Self {
+            place: self.place.clone(),
+            c: format!("{before}{}{after}", self.c),
+        }
+    }
+
     pub(crate) fn behind(&self, place: Place, fixed: &'static str) -> Self {
         Self {
             place,

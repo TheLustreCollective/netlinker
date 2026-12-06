@@ -3,7 +3,7 @@ use crate::{
     family::{Family, first_present, lower, unsupported},
     place::Place,
     policy::{Rule, entry, nla::Nla},
-    text::Ident,
+    text::{Ident, unique},
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
@@ -11,24 +11,34 @@ use netlinker_build::{
     spec::Strict,
 };
 
-#[derive(Clone, Copy)]
 pub(super) enum Type {
     Value(&'static str),
     Pointer(&'static str),
+    Request(Ident),
 }
 
 impl Type {
-    pub(super) fn declare(self, name: impl FormatInto<C>) -> c::Tokens {
+    pub(super) fn declare(&self, name: impl FormatInto<C>) -> c::Tokens {
         match self {
-            Self::Value(x) => quote!($x $name),
-            Self::Pointer(x) => quote!($x *$name),
+            Self::Value(x) => quote!($(*x) $name),
+            Self::Pointer(x) => quote!($(*x) *$name),
+            Self::Request(x) => quote!(const struct $x *$name),
         }
     }
 
-    pub(super) fn out(self) -> c::Tokens {
+    pub(super) fn out(&self) -> c::Tokens {
         match self {
-            Self::Value(x) => quote!($x *out),
-            Self::Pointer(x) => quote!($x **out),
+            Self::Value(x) => quote!($(*x) *out),
+            Self::Pointer(x) => quote!($(*x) **out),
+            Self::Request(x) => quote!(const struct $x **out),
+        }
+    }
+
+    pub(super) fn items(&self) -> c::Tokens {
+        match self {
+            Self::Value(x) => quote!(const $(*x) *items),
+            Self::Pointer(x) => quote!($(*x) *const *items),
+            Self::Request(x) => quote!(const struct $x *items),
         }
     }
 }
@@ -81,7 +91,8 @@ impl Nla {
 pub(super) struct Attribute {
     pub(super) field: Ident,
     pub(super) constant: Ident,
-    pub(super) next: Option<Ident>,
+    pub(super) multi: bool,
+    pub(super) nested: Option<String>,
     rule: Rule,
 }
 
@@ -140,7 +151,6 @@ impl Attribute {
         x: &Family<'_>,
         set: &Set<'_, Strict>,
         a: &Attr<'_, Strict>,
-        stem: &str,
     ) -> Result<Slot, Error> {
         let place = || Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
         let constant = x.prefix(set.spec).name(place(), &a.spec.name)?;
@@ -165,17 +175,42 @@ impl Attribute {
             |construct| unsupported(place(), construct),
         )?;
 
-        let field = lower(&a.spec.name);
-
-        let next = multi
-            .then(|| Ident::new(place(), format!("{stem}_{field}_next")))
-            .transpose()?;
-
         Ok(Slot::Attribute(Box::new(Self {
-            field: Ident::new(place(), field)?,
+            field: Ident::new(place(), lower(&a.spec.name))?,
             constant,
-            next,
+            multi,
+            nested: a
+                .property(|x| x.nested_attributes.as_ref())
+                .map(|x| lower(x)),
             rule,
         })))
+    }
+}
+
+const PRESENT: &str = "present";
+
+pub(super) fn presence<'a>(
+    set: &str,
+    attributes: impl Iterator<Item = &'a Attribute> + Clone,
+) -> Result<c::Tokens, Error> {
+    unique(
+        [Ident::new(
+            Place::Presence(set.to_owned()),
+            PRESENT.to_owned(),
+        )?]
+        .into_iter()
+        .chain(attributes.clone().map(|a| a.field.clone())),
+    )?;
+
+    Ok(quote! {
+        struct {
+            $(for a in attributes join ($['\r']) => unsigned int $(&a.field) : 1;)
+        } $PRESENT;
+    })
+}
+
+impl Attribute {
+    pub(super) fn present(&self, owner: &str) -> c::Tokens {
+        quote!($owner->$PRESENT.$(&self.field))
     }
 }

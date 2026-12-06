@@ -9,6 +9,7 @@ expression: "configure().generate(&source, Output::User).unwrap()"
 #define _READER_NL_USER_H
 
 #include <errno.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -17,6 +18,202 @@ expression: "configure().generate(&source, Output::User).unwrap()"
 
 #include <linux/reader.h>
 #include <netlinker.h>
+
+struct reader_nl_peer_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	uint32_t id;
+};
+
+static inline int reader_nl_peer_put(struct nl_msg *m, const struct reader_nl_peer_req *req)
+{
+	if (req->present.id && netlinker_put(m, READER_A_PEER_ID, &req->id, sizeof(req->id)) < 0)
+		return -EMSGSIZE;
+
+	return 0;
+}
+
+static inline int reader_nl_peer_nest(struct nl_msg *m, int type, const struct reader_nl_peer_req *req)
+{
+	struct nlattr *n = netlinker_nest(m, type);
+
+	if (!n || reader_nl_peer_put(m, req) < 0)
+		return -EMSGSIZE;
+
+	return netlinker_nest_end(m, n);
+}
+
+struct reader_nl_link_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int key : 1;
+		unsigned int salt : 1;
+		unsigned int data : 1;
+		unsigned int peer : 1;
+	} present;
+	uint32_t id;
+	struct netlinker_binary key;
+	struct netlinker_binary salt;
+	struct netlinker_binary data;
+	const struct reader_nl_peer_req *peer;
+};
+
+static inline int reader_nl_link_put(struct nl_msg *m, const struct reader_nl_link_req *req)
+{
+	if (req->present.id && netlinker_put(m, READER_A_LINK_ID, &req->id, sizeof(req->id)) < 0)
+		return -EMSGSIZE;
+	if (req->present.key && netlinker_put(m, READER_A_LINK_KEY, req->key.data, req->key.len) < 0)
+		return -EMSGSIZE;
+	if (req->present.salt && netlinker_put(m, READER_A_LINK_SALT, req->salt.data, req->salt.len) < 0)
+		return -EMSGSIZE;
+	if (req->present.data && netlinker_put(m, READER_A_LINK_DATA, req->data.data, req->data.len) < 0)
+		return -EMSGSIZE;
+	if (req->present.peer && reader_nl_peer_nest(m, READER_A_LINK_PEER, req->peer) < 0)
+		return -EMSGSIZE;
+
+	return 0;
+}
+
+static inline int reader_nl_link_nest(struct nl_msg *m, int type, const struct reader_nl_link_req *req)
+{
+	struct nlattr *n = netlinker_nest(m, type);
+
+	if (!n || reader_nl_link_put(m, req) < 0)
+		return -EMSGSIZE;
+
+	return netlinker_nest_end(m, n);
+}
+
+struct reader_nl_get_do_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int link : 1;
+	} present;
+	uint32_t id;
+	const struct reader_nl_link_req *link;
+};
+
+static inline int reader_nl_get_do_put(struct nl_msg *m, const struct reader_nl_get_do_req *req)
+{
+	if (req->present.id && netlinker_put(m, READER_A_ITEM_ID, &req->id, sizeof(req->id)) < 0)
+		return -EMSGSIZE;
+	if (req->present.link && reader_nl_link_nest(m, READER_A_ITEM_LINK, req->link) < 0)
+		return -EMSGSIZE;
+
+	return 0;
+}
+
+struct reader_nl_get_dump_req {
+	struct {
+		unsigned int name : 1;
+	} present;
+	const char *name;
+};
+
+static inline int reader_nl_get_dump_put(struct nl_msg *m, const struct reader_nl_get_dump_req *req)
+{
+	if (req->present.name && netlinker_put_string(m, READER_A_ITEM_NAME, req->name) < 0)
+		return -EMSGSIZE;
+
+	return 0;
+}
+
+struct reader_nl_set_do_req {
+	struct {
+		unsigned int flag : 1;
+		unsigned int mode : 1;
+		unsigned int u16 : 1;
+		unsigned int id : 1;
+		unsigned int u64 : 1;
+		unsigned int s8 : 1;
+		unsigned int s16 : 1;
+		unsigned int s32 : 1;
+		unsigned int s64 : 1;
+		unsigned int uint : 1;
+		unsigned int sint : 1;
+		unsigned int port : 1;
+		unsigned int addr : 1;
+		unsigned int name : 1;
+		unsigned int label : 1;
+		unsigned int blob : 1;
+		unsigned int raw : 1;
+		unsigned int mask : 1;
+		unsigned int link : 1;
+		unsigned int links : 1;
+		unsigned int tags : 1;
+	} present;
+	uint8_t mode;
+	uint16_t u16;
+	uint32_t id;
+	uint64_t u64;
+	int8_t s8;
+	int16_t s16;
+	int32_t s32;
+	int64_t s64;
+	uint64_t uint;
+	int64_t sint;
+	uint16_t port;
+	uint32_t addr;
+	const char *name;
+	const char *label;
+	struct netlinker_binary blob;
+	struct netlinker_binary raw;
+	uint32_t mask;
+	const struct reader_nl_link_req *link;
+	struct { const struct reader_nl_link_req *items; size_t count; } links;
+	struct { const uint32_t *items; size_t count; } tags;
+};
+
+static inline int reader_nl_set_do_put(struct nl_msg *m, const struct reader_nl_set_do_req *req)
+{
+	if (req->present.flag && netlinker_put_flag(m, READER_A_ITEM_FLAG) < 0)
+		return -EMSGSIZE;
+	if (req->present.mode && netlinker_put(m, READER_A_ITEM_MODE, &req->mode, sizeof(req->mode)) < 0)
+		return -EMSGSIZE;
+	if (req->present.u16 && netlinker_put(m, READER_A_ITEM_U16, &req->u16, sizeof(req->u16)) < 0)
+		return -EMSGSIZE;
+	if (req->present.id && netlinker_put(m, READER_A_ITEM_ID, &req->id, sizeof(req->id)) < 0)
+		return -EMSGSIZE;
+	if (req->present.u64 && netlinker_put(m, READER_A_ITEM_U64, &req->u64, sizeof(req->u64)) < 0)
+		return -EMSGSIZE;
+	if (req->present.s8 && netlinker_put(m, READER_A_ITEM_S8, &req->s8, sizeof(req->s8)) < 0)
+		return -EMSGSIZE;
+	if (req->present.s16 && netlinker_put(m, READER_A_ITEM_S16, &req->s16, sizeof(req->s16)) < 0)
+		return -EMSGSIZE;
+	if (req->present.s32 && netlinker_put(m, READER_A_ITEM_S32, &req->s32, sizeof(req->s32)) < 0)
+		return -EMSGSIZE;
+	if (req->present.s64 && netlinker_put(m, READER_A_ITEM_S64, &req->s64, sizeof(req->s64)) < 0)
+		return -EMSGSIZE;
+	if (req->present.uint && netlinker_put(m, READER_A_ITEM_UINT, &req->uint, sizeof(req->uint)) < 0)
+		return -EMSGSIZE;
+	if (req->present.sint && netlinker_put(m, READER_A_ITEM_SINT, &req->sint, sizeof(req->sint)) < 0)
+		return -EMSGSIZE;
+	if (req->present.port && netlinker_put_be16(m, READER_A_ITEM_PORT, req->port) < 0)
+		return -EMSGSIZE;
+	if (req->present.addr && netlinker_put_be32(m, READER_A_ITEM_ADDR, req->addr) < 0)
+		return -EMSGSIZE;
+	if (req->present.name && netlinker_put_string(m, READER_A_ITEM_NAME, req->name) < 0)
+		return -EMSGSIZE;
+	if (req->present.label && netlinker_put_string(m, READER_A_ITEM_LABEL, req->label) < 0)
+		return -EMSGSIZE;
+	if (req->present.blob && netlinker_put(m, READER_A_ITEM_BLOB, req->blob.data, req->blob.len) < 0)
+		return -EMSGSIZE;
+	if (req->present.raw && netlinker_put(m, READER_A_ITEM_RAW, req->raw.data, req->raw.len) < 0)
+		return -EMSGSIZE;
+	if (req->present.mask && netlinker_put(m, READER_A_ITEM_MASK, &req->mask, sizeof(req->mask)) < 0)
+		return -EMSGSIZE;
+	if (req->present.link && reader_nl_link_nest(m, READER_A_ITEM_LINK, req->link) < 0)
+		return -EMSGSIZE;
+	for (size_t i = 0; req->present.links && i < req->links.count; i++)
+		if (reader_nl_link_nest(m, READER_A_ITEM_LINKS, &req->links.items[i]) < 0)
+			return -EMSGSIZE;
+	for (size_t i = 0; req->present.tags && i < req->tags.count; i++)
+		if (netlinker_put(m, READER_A_ITEM_TAGS, &req->tags.items[i], sizeof(req->tags.items[i])) < 0)
+			return -EMSGSIZE;
+
+	return 0;
+}
 
 struct reader_nl_peer {
 	struct {

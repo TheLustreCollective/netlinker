@@ -68,7 +68,7 @@ operations:
       flags: [ admin-perm ]
       do:
         request:
-          attributes: [ pad, flag, mode, u16, id, u64, s8, s16, s32, s64, uint, sint, port, addr, name, label, blob, raw, mask, link, links, tags, opaque ]
+          attributes: [ pad, flag, mode, u16, id, u64, s8, s16, s32, s64, uint, sint, port, addr, name, label, blob, raw, mask, link, links, tags ]
     - name: reset
       doc: Reset each item.
       flags: [ admin-perm ]
