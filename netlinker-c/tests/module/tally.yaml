@@ -8,6 +8,8 @@ attribute-sets:
       - { name: id, type: u32, checks: { min: 1 } }
       - { name: name, type: string, checks: { max-len: 15 } }
       - { name: peer, type: nest, nested-attributes: peer }
+      - { name: limit, type: u64, checks: { min: 100000 } }
+      - { name: offset, type: s32, checks: { min: s32-min, max: -40000 } }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
@@ -18,7 +20,7 @@ operations:
       attribute-set: tally
       do:
         request:
-          attributes: [ id, peer ]
+          attributes: [ id, peer, limit, offset ]
         reply:
           attributes: [ id, name ]
       dump:

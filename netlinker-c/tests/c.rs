@@ -80,6 +80,30 @@ const NETLINK: &str = "#pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#define U8_MAX UINT8_MAX
+#define U16_MAX UINT16_MAX
+#define U32_MAX UINT32_MAX
+#define U64_MAX UINT64_MAX
+#define S8_MIN INT8_MIN
+#define S8_MAX INT8_MAX
+#define S16_MIN INT16_MIN
+#define S16_MAX INT16_MAX
+#define S32_MIN INT32_MIN
+#define S32_MAX INT32_MAX
+#define S64_MIN INT64_MIN
+#define S64_MAX INT64_MAX
+
+struct netlink_range_validation {
+\tuint64_t min;
+\tuint64_t max;
+};
+
+struct netlink_range_validation_signed {
+\tint64_t min;
+\tint64_t max;
+};
 
 struct nla_policy {
 \tint type;
@@ -88,6 +112,8 @@ struct nla_policy {
 \tint max;
 \tunsigned long mask;
 \tconst struct nla_policy *nested;
+\tconst struct netlink_range_validation *range;
+\tconst struct netlink_range_validation_signed *range_signed;
 };
 
 enum {
@@ -113,6 +139,8 @@ enum {
 #define NLA_POLICY_MIN(t, n) { .type = t, .min = n }
 #define NLA_POLICY_MAX(t, n) { .type = t, .max = n }
 #define NLA_POLICY_RANGE(t, a, b) { .type = t, .min = a, .max = b }
+#define NLA_POLICY_FULL_RANGE(t, r) { .type = t, .range = r }
+#define NLA_POLICY_FULL_RANGE_SIGNED(t, r) { .type = t, .range_signed = r }
 #define NLA_POLICY_MASK(t, m) { .type = t, .mask = m }
 #define NLA_POLICY_MIN_LEN(n) { .type = NLA_BINARY, .min = n }
 #define NLA_POLICY_EXACT_LEN(n) { .type = NLA_BINARY, .min = n, .max = n }
@@ -257,6 +285,56 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, ua
         compile("cc", &dir.join("module.c"), &args),
         (true, String::new())
     );
+}
+
+#[test_case(Output::Policy, "policy.c", &[] ; "the policy header")]
+#[test_case(Output::Family, "module.c", &DEFINES ; "the family header")]
+#[test_case(Output::User, "user.c", &LIBNL ; "the user header")]
+fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&str]) {
+    let source = Source::parse("tests/span.yaml", include_str!("span.yaml")).expect("a valid spec");
+
+    let header = configure().generate(&source, x).expect("a header");
+
+    let unit = match x {
+        Output::Family => module(&header),
+        _ => "#include <header.h>\n".to_owned(),
+    };
+
+    let header_name = match x {
+        Output::Family => "family.h",
+        _ => "header.h",
+    };
+
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("span-{main}"));
+
+    let files: Vec<_> = stubs()
+        .into_iter()
+        .chain([
+            (
+                "linux/span.h".to_owned(),
+                configure()
+                    .generate(&source, Output::Uapi)
+                    .expect("a uapi header"),
+            ),
+            (
+                "netlinker.h".to_owned(),
+                configure().runtime().expect("a runtime header"),
+            ),
+            (header_name.to_owned(), header),
+            (main.to_owned(), unit),
+        ])
+        .collect();
+
+    write(&dir, &files);
+
+    let include = format!("-I{}", dir.display());
+
+    let args: Vec<&str> = ["-std=c99", include.as_str()]
+        .into_iter()
+        .chain(flags.iter().copied())
+        .collect();
+
+    assert_eq!(compile("cc", &dir.join(main), &args), (true, String::new()));
 }
 
 fn hooks(names: &[&str]) -> String {
@@ -480,10 +558,21 @@ fn kind() -> impl Strategy<Value = &'static str> {
     prop_oneof![7 => select(&TYPES[..]), 1 => select(&FILLER[..])]
 }
 
-const CHECKS: [&str; 9] = [
+const CHECKS: [&str; 20] = [
     "{ max: 3 }",
     "{ min: -2, max: 5 }",
     "{ min: 1 }",
+    "{ max: 100000 }",
+    "{ min: -100000 }",
+    "{ min: -5, max: 5000000000 }",
+    "{ min: -9223372036854775808 }",
+    "{ max: 9223372036854775807 }",
+    "{ max: u8-max }",
+    "{ min: s8-min, max: s16-max }",
+    "{ max: u32-max }",
+    "{ min: s32-min }",
+    "{ min: u64-min, max: u64-max }",
+    "{ min: s64-min, max: s64-max }",
     "{ max-len: 16 }",
     "{ min-len: 2, max-len: 8 }",
     "{ min-len: 2 }",

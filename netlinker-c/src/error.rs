@@ -80,9 +80,9 @@ pub enum Error {
     Range {
         place: String,
         what: &'static str,
-        value: i64,
-        min: i64,
-        max: i64,
+        value: i128,
+        min: i128,
+        max: i128,
     },
     #[error("the spec has no SPDX line, but `{required}` is required")]
     NoLicence { required: String },

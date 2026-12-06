@@ -1,3 +1,4 @@
+mod limit;
 pub(crate) mod nla;
 
 use crate::{
@@ -10,9 +11,10 @@ use crate::{
     uapi,
 };
 use genco::{lang::c, prelude::*};
+use limit::{End, Int, Limit};
 use netlinker_build::{
     resolve::{Attr, Set},
-    spec::{AttrType, Checks, DefinitionType, Literal, Strict, SubOperation},
+    spec::{AttrSet, AttrType, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
 use nla::{Nla, scalar};
 use ordermap::OrderMap;
@@ -21,13 +23,71 @@ use std::collections::BTreeSet;
 pub(crate) enum Bound {
     Int(i64),
     Name(Ident),
+    Limit(Limit),
+}
+
+impl Bound {
+    fn text(&self, limit: fn(Limit) -> String) -> String {
+        match self {
+            Self::Int(x) => x.to_string(),
+            Self::Name(x) => x.to_string(),
+            Self::Limit(x) => limit(*x),
+        }
+    }
+
+    fn kernel(&self) -> String {
+        self.text(Limit::kernel)
+    }
+
+    pub(crate) fn user(&self) -> String {
+        self.text(Limit::user)
+    }
 }
 
 impl FormatInto<C> for &Bound {
     fn format_into(self, tokens: &mut c::Tokens) {
-        match self {
-            Bound::Int(x) => tokens.append(*x),
-            Bound::Name(x) => tokens.append(x),
+        tokens.append(self.kernel());
+    }
+}
+
+pub(crate) struct Record {
+    nla: Nla,
+    name: Ident,
+    pub(crate) min: Bound,
+    pub(crate) max: Bound,
+}
+
+impl Record {
+    const fn kind(&self) -> &'static str {
+        match self.nla.signed() {
+            true => "netlink_range_validation_signed",
+            false => "netlink_range_validation",
+        }
+    }
+
+    const fn macro_name(&self) -> &'static str {
+        match self.nla.signed() {
+            true => "NLA_POLICY_FULL_RANGE_SIGNED",
+            false => "NLA_POLICY_FULL_RANGE",
+        }
+    }
+
+    fn key(&self) -> String {
+        format!(
+            "{} {} {} {}",
+            self.nla,
+            self.name,
+            self.min.kernel(),
+            self.max.kernel()
+        )
+    }
+
+    fn render(&self) -> c::Tokens {
+        quote! {
+            static const struct $(self.kind()) $(&self.name) = {
+                .min = $(&self.min),
+                .max = $(&self.max),
+            };
         }
     }
 }
@@ -40,6 +100,7 @@ pub(crate) enum Rule {
     Min(Nla, Bound),
     Max(Nla, Bound),
     Range(Nla, Bound, Bound),
+    Full(Record),
     MinLen(Bound),
     ExactLen(Bound),
 }
@@ -55,6 +116,7 @@ impl FormatInto<C> for &Rule {
                 Rule::Min(nla, min) => { NLA_POLICY_MIN($(*nla), $min) }
                 Rule::Max(nla, max) => { NLA_POLICY_MAX($(*nla), $max) }
                 Rule::Range(nla, min, max) => { NLA_POLICY_RANGE($(*nla), $min, $max) }
+                Rule::Full(record) => { $(record.macro_name())($(record.nla), &$(&record.name)) }
                 Rule::MinLen(len) => { NLA_POLICY_MIN_LEN($len) }
                 Rule::ExactLen(len) => { NLA_POLICY_EXACT_LEN($len) }
             })
@@ -71,6 +133,7 @@ impl Rule {
             | Self::Min(x, _)
             | Self::Max(x, _)
             | Self::Range(x, _, _) => *x,
+            Self::Full(x) => x.nla,
             Self::Nested(_) => Nla::Nested,
             Self::MinLen(_) | Self::ExactLen(_) => Nla::Binary,
         }
@@ -103,16 +166,18 @@ impl Policy {
 
 const UNSIGNED: Bounds = Bounds {
     min: 0,
-    max: i16::MAX as i64,
+    max: i16::MAX as i128,
 };
 
-const SIGNED: Bounds = Bounds {
-    min: i16::MIN as i64,
-    max: i16::MAX as i64,
+const SHORT: Bounds = Bounds {
+    min: i16::MIN as i128,
+    max: i16::MAX as i128,
 };
 
 struct Check<'a> {
     family: &'a Family<'a>,
+    set: &'a AttrSet<Strict>,
+    attribute: &'a str,
     place: Place,
 }
 
@@ -128,8 +193,20 @@ impl Check<'_> {
         first_present(checks, |check| self.misplaced(check))
     }
 
-    fn literal(&self, what: &'static str, x: &Literal, bounds: &Bounds) -> Result<Bound, Error> {
+    fn literal(
+        &self,
+        what: &'static str,
+        x: &Literal,
+        bounds: &Bounds,
+    ) -> Result<(i128, Bound), Error> {
         let (value, bound) = match x {
+            Literal::Int(i64::MIN) => (
+                i64::MIN,
+                Bound::Limit(Limit {
+                    int: Int::S64,
+                    end: End::Min,
+                }),
+            ),
             Literal::Int(v) => (*v, Bound::Int(*v)),
             Literal::Name(name) => (
                 self.constant(name)?,
@@ -140,9 +217,41 @@ impl Check<'_> {
             ),
         };
 
-        bounds.check(self.place.clone(), what, value)?;
+        Ok((bounds.check(self.place.clone(), what, value)?.into(), bound))
+    }
 
-        Ok(bound)
+    fn bound(
+        &self,
+        what: &'static str,
+        x: &Literal,
+        bounds: &Bounds,
+    ) -> Result<(i128, Bound), Error> {
+        let limit = match x {
+            Literal::Name(name) if self.family.resolved.definition(name).is_none() => {
+                Limit::named(name)
+            }
+            _ => None,
+        };
+
+        match limit {
+            Some(limit) => Ok((
+                bounds.check(self.place.clone(), what, limit.value())?,
+                Bound::Limit(limit),
+            )),
+            None => self.literal(what, x, bounds),
+        }
+    }
+
+    fn record(&self) -> Result<Ident, Error> {
+        let constant = self
+            .family
+            .prefix(self.set)
+            .name(self.place.clone(), self.attribute)?;
+
+        Ident::new(
+            Place::Range(Box::new(self.place.clone())),
+            format!("{}_range", constant.to_string().to_lowercase()),
+        )
     }
 
     fn constant(&self, name: &str) -> Result<i64, Error> {
@@ -173,7 +282,7 @@ impl Check<'_> {
         }
     }
 
-    fn integer(&self, nla: Nla, checks: &Checks) -> Result<Rule, Error> {
+    fn integer(&self, nla: Nla, int: Int, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min-len", checks.min_len.is_some()),
             ("max-len", checks.max_len.is_some()),
@@ -181,38 +290,62 @@ impl Check<'_> {
             ("flags-mask", nla.signed() && checks.flags_mask.is_some()),
         ])?;
 
-        let bounds = match nla.signed() {
-            true => &SIGNED,
-            false => &UNSIGNED,
-        };
+        let bounds = int.bounds();
 
         let min = checks
             .min
             .as_ref()
-            .map(|x| self.literal("min", x, bounds))
+            .map(|x| self.bound("min", x, &bounds))
             .transpose()?;
 
         let max = checks
             .max
             .as_ref()
-            .map(|x| self.literal("max", x, bounds))
+            .map(|x| self.bound("max", x, &bounds))
             .transpose()?;
 
-        match (&checks.flags_mask, min, max) {
-            (Some(name), None, None) => Ok(Rule::Mask(nla, self.mask(name)?)),
-            (Some(_), _, _) => Err(unsupported(
+        if let (Some((low, _)), Some((high, _))) = (&min, &max) {
+            Bounds {
+                min: bounds.min,
+                max: *high,
+            }
+            .check(self.place.clone(), "min", *low)?;
+        }
+
+        let short = [&min, &max]
+            .into_iter()
+            .flatten()
+            .all(|(x, _)| SHORT.contains(*x));
+
+        let limit = |end| Bound::Limit(Limit { int, end });
+
+        match (
+            &checks.flags_mask,
+            min.map(|(_, x)| x),
+            max.map(|(_, x)| x),
+            short,
+        ) {
+            (Some(name), None, None, _) => Ok(Rule::Mask(nla, self.mask(name)?)),
+            (Some(_), _, _, _) => Err(unsupported(
                 self.place.clone(),
                 "`flags-mask` with `min` or `max`",
             )),
-            (None, None, None) => Ok(Rule::Plain(nla)),
-            (None, Some(min), None) => Ok(Rule::Min(nla, min)),
-            (None, None, Some(max)) => Ok(Rule::Max(nla, max)),
-            (None, Some(min), Some(max)) => Ok(Rule::Range(nla, min, max)),
+            (None, None, None, _) => Ok(Rule::Plain(nla)),
+            (None, Some(min), None, true) => Ok(Rule::Min(nla, min)),
+            (None, None, Some(max), true) => Ok(Rule::Max(nla, max)),
+            (None, Some(min), Some(max), true) => Ok(Rule::Range(nla, min, max)),
+            (None, min, max, false) => Ok(Rule::Full(Record {
+                nla,
+                name: self.record()?,
+                min: min.unwrap_or_else(|| limit(End::Min)),
+                max: max.unwrap_or_else(|| limit(End::Max)),
+            })),
         }
     }
 
     fn length(&self, what: &'static str, x: Option<&Literal>) -> Result<Option<Bound>, Error> {
-        x.map(|x| self.literal(what, x, &UNSIGNED)).transpose()
+        x.map(|x| self.literal(what, x, &UNSIGNED).map(|(_, bound)| bound))
+            .transpose()
     }
 
     fn string(&self, checks: &Checks) -> Result<Rule, Error> {
@@ -285,12 +418,14 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
 
 pub(crate) fn entry(
     x: &Family<'_>,
-    set: &str,
+    set: &Set<'_, Strict>,
     a: &Attr<'_, Strict>,
 ) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
-        place: Place::Attribute(set.to_owned(), a.spec.name.clone()),
+        set: set.spec,
+        attribute: &a.spec.name,
+        place: Place::Attribute(set.spec.name.clone(), a.spec.name.clone()),
     };
 
     let shape = Shape::new(a).ok_or_else(|| Error::NoType {
@@ -321,10 +456,10 @@ pub(crate) fn entry(
             return Err(unsupported(check.place, "this attribute type in a policy"));
         }
         Shape::Other(ty) => {
-            let nla = scalar(ty, order)
+            let (nla, int) = scalar(ty, order)
                 .ok_or_else(|| unsupported(check.place.clone(), "this `byte-order`"))?;
 
-            check.integer(nla, checks)?
+            check.integer(nla, int, checks)?
         }
     };
 
@@ -348,7 +483,7 @@ fn policy<'s>(
     let mut entries = vec![];
 
     for a in attributes {
-        if let Some(rule) = entry(x, &set.spec.name, a)? {
+        if let Some(rule) = entry(x, set, a)? {
             entries.push((prefix.name(place(a), &a.spec.name)?, rule));
         }
     }
@@ -488,7 +623,41 @@ pub(crate) fn requests<'s>(x: &'s Family<'s>) -> Result<Requests<'s>, Error> {
     Ok(Requests { operations, nested })
 }
 
-pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
+pub(crate) struct Policies(Vec<Policy>);
+
+impl Policies {
+    fn records(&self) -> Vec<&Record> {
+        let mut seen = BTreeSet::new();
+
+        self.0
+            .iter()
+            .flat_map(|x| &x.entries)
+            .filter_map(|(_, rule)| match rule {
+                Rule::Full(x) => Some(x),
+                _ => None,
+            })
+            .filter(|x| seen.insert(x.key()))
+            .collect()
+    }
+
+    pub(crate) fn render(&self) -> impl Iterator<Item = c::Tokens> {
+        self.records()
+            .into_iter()
+            .map(Record::render)
+            .chain(self.0.iter().map(Policy::render))
+    }
+}
+
+impl Names for Policies {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        self.records()
+            .into_iter()
+            .map(|x| x.name.clone())
+            .chain(self.0.iter().flat_map(Names::names))
+    }
+}
+
+pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
     let requests = requests(x)?;
 
     let nested = requests.nested.iter().map(|(name, nest)| {
@@ -511,20 +680,20 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
         )
     });
 
-    nested.chain(ops).collect()
+    Ok(Policies(nested.chain(ops).collect::<Result<_, _>>()?))
 }
 
 pub(crate) struct Header<'x> {
     include: &'x Include,
     guard: Ident,
-    policies: Vec<Policy>,
+    policies: Policies,
 }
 
 impl Names for Header<'_> {
     fn names(&self) -> impl Iterator<Item = Ident> {
         [self.guard.clone()]
             .into_iter()
-            .chain(self.policies.iter().flat_map(Names::names))
+            .chain(self.policies.names())
     }
 }
 
@@ -542,7 +711,7 @@ impl family::Header for Header<'_> {
 
         Ok([includes]
             .into_iter()
-            .chain(self.policies.iter().map(Policy::render))
+            .chain(self.policies.render())
             .collect())
     }
 }

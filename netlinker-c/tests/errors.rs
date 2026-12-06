@@ -90,8 +90,11 @@ fn a_spec_that_the_generator_refuses_names_the_place(from: &str, to: &str, messa
 }
 
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { min: 1 } }", "attribute `tiny.name`: the check `min` does not apply to this attribute type" ; "a check of another type")]
-#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: 70000 } }", "attribute `tiny.id`: max is 70000, outside 0..=32767" ; "a check out of range")]
-#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: u32-max } }", "attribute `tiny.id`: no integer constant `u32-max`" ; "a check that names no constant")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u8, checks: { max: 256 } }", "attribute `tiny.id`: max is 256, outside 0..=255" ; "a check outside the attribute type")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { min: -1 } }", "attribute `tiny.id`: min is -1, outside 0..=4294967295" ; "a negative check on an unsigned type")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: u64-max } }", "attribute `tiny.id`: max is 18446744073709551615, outside 0..=4294967295" ; "a limit wider than the attribute type")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { min: 10, max: 5 } }", "attribute `tiny.id`: min is 10, outside 0..=5" ; "a min above the max")]
+#[test_case("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { max: u24-max } }", "attribute `tiny.id`: no integer constant `u24-max`" ; "a check that names no constant")]
 #[test_case("{ name: id, type: u32 }", "{ name: id, type: indexed-array, sub-type: u32 }", "attribute `tiny.id`: this attribute type in a policy is not supported" ; "a type that a policy does not support")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: tiny }", "attribute set `tiny` nests itself" ; "a set that nests itself")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: nest, nested-attributes: get }", "the policy of attribute set `get` and the `do` request of operation `get` give the same C name `tiny_get_nl_policy`" ; "two policies with one name")]

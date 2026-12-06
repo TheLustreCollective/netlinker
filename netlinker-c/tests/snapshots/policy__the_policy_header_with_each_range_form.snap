@@ -1,0 +1,85 @@
+---
+source: netlinker-c/tests/policy.rs
+expression: "span(Output::Policy)"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/span.yaml by netlinker-c. Do not edit. */
+
+#ifndef _SPAN_NL_POLICY_H
+#define _SPAN_NL_POLICY_H
+
+#include <net/netlink.h>
+
+#include <linux/span.h>
+
+static const struct netlink_range_validation span_a_big_range = {
+	.min = 0,
+	.max = 100000,
+};
+
+static const struct netlink_range_validation_signed span_a_low_range = {
+	.min = -100000,
+	.max = S32_MAX,
+};
+
+static const struct netlink_range_validation_signed span_a_both_range = {
+	.min = -5,
+	.max = 5000000000,
+};
+
+static const struct netlink_range_validation span_a_floor_range = {
+	.min = 100000,
+	.max = U32_MAX,
+};
+
+static const struct netlink_range_validation_signed span_a_ceiling_range = {
+	.min = S32_MIN,
+	.max = 40000,
+};
+
+static const struct netlink_range_validation span_a_wide_range = {
+	.min = 0,
+	.max = U32_MAX,
+};
+
+static const struct netlink_range_validation span_a_huge_range = {
+	.min = 0,
+	.max = U64_MAX,
+};
+
+static const struct netlink_range_validation_signed span_a_shadow_range = {
+	.min = S32_MIN,
+	.max = SPAN_S16_MAX,
+};
+
+static const struct netlink_range_validation_signed span_a_deep_range = {
+	.min = S64_MIN,
+	.max = -40000,
+};
+
+static const struct netlink_range_validation span_a_port_range = {
+	.min = 40000,
+	.max = U16_MAX,
+};
+
+/* SPAN_CMD_GET - do */
+static const struct nla_policy span_get_nl_policy[SPAN_A_MAX + 1] = {
+	[SPAN_A_BIG] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_big_range),
+	[SPAN_A_LOW] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_S32, &span_a_low_range),
+	[SPAN_A_BOTH] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_S64, &span_a_both_range),
+	[SPAN_A_FLOOR] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_floor_range),
+	[SPAN_A_CEILING] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_S32, &span_a_ceiling_range),
+	[SPAN_A_BYTE] = NLA_POLICY_MAX(NLA_U8, U8_MAX),
+	[SPAN_A_WIDE] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_wide_range),
+	[SPAN_A_HUGE] = NLA_POLICY_FULL_RANGE(NLA_UINT, &span_a_huge_range),
+	[SPAN_A_SHADOW] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_S32, &span_a_shadow_range),
+	[SPAN_A_DEEP] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_SINT, &span_a_deep_range),
+	[SPAN_A_PORT] = NLA_POLICY_FULL_RANGE(NLA_BE16, &span_a_port_range),
+};
+
+/* SPAN_CMD_SET - do */
+static const struct nla_policy span_set_nl_policy[SPAN_A_MAX + 1] = {
+	[SPAN_A_BIG] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_big_range),
+};
+
+#endif /* _SPAN_NL_POLICY_H */
