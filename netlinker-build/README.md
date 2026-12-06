@@ -3,60 +3,71 @@
 [![crates.io](https://img.shields.io/crates/v/netlinker-build.svg)](https://crates.io/crates/netlinker-build)
 [![docs.rs](https://img.shields.io/docsrs/netlinker-build)](https://docs.rs/netlinker-build)
 
-Generates Rust code for generic netlink families from their YNL specs
-(`Documentation/netlink/specs/*.yaml` in the Linux tree). The output uses the
-[`netlinker`](https://docs.rs/netlinker) runtime. The generated code encodes requests and
-decodes replies, and its client sends them over a transport that you give it.
+Generates Rust types, codecs, and an async client for Linux generic netlink
+families from YNL specs (`Documentation/netlink/specs/*.yaml` in the Linux
+kernel tree).
 
-For each operation you select, the output has:
+The generated code targets the [`netlinker`](https://docs.rs/netlinker) runtime and works over any transport
+you plug in.
 
-| spec | Rust |
-| --- | --- |
-| the family | `pub enum <Family> {}` with `impl netlinker::Family` (`NAME`, `VERSION`) |
-| a reply | a record `<Op>` with `impl netlinker::Decode`: one pass over the attributes |
-| a request | `<Op>Request` with `impl netlinker::Encode` and `impl netlinker::Request` |
-| `do` and `dump` | the marker traits `netlinker::Do` and `netlinker::Dump` |
-| a nest | a record for the nested set, encodable when a request carries it |
-| an enum definition | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire` |
-| the operations | `<Family>Client` with one async method for each operation and mode |
+For each selected operation, the generator emits:
 
-The client method of an operation has its snake-case name, with `_dump` for
-the dump mode: `zone-get` gives `zone_get` and `zone_get_dump`. A request with
-no fields makes a method with no argument. `rename` changes the types and
-keeps the method names. Two methods with one name are an error.
+| YNL construct        | Generated Rust                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Family               | Empty `pub enum` named after the family, implementing `netlinker::Family` (`NAME`, `VERSION`)              |
+| Reply                | Struct named after the operation, with single-pass `netlinker::Decode`                                     |
+| Request              | Struct named after the operation plus `Request`, implementing `netlinker::Encode` and `netlinker::Request` |
+| `do` / `dump`        | `netlinker::Do` and `netlinker::Dump` marker traits                                                        |
+| Nested attribute set | Struct for the nested set (also implements `Encode` if used in a request)                                  |
+| Enum definition      | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire`                                                  |
+| Operations           | Client named after the family plus `Client`, with async methods for each operation and mode                |
 
-A name occurs only once in each list of the spec: the definitions, the
-entries and members of one definition, the multicast groups, the attribute
-sets, the attributes of one set, and the operations. A repeat is
-`Error::Repeated`, which names the list and the name.
+Type names are the spec name in PascalCase, so the operation `zone-get` gives
+the structs `ZoneGet` and `ZoneGetRequest`, and the family `netdev` gives
+`Netdev` and `NetdevClient`.
 
-Two switches choose the output. `build_client(false)` leaves the client out,
-for code that has its own transport loop. `build_server(true)` adds the
-`Encode` of the reply records, which a test needs to script replies, for
-example with `netlinker::Replay` of the `replay` feature. The client is on by default, and the reply
-encoders are off. With `build_server(true)`, each `field_type` or
-`extern_path` type in a reply must also give `From<Type> for wire` and `Copy`.
+Client methods use the snake-case operation name, with `_dump` appended for
+dump mode (so `zone-get` becomes `zone_get` and `zone_get_dump`). Operations
+whose request has no attributes take no arguments. `rename` changes type names
+without changing method names; two operations that resolve to the same method
+name are rejected.
 
-When `do` and `dump` have different replies, the records are `<Op>Do` and
-`<Op>Dump`. When their requests differ, the requests are `<Op>DoRequest` and
-`<Op>DumpRequest`. A mode without a reply has the reply type `()`.
+Names must be unique within every list in a spec (definitions, enum entries and
+struct members, multicast groups, attribute sets, attributes within a set, and
+operations). Duplicates fail with `Error::Repeated`, naming the list and the
+colliding item.
 
-Field types: integers keep their width (`uint` is `u64`, `sint` is `i64`),
-`string` is `&str`, `binary` is `&[u8]`, `flag` is `bool`, `multi-attr` is
-`Vec<_>`. Strings and binaries borrow from the reply, so a record that has
-one carries a lifetime.
+Two flags control what gets emitted:
 
-## In a build script
+- `build_client(false)` skips the generated client if you're driving your own
+  transport loop. (Default: `true`.)
+- `build_server(true)` adds `Encode` impls to reply structs so you can script
+  typed replies in tests with `netlinker::Replay`. Any `field_type` or
+  `extern_path` type appearing in a reply must then also implement
+  `From<Type> for wire` and `Copy`. (Default: `false`.)
+
+When an operation's `do` and `dump` modes have different reply shapes, their
+structs take the suffixes `Do` and `Dump` (and `DoRequest` / `DumpRequest`
+when requests differ), so `zone-get` gives `ZoneGetDo` and `ZoneGetDump`.
+Modes without a reply use `()`.
+
+Field types map straightforwardly: fixed-width integers keep their width,
+`uint` is `u64`, `sint` is `i64`, `string` is `&str`, `binary` is `&[u8]`,
+`flag` is `bool`, and `multi-attr` is `Vec<_>`. Strings and binaries borrow
+from the reply buffer, so structs containing them carry a lifetime parameter.
+
+## Using it in `build.rs`
 
 ```sh
 cargo add netlinker
 cargo add --build netlinker-build
 ```
 
-The generated code calls `netlinker`, so give the two crates the same version.
-Add the `transport` feature of `netlinker` for `Client::connect()` on Linux.
+Keep both crates on the same version so the generated code matches the runtime.
+Enable the `transport` feature on `netlinker` if you want `Client::connect()`
+on Linux.
 
-```rust,ignore
+```rust
 // build.rs
 use netlinker_build::{configure, spec::Strict};
 
@@ -69,34 +80,34 @@ fn main() -> Result<(), netlinker_build::Error> {
 }
 ```
 
-```rust,ignore
+```rust
 // src/lib.rs
 pub mod netdev {
     netlinker::include_family!("netdev");
 }
 ```
 
-`compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` unless you set `out_dir`)
-and prints `cargo::rerun-if-changed` for the spec.
+`compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` by default) and prints
+`cargo::rerun-if-changed` for the spec file.
 
+For a working example, see
 [`examples/build.rs`](https://github.com/TheLustreCollective/netlinker/blob/main/examples/build.rs)
-is a complete build script that uses two settings. In a checkout of the
-repository, `cargo run --example client` and `cargo run --example roundtrip`
-run the code it generates.
+and run `cargo run --example client` or `cargo run --example roundtrip` in a
+checkout of this repo.
 
-## As a committed file
+## Checking in the generated file
 
-If you want to read and review the output, or build without the generator,
-write the file once and keep a test that fails when it goes stale:
+If you'd rather inspect diffs in code review or avoid running codegen at build
+time, generate the file into your source tree and guard it with a freshness
+test:
 
-```rust,ignore
+```rust
 // tests/fresh.rs
 use netlinker_build::{configure, spec::Spec};
 
 #[test]
 fn the_committed_output_matches_the_generator() {
-    let spec: Spec = std::fs::read_to_string("specs/netdev.yaml")
-        .expect("the spec")
+    let spec: Spec = include_str!("../specs/netdev.yaml")
         .parse()
         .expect("a valid spec");
 
@@ -111,56 +122,54 @@ fn the_committed_output_matches_the_generator() {
 }
 ```
 
-Pull the file in with `include!("netdev.rs")` inside a module, so rustfmt
-leaves it alone.
+Pull it in with `include!("netdev.rs")` inside a module so `rustfmt` skips it.
 
 ## Settings
 
-Each setting takes a path:
+Settings that target specific items take a dot-separated path:
 
-| path | means |
-| --- | --- |
-| `.` | the family |
-| `<set\|op>` | an attribute set, an operation or a definition |
-| `<set\|op>.<attribute>` | an attribute, in each record and request of that set or operation |
+| Path                    | Targets                                                          |
+| ----------------------- | ---------------------------------------------------------------- |
+| `.`                     | The family                                                       |
+| `<set\|op>`             | An attribute set, operation, or definition                       |
+| `<set\|op>.<attribute>` | An attribute on every request and reply of that set or operation |
 
-| setting | path | does |
-| --- | --- | --- |
-| `operations([..])` | — | generates only these operations (default: each operation that is not a notification or an event) |
-| `build_client(false)` | — | no `<Family>Client` (default: on) |
-| `build_server(true)` | — | `Encode` for the reply records too (default: off) |
-| `visibility(Visibility::Crate)` | — | each generated item, field and method is `pub(crate)`, for a private module in a crate that denies `unreachable_pub` (default: `pub`) |
-| `unknown_attributes(Unknown::Ignore)` | — | a decoder skips an attribute that its record does not name (default: an error) |
-| `rename(path, ident)` | any | a new Rust name for the family marker, a record, a request base, an enum or a field |
-| `field_type(path, "Type")` | attribute | an integer field gets `Type` through `TryFrom<wire>`; a refusal is `Error::Refused` with the attribute name and the wire value; a request needs `From<Type> for wire` |
-| `optional(path)` | attribute | the field is `Option<_>` in each request and reply that the path matches: absent is `None`, and a request writes it only when it is `Some` |
-| `optional_request(path)` | `<op>.<attribute>` | as `optional`, in the requests of the operation only |
-| `optional_reply(path)` | `<op>.<attribute>` | as `optional`, in the reply records of the operation only |
-| `type_attribute(path, "#[..]")` | `.` or item | outer attributes on the generated types (`.` is each type) |
-| `field_attribute(path, "#[..]")` | attribute | outer attributes on the field |
-| `extern_path(path, "crate::Type")` | definition | uses your type for an enum definition and does not generate it |
-| `out_dir(dir)` | — | the directory of `compile` |
+| Setting                               | Path               | Effect                                                                                                                                                               |
+| ------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `operations([..])`                    | —                  | Generate only the listed operations (default: all non-notification/event operations)                                                                                 |
+| `build_client(false)`                 | —                  | Omit the generated client (default: `true`)                                                                                                                          |
+| `build_server(true)`                  | —                  | Also implement `Encode` for reply structs (default: `false`)                                                                                                         |
+| `visibility(Visibility::Crate)`       | —                  | Emit `pub(crate)` on generated items, fields, and methods, which helps in private modules when `unreachable_pub` is denied (default: `Visibility::Public`)           |
+| `unknown_attributes(Unknown::Ignore)` | —                  | Ignore unrecognized attributes during decode instead of failing (default: `Unknown::Deny`)                                                                           |
+| `rename(path, ident)`                 | any                | Override the Rust name of the family marker, a struct, a request base, an enum, or a field                                                                           |
+| `field_type(path, "Type")`            | attribute          | Convert an integer field via `TryFrom<wire>` (failures produce `Error::Refused` with the attribute name and wire value); requests also require `From<Type> for wire` |
+| `optional(path)`                      | attribute          | Wrap the field in `Option<_>` on every matching request and reply (`None` when absent; skipped on encode when `None`)                                                |
+| `optional_request(path)`              | `<op>.<attribute>` | Same as `optional`, but only on the operation's requests                                                                                                             |
+| `optional_reply(path)`                | `<op>.<attribute>` | Same as `optional`, but only on the operation's replies                                                                                                              |
+| `type_attribute(path, "#[..]")`       | `.` or item        | Add outer attributes to generated types (`.` applies to every type)                                                                                                  |
+| `field_attribute(path, "#[..]")`      | attribute          | Add outer attributes to a field                                                                                                                                      |
+| `extern_path(path, "crate::Type")`    | definition         | Map a spec enum to an existing Rust type instead of generating it                                                                                                    |
+| `out_dir(dir)`                        | —                  | Override the output directory for `compile`                                                                                                                          |
 
-A path that matches nothing in the output is an error, so a typo or a renamed
-spec item can't slip through. An `<op>.<attribute>` path applies to both the
-request and the reply of that operation.
+Any path that doesn't match anything in the generated output is an error, so
+typos and stale renames get caught right away. An `<op>.<attribute>` path
+applies to both the request and the reply of that operation.
 
-`optional_request` and `optional_reply` change one side of an operation. The
-usual case is a dump filter, which a request may leave out while every reply
-still carries the attribute. Either one is an error if the attribute isn't on that
-side of the operation, if the path names a set (a set's record, nested ones
-included, is a single type shared by requests and replies), or if the
-attribute is a flag or `multi-attr`. You can use `optional` and a one-sided
-form on the same attribute. The field is then optional on every side that
-either of them names.
+Use `optional_request` and `optional_reply` when only one direction is
+optional, such as a dump filter that callers can omit even though every reply
+includes the field. Both reject paths where the attribute doesn't appear on
+that side, paths targeting an attribute set (sets, including nested ones, share
+a single struct across requests and replies), and `flag` or `multi-attr`
+fields. Combining `optional` with a one-sided form makes the field optional on
+every side either setting covers.
 
-## Extensions
+## Spec extensions
 
-`Spec<X: Extension>` keeps every property of the spec. A property the YNL
-schema doesn't know is an error that points at its line and column. If your
-family adds properties of its own, declare them in an `Extension`:
+`Spec<X: Extension>` preserves all properties in the YAML file. Unknown fields
+fail with a line and column error by default, so if your family carries custom
+metadata, declare it with an `Extension`:
 
-```rust,ignore
+```rust
 use netlinker_build::spec::{Extension, NoProperties, Spec};
 use serde::Deserialize;
 
@@ -181,24 +190,27 @@ impl Extension for Keys {
 let spec: Spec<Keys> = text.parse()?;
 ```
 
-The generator ignores extension properties. They're there for your own tools.
+The generator ignores extension fields; they're just parsed and kept around for
+your own tooling.
 
-## Not supported
+## Limitations
 
-The generator rejects these constructs when a selected operation reaches
-them, and the error says where:
+If a selected operation reaches any of these constructs, generation fails with
+the location:
 
-- `fixed-header`, `struct` binaries
-- `bitfield32`, `indexed-array`, `nest-type-value`
+- `fixed-header` and `struct` binaries
+- `bitfield32`, `indexed-array`, and `nest-type-value`
 - `byte-order: little-endian`, and `byte-order` on `uint` or `sint`
-- a `multi-attr` flag, a recursive nest
-- notifications and events (`notify`, `event`); `mcast-groups` are kept in the spec only
-- a command value above 255, `value-start` given by name
+- `multi-attr` flags and recursive nests
+- Notifications and events (`notify`, `event`); `mcast-groups` are parsed into
+  the spec model only
+- Command values above 255, or `value-start` given by name
 
-The spec model follows the `genetlink-legacy` schema, so a `netlink-raw`
-spec (rtnetlink and friends) won't load.
+The parser reads the three generic netlink levels (`genetlink`, `genetlink-c`,
+`genetlink-legacy`); the generator targets plain `genetlink` and refuses the
+constructs above. A `netlink-raw` spec (such as `rtnetlink`) does not parse.
 
-Notifications, events and multicast groups aren't in version 1. Without an
-`operations` call, the generator skips every operation that has `notify` or
-`event`, so a family with notifications still gets its requests and replies.
-Naming one of those operations in `operations` is an error.
+Notifications, events, and multicast groups aren't supported. When you
+don't pass `operations(...)`, operations with `notify` or `event` are skipped
+automatically so you still get the rest of the family. Explicitly naming one in
+`operations(...)` is an error.

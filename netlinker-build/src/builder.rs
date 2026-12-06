@@ -64,8 +64,8 @@ impl Builder {
     }
 
     #[must_use]
-    /// Generates `<Family>Client` with one async method for each operation and mode
-    /// (default: on).
+    /// Generates the client of the family, with one async method for each operation
+    /// and mode (default: `true`).
     pub const fn build_client(mut self, x: bool) -> Self {
         self.client = x;
 
@@ -74,13 +74,15 @@ impl Builder {
 
     #[must_use]
     /// Generates `Encode` for the reply records, so a test can script replies
-    /// (default: off).
+    /// (default: `false`).
     pub const fn build_server(mut self, x: bool) -> Self {
         self.server = x;
 
         self
     }
 
+    /// Sets what a decoder does with an attribute that the spec does not name
+    /// (default: [`Unknown::Deny`]).
     #[must_use]
     pub const fn unknown_attributes(mut self, x: Unknown) -> Self {
         self.unknown = x;
