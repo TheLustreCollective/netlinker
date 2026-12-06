@@ -1,0 +1,89 @@
+---
+source: netlinker-c/tests/linux.rs
+expression: output
+---
+each scalar:
+  flag
+  mode: 1
+  u16: 4660
+  id: 7
+  u64: 1099511627776
+  s8: -3
+  s16: -5
+  s32: 9
+  s64: -1099511627776
+  uint: 100
+  sint: -9
+  port: 8080
+  addr: c0a80102
+  name: "eth0"
+  label: "a label"
+  blob: 01 02 03
+  raw:
+  mask: 3
+uint of 8 bytes and sint of 4 bytes:
+  uint: 42
+  sint: -7
+nests and cursors:
+  name: "eth1"
+  link:
+    id: 1
+    key: 01 02 03 04 05 06
+    salt: 07 08
+    data: 09
+    peer id: 9
+  links:
+    id: 2
+  links:
+    id: 3
+  tags: 7
+  tags: 8
+  tags: 9
+  opaque: 8 bytes
+a bad key in a nest:
+  link: EPROTO
+the last attribute wins:
+  name: "last"
+no attribute:
+a wrong length: EPROTO
+an unknown attribute: EPROTO
+a string with no NUL: EPROTO
+a string longer than its max-len: EPROTO
+a value below its min: EPROTO
+a mask bit out of the flags: EPROTO
+a flag with a value: EPROTO
+a bad item of a multi-attr: EPROTO
+an attribute past the end of the message: EPROTO
+a short generic header: EPROTO
+round trip:
+  flag
+  mode: 1
+  u16: 65535
+  id: 4000000000
+  u64: 18446744073709551615
+  s8: -128
+  s16: -5
+  s32: -2147483648
+  s64: -9223372036854775808
+  uint: 100
+  sint: -1
+  port: 443
+  addr: 7f000001
+  name: "a name"
+  label: ""
+  blob: 01 02 03 04 05 06
+  raw:
+  mask: 3
+  link:
+    id: 3
+  links:
+    id: 2
+    key: 01 02 03 04 05 06
+    salt: 07 08
+    peer id: 9
+  links:
+    id: 3
+  tags: 7
+  tags: 8
+  tags: 9
+a value larger than the message: EMSGSIZE

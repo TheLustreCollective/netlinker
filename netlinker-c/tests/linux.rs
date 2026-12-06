@@ -1,0 +1,251 @@
+use insta::assert_snapshot;
+use netlinker_c::{Output, Source, configure};
+use std::{fs, path::PathBuf, process::Command};
+
+const GENL_HEADER: [u8; 4] = [1, 1, 0, 0];
+
+fn libnl() -> Vec<String> {
+    let x = Command::new("pkg-config")
+        .args(["--cflags", "--libs", "libnl-genl-3.0"])
+        .output()
+        .expect("pkg-config runs");
+
+    String::from_utf8(x.stdout)
+        .expect("pkg-config writes text")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn run(family: &str, spec: &str, files: &[(&str, String)]) -> String {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("linux-{family}"));
+    let source = Source::parse(format!("specs/{family}.yaml"), spec).expect("a valid spec");
+    let header = |x| configure().generate(&source, x).expect("a header");
+
+    let generated = [
+        (
+            "netlinker.h".to_owned(),
+            configure().runtime().expect("a runtime header"),
+        ),
+        (format!("linux/{family}.h"), header(Output::Uapi)),
+        (format!("{family}.h"), header(Output::User)),
+    ];
+
+    for (name, text) in generated.into_iter().chain(
+        files
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), text.clone())),
+    ) {
+        let path = dir.join(name);
+
+        fs::create_dir_all(path.parent().expect("a file in the scratch directory"))
+            .expect("a scratch directory");
+        fs::write(path, text).expect("a scratch file");
+    }
+
+    let program = dir.join("driver");
+
+    let build = Command::new("cc")
+        .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
+        .arg(format!("-I{}", dir.display()))
+        .arg(dir.join("main.c"))
+        .arg("-o")
+        .arg(&program)
+        .args(libnl())
+        .output()
+        .expect("the C compiler runs");
+
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let x = Command::new(&program).output().expect("the driver runs");
+
+    assert!(x.status.success(), "{}", String::from_utf8_lossy(&x.stderr));
+
+    String::from_utf8(x.stdout).expect("the driver writes text")
+}
+
+fn attribute(kind: u16, payload: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(4 + payload.len()).expect("a short attribute");
+    let mut x = [len.to_ne_bytes(), kind.to_ne_bytes()].concat();
+
+    x.extend_from_slice(payload);
+    x.resize(x.len().next_multiple_of(4), 0);
+    x
+}
+
+fn nest(kind: u16, attributes: &[Vec<u8>]) -> Vec<u8> {
+    attribute(kind | 0x8000, &attributes.concat())
+}
+
+fn message(body: &[u8]) -> Vec<u8> {
+    let len = u32::try_from(16 + body.len()).expect("a short message");
+
+    [
+        len.to_ne_bytes().as_slice(),
+        &32_u16.to_ne_bytes(),
+        &0_u16.to_ne_bytes(),
+        &1_u32.to_ne_bytes(),
+        &0_u32.to_ne_bytes(),
+        body,
+    ]
+    .concat()
+}
+
+fn reply(attributes: &[Vec<u8>]) -> Vec<u8> {
+    message(&[GENL_HEADER.to_vec(), attributes.concat()].concat())
+}
+
+fn cases() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "each scalar",
+            reply(&[
+                attribute(1, &[0; 4]),
+                attribute(2, &[]),
+                attribute(3, &[1]),
+                attribute(4, &0x1234_u16.to_ne_bytes()),
+                attribute(5, &7_u32.to_ne_bytes()),
+                attribute(6, &(1_u64 << 40).to_ne_bytes()),
+                attribute(7, &(-3_i8).to_ne_bytes()),
+                attribute(8, &(-5_i16).to_ne_bytes()),
+                attribute(9, &9_i32.to_ne_bytes()),
+                attribute(10, &(-(1_i64 << 40)).to_ne_bytes()),
+                attribute(11, &100_u32.to_ne_bytes()),
+                attribute(12, &(-9_i64).to_ne_bytes()),
+                attribute(13, &8080_u16.to_be_bytes()),
+                attribute(14, &[192, 168, 1, 2]),
+                attribute(15, b"eth0\0"),
+                attribute(16, b"a label\0"),
+                attribute(17, &[1, 2, 3]),
+                attribute(18, &[]),
+                attribute(19, &3_u32.to_ne_bytes()),
+            ]),
+        ),
+        (
+            "uint of 8 bytes and sint of 4 bytes",
+            reply(&[
+                attribute(11, &42_u64.to_ne_bytes()),
+                attribute(12, &(-7_i32).to_ne_bytes()),
+            ]),
+        ),
+        (
+            "nests and cursors",
+            reply(&[
+                nest(
+                    20,
+                    &[
+                        attribute(1, &1_u32.to_ne_bytes()),
+                        attribute(2, &[1, 2, 3, 4, 5, 6]),
+                        attribute(3, &[7, 8]),
+                        attribute(4, &[9]),
+                        nest(5, &[attribute(1, &9_u32.to_ne_bytes()), attribute(2, &[])]),
+                    ],
+                ),
+                nest(21, &[attribute(1, &2_u32.to_ne_bytes())]),
+                attribute(22, &7_u32.to_ne_bytes()),
+                attribute(15, b"eth1\0"),
+                attribute(22, &8_u32.to_ne_bytes()),
+                nest(21, &[attribute(1, &3_u32.to_ne_bytes())]),
+                attribute(22, &9_u32.to_ne_bytes()),
+                nest(23, &[attribute(1, &[0; 4])]),
+            ]),
+        ),
+        (
+            "a bad key in a nest",
+            reply(&[nest(20, &[attribute(2, &[1, 2, 3, 4, 5])])]),
+        ),
+        (
+            "the last attribute wins",
+            reply(&[attribute(15, b"first\0"), attribute(15, b"last\0")]),
+        ),
+        ("no attribute", reply(&[])),
+        (
+            "a wrong length",
+            reply(&[attribute(4, &0_u32.to_ne_bytes())]),
+        ),
+        ("an unknown attribute", reply(&[attribute(99, &[])])),
+        ("a string with no NUL", reply(&[attribute(15, b"eth0")])),
+        (
+            "a string longer than its max-len",
+            reply(&[attribute(15, b"a name of sixteen\0")]),
+        ),
+        (
+            "a value below its min",
+            reply(&[attribute(5, &0_u32.to_ne_bytes())]),
+        ),
+        (
+            "a mask bit out of the flags",
+            reply(&[attribute(19, &4_u32.to_ne_bytes())]),
+        ),
+        ("a flag with a value", reply(&[attribute(2, &[1, 0, 0, 0])])),
+        (
+            "a bad item of a multi-attr",
+            reply(&[attribute(22, &[1, 0])]),
+        ),
+        (
+            "an attribute past the end of the message",
+            reply(&[
+                [12_u16.to_ne_bytes(), 5_u16.to_ne_bytes()].concat(),
+                vec![1, 0, 0, 0],
+            ]),
+        ),
+        ("a short generic header", message(&[1, 1])),
+    ]
+}
+
+fn c_cases() -> String {
+    let (arrays, rows): (Vec<_>, Vec<_>) = cases()
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, bytes))| {
+            let bytes = bytes
+                .iter()
+                .map(|x| format!("{x:#04x}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+
+            (
+                format!("static const unsigned char case_{i}[] = {{ {bytes} }};\n"),
+                format!("\t{{ \"{name}\", case_{i}, sizeof(case_{i}) }},\n"),
+            )
+        })
+        .unzip();
+
+    format!(
+        "struct wire {{\n\tconst char *name;\n\tconst unsigned char *data;\n\tsize_t len;\n}};\n\n\
+         {}\nstatic const struct wire cases[] = {{\n{}}};\n",
+        arrays.concat(),
+        rows.concat()
+    )
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_generated_reader_reads_hand_made_messages_with_libnl3() {
+    let output = run(
+        "reader",
+        include_str!("reader.yaml"),
+        &[
+            ("cases.h", c_cases()),
+            ("main.c", include_str!("drivers/wire.c").to_owned()),
+        ],
+    );
+
+    assert_snapshot!(output);
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_generated_reader_reads_the_control_family_of_the_kernel() {
+    let output = run(
+        "nlctrl",
+        include_str!("nlctrl.yaml"),
+        &[("main.c", include_str!("drivers/nlctrl.c").to_owned())],
+    );
+
+    assert_snapshot!(output);
+}

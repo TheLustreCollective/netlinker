@@ -373,6 +373,15 @@ impl Names for Header<'_> {
     }
 }
 
+impl Header<'_> {
+    pub(crate) fn tags(&self) -> impl Iterator<Item = Ident> {
+        self.definitions
+            .iter()
+            .filter_map(Block::tag)
+            .chain(self.enums.iter().filter_map(|x| x.name.clone()))
+    }
+}
+
 impl family::Header for Header<'_> {
     fn guard(&self) -> &Ident {
         &self.guard
@@ -427,13 +436,7 @@ pub(crate) fn header<'s>(x: &'s Family<'s>, kernel_doc: bool) -> Result<Header<'
 
     unique(header.names())?;
 
-    unique(
-        header
-            .definitions
-            .iter()
-            .filter_map(Block::tag)
-            .chain(header.enums.iter().filter_map(|x| x.name.clone())),
-    )?;
+    unique(header.tags())?;
 
     Ok(header)
 }

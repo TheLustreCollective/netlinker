@@ -661,6 +661,7 @@ struct Operation {
     set: Index,
     r#do: Option<Vec<Index>>,
     dump: Option<Dump>,
+    reply: Vec<Index>,
     admin: bool,
     repeat: bool,
 }
@@ -685,18 +686,22 @@ fn operations() -> impl Strategy<Value = Vec<Operation>> {
         any::<Index>(),
         option::of(vec(any::<Index>(), 0..3)),
         option::of(dump),
+        vec(any::<Index>(), 0..3),
         any::<bool>(),
         prop::bool::weighted(0.05),
     )
-        .prop_map(|(name, doc, set, r#do, dump, admin, repeat)| Operation {
-            name,
-            doc,
-            set,
-            r#do,
-            dump,
-            admin,
-            repeat,
-        });
+        .prop_map(
+            |(name, doc, set, r#do, dump, reply, admin, repeat)| Operation {
+                name,
+                doc,
+                set,
+                r#do,
+                dump,
+                reply,
+                admin,
+                repeat,
+            },
+        );
 
     vec(one, 1..4)
 }
@@ -846,9 +851,14 @@ impl Spec {
             text += "      flags: [ admin-perm ]\n";
         }
 
+        let reply = format!(
+            "reply: {{ attributes: [ {} ] }}",
+            attributes(set, &x.reply, x.repeat)
+        );
+
         if let Some(request) = &x.r#do {
             text += &format!(
-                "      do: {{ request: {{ attributes: [ {} ] }} }}\n",
+                "      do: {{ request: {{ attributes: [ {} ] }}, {reply} }}\n",
                 attributes(set, request, x.repeat)
             );
         }
@@ -859,7 +869,7 @@ impl Spec {
             }
 
             text += &format!(
-                "      dump:\n        request: {{ attributes: [ {} ] }}\n",
+                "      dump:\n        request: {{ attributes: [ {} ] }}\n        {reply}\n",
                 attributes(set, &dump.request, x.repeat)
             );
 
@@ -962,24 +972,31 @@ impl Spec {
 struct Unit {
     label: &'static str,
     main: &'static str,
-    defines: &'static [&'static str],
+    flags: &'static [&'static str],
 }
 
-const UNITS: [Unit; 3] = [
+const LIBNL: [&str; 1] = [concat!("-I", env!("CARGO_MANIFEST_DIR"), "/tests/stub")];
+
+const UNITS: [Unit; 4] = [
     Unit {
         label: "uapi",
         main: "uapi.c",
-        defines: &[],
+        flags: &[],
     },
     Unit {
         label: "policy",
         main: "policy.c",
-        defines: &[],
+        flags: &[],
     },
     Unit {
         label: "family",
         main: "module.c",
-        defines: &DEFINES,
+        flags: &DEFINES,
+    },
+    Unit {
+        label: "user",
+        main: "user.c",
+        flags: &LIBNL,
     },
 ];
 
@@ -1016,6 +1033,12 @@ fn failures(spec: &Spec) -> Vec<String> {
                 ("family.h".to_owned(), x),
             ]
         }),
+        generate(Output::User).map(|x| {
+            vec![
+                ("user.h".to_owned(), x),
+                ("user.c".to_owned(), "#include <user.h>\n".to_owned()),
+            ]
+        }),
     ]
     .into_iter()
     .zip(&UNITS)
@@ -1033,7 +1056,13 @@ fn failures(spec: &Spec) -> Vec<String> {
                 .into_iter()
                 .map(|x| (x, hooks.clone())),
         )
-        .chain([(header, uapi)])
+        .chain([
+            (header, uapi),
+            (
+                "netlinker.h".to_owned(),
+                configure().runtime().expect("a runtime header"),
+            ),
+        ])
         .chain(units.iter().flat_map(|(_, files)| files.clone()))
         .collect();
 
@@ -1049,7 +1078,7 @@ fn failures(spec: &Spec) -> Vec<String> {
             STANDARDS.iter().map(|std| {
                 let args: Vec<&str> = [*std, include.as_str()]
                     .into_iter()
-                    .chain(unit.defines.iter().copied())
+                    .chain(unit.flags.iter().copied())
                     .collect();
 
                 (

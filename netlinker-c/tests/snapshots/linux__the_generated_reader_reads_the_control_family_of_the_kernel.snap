@@ -1,0 +1,12 @@
+---
+source: netlinker-c/tests/linux.rs
+expression: output
+---
+family 16: nlctrl
+dump: 0, more than one family: yes, socket open
+stopped dump: 1, families: 1, socket closed
+family 16: nlctrl
+second dump: 0, same families: yes, socket open
+family 16: nlctrl
+do: 0
+refused: -95, error code: -95, same: yes

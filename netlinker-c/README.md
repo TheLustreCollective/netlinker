@@ -10,6 +10,8 @@ the parser of [`netlinker-build`](https://docs.rs/netlinker-build).
 | `Output::Uapi` | the uAPI header: the family name and version macros, each definition, one enum for each attribute set, the command enum |
 | `Output::Policy` | one header for a single kernel source: a `static const struct nla_policy` array for each request |
 | `Output::Family` | one header for a single kernel source: the policies, the `genl_ops` table and the `genl_family` record |
+| `Output::User` | the libnl3 user header: reply structs and parsers, request structs and put functions, a call for each `do` and `dump` |
+| `Builder::runtime` | the libnl3 runtime header that each user header includes; it has no spec |
 
 Each output starts with the SPDX line of the spec and a line that names the
 spec. The policy header has no operation table, and the table of the family
@@ -138,6 +140,102 @@ The hand-written kernel file still does this:
 - defines each handler and each `pre` and `post` function;
 - registers and unregisters `<family>_nl_family`.
 
+## The user header
+
+The user header is for a program that uses the family through libnl3, 3.5 or
+later. It includes the libnl3 headers, the uAPI header and the runtime header.
+`runtime_header("<path>")` gives the include path of the runtime header
+(default `netlinker.h`). Each name starts with `<family>_nl_`.
+
+A reply set, and each set that it nests, gets `struct <family>_nl_<set>` and
+`<family>_nl_<set>_parse`. The struct has a field and a bit of `present` for
+each attribute. A scalar has its C type; `uint` and `sint` are 64 bits. A flag
+has only its bit. A string is a `const char *`, a binary value is a
+`struct netlinker_binary` (pointer and length), and a nest is a
+`const struct nlattr *` that `<family>_nl_<set>_parse_nest` reads. A
+`multi-attr` attribute is a `struct netlinker_cursor`:
+`<family>_nl_<set>_<attribute>_next` gives the next instance and returns 1, or
+0 at the end.
+
+A `do` or `dump` request with attributes gets
+`struct <family>_nl_<op>_<mode>_req` and `<family>_nl_<op>_<mode>_put`, which
+returns 0 or `-EMSGSIZE`. The struct has the same `present` bits. A string is a
+`const char *`, a binary value is a pointer and a length, a `multi-attr`
+attribute is a pointer and a count, and a nest points to
+`struct <family>_nl_<set>_req`. A nest has `NLA_F_NESTED`.
+
+Each mode of an operation gets one call:
+
+```c
+typedef int <family>_nl_<op>_fn(const struct <family>_nl_<set> *x, void *arg);
+
+int <family>_nl_<op>_dump(struct netlinker_sock *s, int family,
+                          const struct <family>_nl_<op>_dump_req *req,
+                          <family>_nl_<op>_fn *fn, void *arg,
+                          struct netlinker_error *e);
+```
+
+`<family>_nl_<op>_do` has the same form. `req` is not there when the request
+has no attributes. `fn` and `arg` are not there when the reply has no
+attributes. A call returns 0 or a negative errno:
+
+- The call parses each reply message into a struct on the stack and gives it
+  to `fn` at once. It allocates nothing for each message, so memory stays
+  flat for a dump of any size.
+- A string, a binary value, a nest and a cursor point into the message. They
+  are valid until `fn` returns. Copy a value to keep it.
+- `fn` returns 0 to go on. Another value stops the request, and the call
+  returns that value. A stop, or an error before the end, closes the socket,
+  because the rest of the reply can still wait in it. The next call on the
+  same `struct netlinker_sock` opens a new socket.
+- When the kernel marks a dump as interrupted, `fn` gets each message, then
+  the call returns `-EINTR`. Run the dump again for a consistent view.
+- The parse is strict. An attribute that the set does not have, a wrong
+  length, a string with no NUL, or a value outside the checks of the spec
+  gives `-EPROTO`. `pad` and `unused` attributes are skipped. When an
+  attribute that is not `multi-attr` comes twice, the last one is kept. The
+  command byte of a reply is not checked.
+- On an error from the kernel, `e->code` is the error, `e->text` is the
+  extended ack message (`e->cut` when it did not fit), and `e->offset` is the
+  offset of the bad attribute when `e->has_offset` is set.
+
+For a family `tiny` with a `get` dump that replies with the set `tiny`:
+
+```c
+static int show(const struct tiny_nl_tiny *x, void *arg)
+{
+	if (x->present.id)
+		printf("%u\n", x->id);
+
+	return 0;
+}
+
+struct netlinker_sock s = { NULL, NULL };
+struct netlinker_error e;
+int family = netlinker_family(&s, TINY_FAMILY_NAME);
+int err = family < 0 ? family : tiny_nl_get_dump(&s, family, show, NULL, &e);
+
+netlinker_close(&s);
+```
+
+The user header refuses, with an error that names the place: `mcast-groups`,
+an operation with `notify`, `event` or `mcgrp`, an attribute with `sub-type`,
+a `multi-attr` flag, a nest with no `nested-attributes` in a request, and a
+reply set with no attribute other than `pad` and `unused`. A field name is
+the attribute name with `_` for `-`; a field name that is a keyword of C or
+`present` is an error. `runtime_header` follows the rule of `uapi-header`.
+
+## The runtime header
+
+`runtime()` gives the runtime header, `write_runtime` writes it and
+`check_runtime` compares it with a file. It has no spec and no family: one copy
+serves each user header of a program. It holds `struct netlinker_sock` (a zero
+value is closed, `netlinker_close` frees it), `struct netlinker_error`,
+`netlinker_family`, which gives the id of a family name, the request loop and
+the attribute helpers. It turns on extended acks, and the sequence and port
+checks of libnl3 stay on. It uses only API that libnl3 3.5 has. Link with
+`libnl-3` and `libnl-genl-3` (`pkg-config --libs libnl-genl-3.0`).
+
 ## Input
 
 Only the plain `genetlink` level is accepted. Each of these is an error that
@@ -239,13 +337,16 @@ cargo install netlinker-c --features cli
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
+netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
+netlinker-c --runtime netlinker.h
 ```
 
 `--check` writes nothing. It names each file that differs and exits 1. An error
 exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the family
 header are the options above; `--check` uses them too. A setting of the family
 header needs `--family`; without it the tool stops with a usage error.
-`--kernel-doc` needs `--uapi` in the same way.
+`--kernel-doc` needs `--uapi` in the same way, and `--runtime-header` needs
+`--user`. `--runtime` needs no spec.
 
 ## Tests need a C compiler
 
@@ -253,3 +354,9 @@ The tests of this crate compile the generated headers. They need `cc` and
 `clang` on the `PATH`; a test fails, and names the program, when one of them is
 missing. One property test writes arbitrary specs and compiles each output with
 `clang` under `-std=c99`, `-std=gnu11` and `-std=c23`.
+
+The tests of the runtime and the user header compile against stub headers on
+each platform. The ignored tests in `tests/linux.rs` build the generated code
+with the real libnl3, so they need Linux, libnl3 and `pkg-config`. One of them
+asks the kernel for its generic netlink families. Run them with
+`cargo nextest run -p netlinker-c --run-ignored only`.
