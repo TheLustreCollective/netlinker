@@ -1,4 +1,4 @@
-use crate::{Error, family::first_present};
+use crate::{Error, family::first_present, place::Place};
 use netlinker_build::spec::{
     AttrSet, AttrType, Attribute, Definition, DefinitionType, EnumModel, Message, Operation,
     Operations, Protocol, Spec, Strict,
@@ -9,7 +9,7 @@ pub(crate) fn check(spec: &Spec) -> Result<(), Error> {
         protocol(x)?;
     }
 
-    let place = || "the spec".to_owned();
+    let place = || Place::Spec;
 
     absent(
         place,
@@ -38,7 +38,7 @@ pub(crate) fn check(spec: &Spec) -> Result<(), Error> {
 
     for x in spec.mcast_groups.iter().flat_map(|x| &x.list) {
         absent(
-            || format!("multicast group `{}`", x.name),
+            || Place::Group(x.name.clone()),
             &[("c-define-name", x.c_define_name.is_some())],
         )?;
     }
@@ -58,32 +58,32 @@ const fn protocol(x: Protocol) -> Result<(), Error> {
     }
 }
 
-fn absent(place: impl Fn() -> String, keys: &[(&'static str, bool)]) -> Result<(), Error> {
+fn absent(place: impl Fn() -> Place, keys: &[(&'static str, bool)]) -> Result<(), Error> {
     first_present(keys, |key| Error::Key {
-        place: place(),
+        place: place().to_string(),
         key,
     })
 }
 
-fn word(place: impl Fn() -> String, x: &str) -> Result<(), Error> {
+fn word(place: impl Fn() -> Place, x: &str) -> Result<(), Error> {
     match !x.is_empty()
         && x.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         true => Ok(()),
         false => Err(Error::Name {
-            place: place(),
+            place: place().to_string(),
             name: x.to_owned(),
         }),
     }
 }
 
-fn ident(place: impl Fn() -> String, x: &str) -> Result<(), Error> {
+fn ident(place: impl Fn() -> Place, x: &str) -> Result<(), Error> {
     word(&place, x)?;
 
     match x.starts_with(|c: char| c.is_ascii_digit()) {
         true => Err(Error::Name {
-            place: place(),
+            place: place().to_string(),
             name: x.to_owned(),
         }),
         false => Ok(()),
@@ -91,7 +91,7 @@ fn ident(place: impl Fn() -> String, x: &str) -> Result<(), Error> {
 }
 
 fn definition(x: &Definition) -> Result<(), Error> {
-    let place = || format!("definition `{}`", x.name);
+    let place = || Place::Definition(x.name.clone());
 
     absent(
         place,
@@ -113,7 +113,7 @@ fn definition(x: &Definition) -> Result<(), Error> {
 }
 
 fn set(x: &AttrSet<Strict>) -> Result<(), Error> {
-    let place = || format!("attribute set `{}`", x.name);
+    let place = || Place::Set(x.name.clone());
 
     absent(
         place,
@@ -154,7 +154,7 @@ fn set(x: &AttrSet<Strict>) -> Result<(), Error> {
 }
 
 fn attribute(set: &AttrSet<Strict>, x: &Attribute<Strict>) -> Result<(), Error> {
-    let place = || format!("attribute `{}.{}`", set.name, x.name);
+    let place = || Place::Attribute(set.name.clone(), x.name.clone());
 
     absent(
         place,
@@ -174,13 +174,15 @@ fn attribute(set: &AttrSet<Strict>, x: &Attribute<Strict>) -> Result<(), Error> 
     word(place, &x.name)?;
 
     match (x.r#type, &set.subset_of) {
-        (None, None) => Err(Error::NoType { place: place() }),
+        (None, None) => Err(Error::NoType {
+            place: place().to_string(),
+        }),
         _ => Ok(()),
     }
 }
 
 fn operations(x: &Operations<Strict>) -> Result<(), Error> {
-    let place = || "operations".to_owned();
+    let place = || Place::Operations;
 
     absent(
         place,
@@ -214,7 +216,7 @@ fn operations(x: &Operations<Strict>) -> Result<(), Error> {
 }
 
 fn numbered<T>(
-    place: impl Fn() -> String,
+    place: impl Fn() -> Place,
     list: &[T],
     name: impl Fn(&T) -> &str,
     mut each: impl FnMut(&T, u16) -> Result<(), Error>,
@@ -223,7 +225,7 @@ fn numbered<T>(
 
     for x in list {
         let expected = next.ok_or_else(|| Error::TooMany {
-            place: place(),
+            place: place().to_string(),
             name: name(x).to_owned(),
             max: u16::MAX,
         })?;
@@ -237,7 +239,7 @@ fn numbered<T>(
 }
 
 fn operation(x: &Operation<Strict>) -> Result<(), Error> {
-    let place = || format!("operation `{}`", x.name);
+    let place = || Place::Operation(x.name.clone());
 
     let numbered = [&x.r#do, &x.dump]
         .into_iter()
@@ -258,14 +260,14 @@ fn operation(x: &Operation<Strict>) -> Result<(), Error> {
 }
 
 fn value(
-    place: impl Fn() -> String,
+    place: impl Fn() -> Place,
     name: &str,
     value: Option<u16>,
     expected: u16,
 ) -> Result<(), Error> {
     match value {
         Some(value) if value != expected => Err(Error::Value {
-            place: place(),
+            place: place().to_string(),
             name: name.to_owned(),
             value,
             expected,
@@ -322,7 +324,9 @@ operations:
 
         assert_eq!(
             check(&operations(65_536, last)).map_err(|e| e.to_string()),
-            Err("operations: `x\n*/ int y; /*` comes after the largest value, 65535".to_owned())
+            Err(
+                "the operations: `x\n*/ int y; /*` comes after the largest value, 65535".to_owned()
+            )
         );
     }
 

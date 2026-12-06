@@ -1,6 +1,7 @@
 use crate::{
     Error,
     family::{BYTE, Family, Mode, first_present, lower, unsupported},
+    place::Place,
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
     uapi,
@@ -93,7 +94,7 @@ impl Handler {
         Ok(Self {
             mode,
             name: Ident::new(
-                format!("the `{}` handler of operation `{}`", mode.key(), op.name),
+                Place::Handler(mode, op.name.clone()),
                 format!(
                     "{}_nl_{}_{}",
                     lower(&x.spec().name),
@@ -172,7 +173,7 @@ struct Entry {
     fields: Vec<Field>,
 }
 
-fn refuse(place: impl Fn() -> String, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
+fn refuse(place: impl Fn() -> Place, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
     first_present(constructs, |construct| unsupported(place(), construct))
 }
 
@@ -197,18 +198,17 @@ fn joined<T: Copy>(xs: Option<&Vec<T>>, name: fn(T) -> &'static str) -> Option<V
     (!xs.is_empty()).then_some(Value::Joined(xs))
 }
 
-fn hook(op: &Operation<Strict>, key: &str, x: Option<&String>) -> Result<Option<Ident>, Error> {
-    x.map(|c| {
-        Ident::new(
-            format!("the `dump.{key}` of operation `{}`", op.name),
-            c.clone(),
-        )
-    })
-    .transpose()
+fn hook(
+    op: &Operation<Strict>,
+    key: &'static str,
+    x: Option<&String>,
+) -> Result<Option<Ident>, Error> {
+    x.map(|c| Ident::new(Place::Hook(key, op.name.clone()), c.clone()))
+        .transpose()
 }
 
 fn checked(op: &Operation<Strict>) -> Result<(), Error> {
-    let place = || format!("operation `{}`", op.name);
+    let place = || Place::Operation(op.name.clone());
 
     let hooked = op
         .r#do
@@ -245,7 +245,9 @@ fn checked(op: &Operation<Strict>) -> Result<(), Error> {
         .any(|x| *x == DontValidate::Dump);
 
     match requested && !skipped {
-        true => Err(Error::Unvalidated { place: place() }),
+        true => Err(Error::Unvalidated {
+            place: place().to_string(),
+        }),
         false => Ok(()),
     }
 }
@@ -255,15 +257,18 @@ struct Guards {
     resv_start_op: Option<Macro>,
 }
 
-fn guard(place: &str, x: Option<&String>) -> Result<Option<Macro>, Error> {
+fn guard(place: &Place, x: Option<&String>) -> Result<Option<Macro>, Error> {
     x.map(|x| Macro::new(place, x)).transpose()
 }
 
 fn guards(settings: &Settings) -> Result<Guards, Error> {
     Ok(Guards {
-        validate: guard("the validate guard", settings.validate_guard.as_ref())?,
+        validate: guard(
+            &Place::Setting("validate"),
+            settings.validate_guard.as_ref(),
+        )?,
         resv_start_op: guard(
-            "the resv_start_op guard",
+            &Place::Setting("resv_start_op"),
             settings.resv_start_op_guard.as_ref(),
         )?,
     })
@@ -300,7 +305,7 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
 
     let command = x
         .commands()
-        .name(format!("operation `{}`", op.name), &op.name)?;
+        .name(Place::Operation(op.name.clone()), &op.name)?;
 
     let Some(handlers) = Handlers::new(doit, dump) else {
         return Ok(None);
@@ -348,7 +353,7 @@ fn table(name: &Ident, entries: &[Entry]) -> c::Tokens {
 
 fn macros(x: &Family<'_>) -> Result<[Ident; 2], Error> {
     let family = x.upper();
-    let place = || format!("the family `{}`", x.spec().name);
+    let place = || Place::Family(x.spec().name.clone());
 
     Ok([
         Ident::new(place(), format!("{family}_FAMILY_NAME"))?,
@@ -364,10 +369,10 @@ fn record(
     name: &Ident,
     table: &Ident,
 ) -> Result<c::Tokens, Error> {
-    let count = "the count of the operations";
+    let count = Place::Count(Box::new(Place::Operations));
 
     BYTE.check(
-        count.to_owned(),
+        count.clone(),
         "`.resv_start_op`",
         x.resolved
             .operations()
@@ -390,7 +395,7 @@ fn record(
         Some(Field::plain("n_ops", Value::Size(table.clone()))),
         Some(Field {
             name: "resv_start_op",
-            value: Value::Name(x.commands().count(count.to_owned())?),
+            value: Value::Name(x.commands().count(count)?),
             guard: guards.resv_start_op,
         }),
     ];
@@ -413,7 +418,7 @@ fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
 
     match entries.is_empty() {
         true => Err(unsupported(
-            "operations".to_owned(),
+            Place::Operations,
             "a family header with no `do` or `dump`",
         )),
         false => Ok(entries),
@@ -426,7 +431,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let spec = x.spec();
 
     refuse(
-        || "the spec".to_owned(),
+        || Place::Spec,
         &[
             (
                 "`mcast-groups` in the family header",
@@ -446,17 +451,12 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let policies = policies(x)?;
     let family = lower(&spec.name);
 
-    let place = "the include guard of the family header";
+    let guard = Ident::new(Place::FamilyGuard, format!("{}_NL_FAMILY_H", x.upper()))?
+        .behind(Place::FamilyGuard, "_");
 
-    let guard = Ident::new(place.to_owned(), format!("{}_NL_FAMILY_H", x.upper()))?
-        .behind(place.to_owned(), "_");
+    let record_name = Ident::new(Place::Record, format!("{family}_nl_family"))?;
 
-    let record_name = Ident::new(
-        "the family record".to_owned(),
-        format!("{family}_nl_family"),
-    )?;
-
-    let table_name = Ident::new("the operation table".to_owned(), format!("{family}_nl_ops"))?;
+    let table_name = Ident::new(Place::Table, format!("{family}_nl_ops"))?;
 
     let handlers = entries.iter().flat_map(|e| e.handlers.handlers());
 

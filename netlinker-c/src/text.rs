@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{Error, place::Place};
 use genco::{lang::C, prelude::*};
 use std::{
     collections::{BTreeMap, btree_map::Entry as Slot},
@@ -54,13 +54,13 @@ const KEYWORDS: [&str; 46] = [
     "while",
 ];
 
-fn spelled(place: &str, c: &str) -> Result<(), Error> {
+fn spelled(place: &Place, c: &str) -> Result<(), Error> {
     let first = c.chars().next().is_some_and(|x| !x.is_ascii_digit());
 
     match first && c.chars().all(|x| x.is_ascii_alphanumeric() || x == '_') {
         true => Ok(()),
         false => Err(Error::Name {
-            place: place.to_owned(),
+            place: place.to_string(),
             name: c.to_owned(),
         }),
     }
@@ -68,22 +68,28 @@ fn spelled(place: &str, c: &str) -> Result<(), Error> {
 
 #[derive(Clone)]
 pub(crate) struct Ident {
-    place: String,
+    place: Place,
     c: String,
 }
 
 impl Ident {
-    pub(crate) fn new(place: String, c: String) -> Result<Self, Error> {
+    pub(crate) fn new(place: Place, c: String) -> Result<Self, Error> {
         spelled(&place, &c)?;
 
         match (KEYWORDS.contains(&c.as_str()), c.starts_with('_')) {
-            (true, _) => Err(Error::Keyword { place, name: c }),
-            (false, true) => Err(Error::Reserved { place, name: c }),
+            (true, _) => Err(Error::Keyword {
+                place: place.to_string(),
+                name: c,
+            }),
+            (false, true) => Err(Error::Reserved {
+                place: place.to_string(),
+                name: c,
+            }),
             (false, false) => Ok(Self { place, c }),
         }
     }
 
-    pub(crate) fn behind(&self, place: String, fixed: &'static str) -> Self {
+    pub(crate) fn behind(&self, place: Place, fixed: &'static str) -> Self {
         Self {
             place,
             c: format!("{fixed}{}", self.c),
@@ -98,12 +104,12 @@ impl fmt::Display for Ident {
 }
 
 pub(crate) fn unique(names: impl IntoIterator<Item = Ident>) -> Result<(), Error> {
-    let mut seen = BTreeMap::<String, String>::new();
+    let mut seen = BTreeMap::<String, Place>::new();
 
     names.into_iter().try_for_each(|x| match seen.entry(x.c) {
         Slot::Occupied(first) => Err(Error::Collision {
-            first: first.get().clone(),
-            second: x.place,
+            first: first.get().to_string(),
+            second: x.place.to_string(),
             name: first.key().clone(),
         }),
         Slot::Vacant(slot) => {
@@ -118,7 +124,7 @@ pub(crate) fn unique(names: impl IntoIterator<Item = Ident>) -> Result<(), Error
 pub(crate) struct Macro(String);
 
 impl Macro {
-    pub(crate) fn new(place: &str, c: &str) -> Result<Self, Error> {
+    pub(crate) fn new(place: &Place, c: &str) -> Result<Self, Error> {
         spelled(place, c)?;
 
         Ok(Self(c.to_owned()))
@@ -136,12 +142,15 @@ fn escaped(x: &str) -> String {
 }
 
 fn printable(
-    place: String,
+    place: Place,
     construct: &'static str,
     mut x: impl Iterator<Item = char>,
 ) -> Result<(), Error> {
     match x.any(char::is_control) {
-        true => Err(Error::Unsupported { place, construct }),
+        true => Err(Error::Unsupported {
+            place: place.to_string(),
+            construct,
+        }),
         false => Ok(()),
     }
 }
@@ -162,7 +171,7 @@ impl Doc<'static> {
 }
 
 impl<'s> Doc<'s> {
-    pub(crate) fn new(place: String, x: &'s str) -> Result<Self, Error> {
+    pub(crate) fn new(place: Place, x: &'s str) -> Result<Self, Error> {
         printable(
             place,
             "a control character in a doc",
@@ -210,7 +219,11 @@ pub(crate) struct Line(String);
 
 impl Line {
     pub(crate) fn new(x: &str) -> Result<Self, Error> {
-        printable(x.to_owned(), "a control character in the path", x.chars())?;
+        printable(
+            Place::Path(x.to_owned()),
+            "a control character in the path",
+            x.chars(),
+        )?;
 
         Ok(Self(escaped(x)))
     }
@@ -225,7 +238,7 @@ impl fmt::Display for Line {
 pub(crate) struct Quoted(String);
 
 impl Quoted {
-    pub(crate) fn new(place: String, x: &str) -> Result<Self, Error> {
+    pub(crate) fn new(place: Place, x: &str) -> Result<Self, Error> {
         printable(place, "a control character in a string", x.chars())?;
 
         Ok(Self(

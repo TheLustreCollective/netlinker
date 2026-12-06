@@ -1,6 +1,7 @@
 use crate::{
     Error,
     family::{Bounds, Family, Prefix, flags, lower, unsupported, upper, values},
+    place::Place,
     print::TAB,
     text::{Doc, Ident, Quoted, unique},
 };
@@ -19,11 +20,11 @@ struct Max {
 }
 
 impl Max {
-    fn new(prefix: &Prefix, place: &str) -> Result<Self, Error> {
-        let max = prefix.max(format!("the max of {place}"))?;
+    fn new(prefix: &Prefix, place: &Place) -> Result<Self, Error> {
+        let max = prefix.max(Place::Max(Box::new(place.clone())))?;
 
         Ok(Self {
-            count: max.behind(format!("the count of {place}"), "__"),
+            count: max.behind(Place::Count(Box::new(place.clone())), "__"),
             max,
         })
     }
@@ -57,18 +58,16 @@ enum Detail {
 }
 
 impl Detail {
-    fn doc<'s>(self, place: String, x: Option<&'s str>) -> Result<Option<Doc<'s>>, Error> {
+    fn doc<'s>(self, place: Place, x: Option<&'s str>) -> Result<Option<Doc<'s>>, Error> {
         match self {
             Self::Header => x.map(|x| Doc::new(place, x)).transpose(),
             Self::Names => Ok(None),
         }
     }
 
-    fn tag(self, place: &str, x: Option<String>) -> Result<Option<Ident>, Error> {
+    fn tag(self, place: &Place, x: Option<String>) -> Result<Option<Ident>, Error> {
         match self {
-            Self::Header => x
-                .map(|x| Ident::new(place.to_owned(), lower(&x)))
-                .transpose(),
+            Self::Header => x.map(|x| Ident::new(place.clone(), lower(&x))).transpose(),
             Self::Names => Ok(None),
         }
     }
@@ -95,7 +94,7 @@ struct Define {
 
 enum Block<'s> {
     Defines(Vec<Define>),
-    Enum(Enum<'s>),
+    Enum(Box<Enum<'s>>),
 }
 
 impl Block<'_> {
@@ -196,7 +195,7 @@ const INT: Bounds = Bounds {
 };
 
 fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {
-    let place = || format!("definition `{}`", d.name);
+    let place = || Place::Definition(d.name.clone());
 
     if d.header.is_some() {
         return Err(unsupported(place(), "a definition with a `header`"));
@@ -257,7 +256,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
         )?;
     }
 
-    Ok(Block::Enum(Enum {
+    Ok(Block::Enum(Box::new(Enum {
         name: Some(Ident::new(
             place(),
             lower(&format!("{}-{}", x.spec().name, d.name)),
@@ -266,7 +265,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
         members: members
             .into_iter()
             .map(|(entry, value)| {
-                let place = format!("entry `{}.{}`", d.name, entry.name);
+                let place = Place::Entry(d.name.clone(), entry.name.clone());
 
                 Ok(Member {
                     name: Ident::new(place.clone(), format!("{name}_{}", upper(&entry.name)))?,
@@ -280,7 +279,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
             })
             .collect::<Result<_, Error>>()?,
         kind,
-    }))
+    })))
 }
 
 fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<Enum<'s>, Error>> {
@@ -289,7 +288,7 @@ fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<En
         .filter(|set| set.spec.subset_of.is_none())
         .map(move |set| {
             let prefix = x.prefix(set.spec);
-            let place = format!("attribute set `{}`", set.spec.name);
+            let place = Place::Set(set.spec.name.clone());
 
             Ok(Enum {
                 name: detail.tag(&place, set.spec.enum_name.clone().flatten())?,
@@ -297,7 +296,7 @@ fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<En
                 members: set
                     .attributes()
                     .map(|a| {
-                        let place = format!("attribute `{}.{}`", set.spec.name, a.spec.name);
+                        let place = Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
                         Ok(Member {
                             name: prefix.name(place.clone(), &a.spec.name)?,
@@ -314,23 +313,23 @@ fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<En
 fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
     let ops = &x.spec().operations;
 
-    let place = || "operations".to_owned();
-
     if ops.async_prefix.is_some() || ops.async_enum.is_some() {
-        return Err(unsupported(place(), "a separate enum for notifications"));
+        return Err(unsupported(
+            Place::Operations,
+            "a separate enum for notifications",
+        ));
     }
 
     let prefix = x.commands();
-    let place = "the operations";
 
     Ok(Enum {
-        name: detail.tag(place, ops.enum_name.clone().flatten())?,
+        name: detail.tag(&Place::Operations, ops.enum_name.clone().flatten())?,
         doc: None,
         members: x
             .resolved
             .operations()
             .map(|op| {
-                let place = || format!("operation `{}`", op.spec.name);
+                let place = || Place::Operation(op.spec.name.clone());
 
                 let value = op
                     .request
@@ -343,7 +342,7 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
                 })
             })
             .collect::<Result<_, Error>>()?,
-        kind: Kind::Counted(Some(Max::new(&prefix, place)?)),
+        kind: Kind::Counted(Some(Max::new(&prefix, &Place::Operations)?)),
     })
 }
 
@@ -365,12 +364,12 @@ impl Header<'_> {
 
 fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let family = x.upper();
-    let place = || format!("the family `{}`", x.spec().name);
+    let place = || Place::Family(x.spec().name.clone());
 
     let head = Block::Defines(vec![
         Define {
             name: Ident::new(place(), format!("{family}_FAMILY_NAME"))?,
-            value: Value::Text(Quoted::new("the spec".to_owned(), &x.spec().name)?),
+            value: Value::Text(Quoted::new(Place::Spec, &x.spec().name)?),
         },
         Define {
             name: Ident::new(place(), format!("{family}_FAMILY_VERSION"))?,
@@ -389,7 +388,7 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let commands = commands(x, Detail::Header)?;
     let sets = sets(x, Detail::Header).collect::<Result<Vec<_>, Error>>()?;
 
-    let guard = format!("the include guard of `{}`", x.header);
+    let guard = Place::UapiGuard(x.header.to_string());
 
     let header = Header {
         guard: Ident::new(guard.clone(), format!("UAPI_{}", x.header.guard()))?.behind(guard, "_"),

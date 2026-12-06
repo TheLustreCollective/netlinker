@@ -1,5 +1,7 @@
 use crate::{
-    Error, Source, plain,
+    Error, Source,
+    place::Place,
+    plain,
     print::{CLOSE, OPEN, print},
     text::{Ident, Include, Line, Spdx},
 };
@@ -54,15 +56,15 @@ impl Prefix {
         Self(x)
     }
 
-    pub(crate) fn name(&self, place: String, x: &str) -> Result<Ident, Error> {
+    pub(crate) fn name(&self, place: Place, x: &str) -> Result<Ident, Error> {
         Ident::new(place, format!("{}{}", self.0, upper(x)))
     }
 
-    pub(crate) fn max(&self, place: String) -> Result<Ident, Error> {
+    pub(crate) fn max(&self, place: Place) -> Result<Ident, Error> {
         self.name(place, "max")
     }
 
-    pub(crate) fn count(&self, place: String) -> Result<Ident, Error> {
+    pub(crate) fn count(&self, place: Place) -> Result<Ident, Error> {
         Ok(self.max(place.clone())?.behind(place, "__"))
     }
 }
@@ -106,7 +108,7 @@ impl<'s> Family<'s> {
             .filter_map(|op| op.request.map(|n| (op, n)))
         {
             BYTE.check(
-                format!("operation `{}`", op.spec.name),
+                Place::Operation(op.spec.name.clone()),
                 "the command number",
                 i64::from(n),
             )?;
@@ -147,7 +149,7 @@ impl<'s> Family<'s> {
 
     pub(crate) fn set(&self, name: &str) -> Result<&Set<'s, Strict>, Error> {
         self.resolved.set(name).ok_or_else(|| Error::Reference {
-            place: "the spec".to_owned(),
+            place: Place::Spec.to_string(),
             kind: "attribute set",
             name: name.to_owned(),
         })
@@ -185,16 +187,11 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
-    pub(crate) fn check(
-        &self,
-        place: String,
-        what: &'static str,
-        value: i64,
-    ) -> Result<i64, Error> {
+    pub(crate) fn check(&self, place: Place, what: &'static str, value: i64) -> Result<i64, Error> {
         match (self.min..=self.max).contains(&value) {
             true => Ok(value),
             false => Err(Error::Range {
-                place,
+                place: place.to_string(),
                 what,
                 value,
                 min: self.min,
@@ -212,7 +209,7 @@ pub(crate) const BYTE: Bounds = Bounds {
 const FAMILY_NAME: Bounds = Bounds { min: 0, max: 15 };
 
 fn named(spec: &Spec) -> Result<(), Error> {
-    let place = || format!("the family `{}`", spec.name);
+    let place = || Place::Family(spec.name.clone());
 
     let length = i64::try_from(spec.name.len())
         .map_err(|_| unsupported(place(), "a family name of this length"))?;
@@ -232,12 +229,15 @@ pub(crate) fn first_present(
     }
 }
 
-pub(crate) const fn unsupported(place: String, construct: &'static str) -> Error {
-    Error::Unsupported { place, construct }
+pub(crate) fn unsupported(place: Place, construct: &'static str) -> Error {
+    Error::Unsupported {
+        place: place.to_string(),
+        construct,
+    }
 }
 
-fn place(d: &Definition) -> String {
-    format!("definition `{}`", d.name)
+fn place(d: &Definition) -> Place {
+    Place::Definition(d.name.clone())
 }
 
 pub(crate) fn values(d: &Definition) -> Result<Vec<(&Entry, i64)>, Error> {

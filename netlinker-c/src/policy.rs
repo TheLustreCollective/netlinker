@@ -2,6 +2,7 @@ use crate::{
     Error,
     family::{Bounds, Family, Mode, first_present, flags, lower, unsupported, upper},
     nest::{self, Shape},
+    place::Place,
     print::{CLOSE, OPEN},
     text::{Ident, unique},
     uapi,
@@ -149,13 +150,13 @@ const SIGNED: Bounds = Bounds {
 
 struct Check<'a> {
     family: &'a Family<'a>,
-    place: String,
+    place: Place,
 }
 
 impl Check<'_> {
     fn misplaced(&self, check: &'static str) -> Error {
         Error::Check {
-            place: self.place.clone(),
+            place: self.place.to_string(),
             check,
         }
     }
@@ -190,7 +191,7 @@ impl Check<'_> {
             _ => None,
         }
         .ok_or_else(|| Error::Reference {
-            place: self.place.clone(),
+            place: self.place.to_string(),
             kind: "integer constant",
             name: name.to_owned(),
         })
@@ -202,7 +203,7 @@ impl Check<'_> {
                 Ok(flags(d)?.iter().fold(0, |mask, (_, bit)| mask | bit))
             }
             _ => Err(Error::Reference {
-                place: self.place.clone(),
+                place: self.place.to_string(),
                 kind: "flags definition",
                 name: name.to_owned(),
             }),
@@ -333,7 +334,7 @@ const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<Nla> {
 
 fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
     Ident::new(
-        format!("the policy of attribute set `{set}`"),
+        Place::Policy(Box::new(Place::Set(set.to_owned()))),
         format!("{}_{}_nl_policy", lower(&x.spec().name), lower(set)),
     )
 }
@@ -341,11 +342,11 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
 fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
-        place: format!("attribute `{set}.{}`", a.spec.name),
+        place: Place::Attribute(set.to_owned(), a.spec.name.clone()),
     };
 
     let shape = Shape::new(a).ok_or_else(|| Error::NoType {
-        place: check.place.clone(),
+        place: check.place.to_string(),
     })?;
 
     let checks = a.property(|x| x.checks.as_ref()).unwrap_or(&NO_CHECKS);
@@ -390,7 +391,7 @@ fn policy<'s>(
     attributes: Vec<&Attr<'s, Strict>>,
 ) -> Result<Policy, Error> {
     let prefix = x.prefix(set.spec);
-    let place = |a: &Attr<'s, Strict>| format!("attribute `{}.{}`", set.spec.name, a.spec.name);
+    let place = |a: &Attr<'s, Strict>| Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
     let mut attributes = attributes;
 
@@ -407,17 +408,17 @@ fn policy<'s>(
     Ok(Policy {
         name,
         comment,
-        max: prefix.max(format!("the max of attribute set `{}`", set.spec.name))?,
+        max: prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
         entries,
     })
 }
 
-fn repeated(place: String, mode: Mode, names: &[String]) -> Result<(), Error> {
+fn repeated(place: Place, mode: Mode, names: &[String]) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
 
     match names.iter().find(|x| !seen.insert(x.as_str())) {
         Some(x) => Err(Error::Repeated {
-            place,
+            place: place.to_string(),
             mode,
             attribute: x.clone(),
         }),
@@ -455,7 +456,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 })
                 .collect();
 
-        let place = || format!("operation `{}`", op.spec.name);
+        let place = || Place::Operation(op.spec.name.clone());
 
         for (mode, names) in &modes {
             let set_name = op
@@ -472,7 +473,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 .iter()
                 .map(|name| {
                     set.attribute(name).ok_or_else(|| Error::Reference {
-                        place: place(),
+                        place: place().to_string(),
                         kind: "attribute",
                         name: name.clone(),
                     })
@@ -481,7 +482,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             if filler(&attributes) {
                 return Err(Error::Filler {
-                    place: place(),
+                    place: place().to_string(),
                     mode: *mode,
                 });
             }
@@ -491,7 +492,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
             out.push(Request {
                 set,
                 name: Ident::new(
-                    format!("the `{mode}` request of operation `{}`", op.spec.name),
+                    Place::Request(*mode, op.spec.name.clone()),
                     match modes.len() {
                         1 => format!("{family}_{op_name}_nl_policy"),
                         _ => format!("{family}_{op_name}_{mode}_nl_policy"),
@@ -547,10 +548,8 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
 pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
     let policies = policies(x)?;
 
-    let place = "the include guard of the policy header";
-
-    let guard = Ident::new(place.to_owned(), format!("{}_NL_POLICY_H", x.upper()))?
-        .behind(place.to_owned(), "_");
+    let guard = Ident::new(Place::PolicyGuard, format!("{}_NL_POLICY_H", x.upper()))?
+        .behind(Place::PolicyGuard, "_");
 
     unique(
         [guard.clone()]

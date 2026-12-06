@@ -5,6 +5,7 @@ mod error;
 mod family;
 mod kernel;
 mod nest;
+mod place;
 mod plain;
 mod policy;
 mod print;
