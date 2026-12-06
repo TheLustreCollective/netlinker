@@ -364,6 +364,8 @@ fn policy<'s>(
         }
     }
 
+    unique(entries.iter().map(|(name, _)| name.clone()))?;
+
     Ok(Policy {
         name,
         comment,

@@ -331,6 +331,42 @@ fn nest(inner: &str) -> String {
     )
 }
 
+fn fold(second: &str) -> String {
+    TINY.replacen(
+        "      - { name: name, type: string }\n",
+        &format!(
+            "      - {{ name: foo-bar, type: string }}\n      - {{ name: {second}, type: u32 }}\n"
+        ),
+        1,
+    )
+    .replacen(
+        "attributes: [ id, name ]",
+        &format!("attributes: [ foo-bar, {second} ]"),
+        1,
+    )
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn two_entries_of_one_policy_with_one_c_name_are_refused(x: Output) {
+    assert_eq!(
+        generate(&fold("foo_bar"), x).map_err(|e| e.to_string()),
+        Err("attribute `tiny.foo-bar` and attribute `tiny.foo_bar` give the same C name `TINY_A_FOO_BAR`".to_owned())
+    );
+}
+
+#[test]
+fn two_entries_of_one_policy_with_two_c_names_are_written() {
+    assert_eq!(
+        generate(&fold("foo_baz"), Output::Policy)
+            .map(|x| x
+                .lines()
+                .any(|l| l == "\t[TINY_A_FOO_BAZ] = { .type = NLA_U32, },"))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
 const FILLER: &str = "{ name: gap, type: pad }, { name: old, type: unused }";
 
 fn empty(attribute: &str, set: &str) -> String {
