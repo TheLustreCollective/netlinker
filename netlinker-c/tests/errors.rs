@@ -153,6 +153,19 @@ fn a_doc_with_a_line_break_and_a_tab_is_written() {
     );
 }
 
+#[test]
+fn two_range_records_with_one_name_are_refused() {
+    let text = TINY
+        .replacen("{ name: id, type: u32 }", "{ name: id, type: u32, checks: { min: 100000 } }", 1)
+        .replacen("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - { name: get, subset-of: tiny, attributes: [ { name: id, checks: { min: 200000 } } ] }\n", 1)
+        + "    - { name: set, doc: Set., attribute-set: get, do: { request: { attributes: [ id ] } } }\n";
+
+    assert_eq!(
+        generate(&text, Output::Policy).map_err(|e| e.to_string()),
+        Err("the range record of attribute `tiny.id` and the range record of attribute `get.id` give the same C name `tiny_a_id_range`".to_owned())
+    );
+}
+
 fn operations(count: u16) -> String {
     (2..=count).fold(TINY.to_owned(), |text, n| {
         format!("{text}    - {{ name: op{n}, doc: Op., attribute-set: tiny, do: {{ request: {{ attributes: [ id ] }} }} }}\n")
