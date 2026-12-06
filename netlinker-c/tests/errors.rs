@@ -331,16 +331,34 @@ fn nest(inner: &str) -> String {
     )
 }
 
+const FILLER: &str = "{ name: gap, type: pad }, { name: old, type: unused }";
+
+fn empty(attribute: &str, set: &str) -> String {
+    format!(
+        "attribute `{attribute}` nests the attribute set `{set}`, but the set has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
+    )
+}
+
 #[test_case(Output::Policy ; "the policy header")]
 #[test_case(Output::Family ; "the family header")]
 fn a_nested_set_with_only_filler_attributes_is_refused(x: Output) {
     assert_eq!(
-        generate(
-            &nest("{ name: gap, type: pad }, { name: old, type: unused }"),
-            x
-        )
-        .map_err(|e| e.to_string()),
-        Err("attribute set `inner` is nested in a request, but has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute".to_owned())
+        generate(&nest(FILLER), x).map_err(|e| e.to_string()),
+        Err(empty("tiny.name", "inner"))
+    );
+}
+
+#[test]
+fn a_set_with_only_filler_attributes_in_a_nest_of_a_nest_names_the_nearest_nest() {
+    let text = nest("{ name: deep, type: nest, nested-attributes: bottom }").replacen(
+        "operations:",
+        &format!("  - {{ name: bottom, attributes: [ {FILLER} ] }}\noperations:"),
+        1,
+    );
+
+    assert_eq!(
+        generate(&text, Output::Policy).map_err(|e| e.to_string()),
+        Err(empty("inner.deep", "bottom"))
     );
 }
 

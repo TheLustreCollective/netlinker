@@ -469,22 +469,32 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     Ok(out)
 }
 
-fn nests<'s>(set: &'s Set<'s, Strict>) -> impl Iterator<Item = &'s String> {
-    set.attributes()
-        .filter_map(|a| match a.property(|x| x.r#type.as_ref()) {
-            Some(AttrType::Nest) => a.property(|x| x.nested_attributes.as_ref()),
-            _ => None,
-        })
+fn nested<'s>(set: &Set<'s, Strict>, a: &Attr<'s, Strict>) -> Option<(String, &'s String)> {
+    match a.property(|x| x.r#type.as_ref()) {
+        Some(AttrType::Nest) => a
+            .property(|x| x.nested_attributes.as_ref())
+            .map(|nested| (format!("{}.{}", set.spec.name, a.spec.name), nested)),
+        _ => None,
+    }
+}
+
+fn nests<'s>(set: &'s Set<'s, Strict>) -> impl Iterator<Item = (String, &'s String)> {
+    set.attributes().filter_map(|a| nested(set, a))
+}
+
+struct Nest<'s> {
+    set: &'s Set<'s, Strict>,
+    attribute: String,
 }
 
 struct Walk<'s> {
     family: &'s Family<'s>,
-    done: OrderMap<&'s str, &'s Set<'s, Strict>>,
+    done: OrderMap<&'s str, Nest<'s>>,
     path: Vec<&'s str>,
 }
 
 impl<'s> Walk<'s> {
-    fn visit(&mut self, name: &'s str) -> Result<(), Error> {
+    fn visit(&mut self, attribute: String, name: &'s str) -> Result<(), Error> {
         if self.done.contains_key(name) {
             return Ok(());
         }
@@ -499,12 +509,12 @@ impl<'s> Walk<'s> {
 
         self.path.push(name);
 
-        for nested in nests(set) {
-            self.visit(nested)?;
+        for (attribute, nested) in nests(set) {
+            self.visit(attribute, nested)?;
         }
 
         self.path.pop();
-        self.done.insert(name, set);
+        self.done.insert(name, Nest { set, attribute });
 
         Ok(())
     }
@@ -520,25 +530,26 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
     };
 
     for request in &requests {
-        for a in &request.attributes {
-            if a.property(|x| x.r#type.as_ref()) == Some(&AttrType::Nest)
-                && let Some(nested) = a.property(|x| x.nested_attributes.as_ref())
-            {
-                walk.visit(nested)?;
-            }
+        for (attribute, name) in request
+            .attributes
+            .iter()
+            .filter_map(|a| nested(request.set, a))
+        {
+            walk.visit(attribute, name)?;
         }
     }
 
-    let nested = walk.done.iter().map(|(name, set)| {
-        let attributes: Vec<_> = set.attributes().collect();
+    let nested = walk.done.iter().map(|(name, nest)| {
+        let attributes: Vec<_> = nest.set.attributes().collect();
 
         if filler(&attributes) {
             return Err(Error::EmptyNest {
+                attribute: nest.attribute.clone(),
                 set: (*name).to_owned(),
             });
         }
 
-        policy(x, set, nested_name(x, name)?, None, attributes)
+        policy(x, nest.set, nested_name(x, name)?, None, attributes)
     });
 
     let ops = requests.iter().map(|r| {
