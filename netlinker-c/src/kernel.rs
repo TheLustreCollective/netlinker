@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, byte, lower, unsupported},
+    family::{Family, byte, first_present, lower, unsupported},
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
     uapi,
@@ -186,10 +186,7 @@ struct Entry {
 }
 
 fn refuse(place: impl Fn() -> String, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
-    match constructs.iter().find(|(_, present)| *present) {
-        Some((construct, _)) => Err(unsupported(place(), construct)),
-        None => Ok(()),
-    }
+    first_present(constructs, |construct| unsupported(place(), construct))
 }
 
 const fn flag(x: OpFlag) -> &'static str {

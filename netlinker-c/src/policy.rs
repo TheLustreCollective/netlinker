@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, flags, lower, unsupported, upper},
+    family::{Family, first_present, flags, lower, unsupported, upper},
     nest,
     print::{CLOSE, OPEN},
     text::{Ident, unique},
@@ -104,10 +104,7 @@ impl Check<'_> {
     }
 
     fn forbid(&self, checks: &[(&'static str, bool)]) -> Result<(), Error> {
-        match checks.iter().find(|(_, present)| *present) {
-            Some((check, _)) => Err(self.misplaced(check)),
-            None => Ok(()),
-        }
+        first_present(checks, |check| self.misplaced(check))
     }
 
     fn literal(&self, what: &'static str, x: &Literal, bounds: &Bounds) -> Result<Bound, Error> {

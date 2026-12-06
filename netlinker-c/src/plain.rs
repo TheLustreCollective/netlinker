@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{Error, family::first_present};
 use netlinker_build::spec::{
     AttrSet, AttrType, Attribute, Definition, DefinitionType, EnumModel, Message, Operation,
     Operations, Protocol, Spec, Strict,
@@ -59,13 +59,10 @@ const fn protocol(x: Protocol) -> Result<(), Error> {
 }
 
 fn absent(place: impl Fn() -> String, keys: &[(&'static str, bool)]) -> Result<(), Error> {
-    match keys.iter().find(|(_, present)| *present) {
-        Some((key, _)) => Err(Error::Key {
-            place: place(),
-            key,
-        }),
-        None => Ok(()),
-    }
+    first_present(keys, |key| Error::Key {
+        place: place(),
+        key,
+    })
 }
 
 fn word(place: impl Fn() -> String, x: &str) -> Result<(), Error> {

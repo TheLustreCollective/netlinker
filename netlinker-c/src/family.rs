@@ -189,6 +189,16 @@ fn named(spec: &Spec) -> Result<(), Error> {
     }
 }
 
+pub(crate) fn first_present(
+    items: &[(&'static str, bool)],
+    error: impl FnOnce(&'static str) -> Error,
+) -> Result<(), Error> {
+    match items.iter().find(|(_, present)| *present) {
+        Some((x, _)) => Err(error(x)),
+        None => Ok(()),
+    }
+}
+
 pub(crate) const fn unsupported(place: String, construct: &'static str) -> Error {
     Error::Unsupported { place, construct }
 }
