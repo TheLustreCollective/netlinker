@@ -45,8 +45,8 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("entries: [ read ]", "entries: [ read ], name-prefix: p-", "definition `perm`: `name-prefix` is not part of the plain `genetlink` level" ; "a key of a definition")]
 #[test_case("  - name: tiny\n", "  - name: tiny\n    attr-cnt-name: x\n", "attribute set `tiny`: `attr-cnt-name` is not part of the plain `genetlink` level" ; "a key of a set")]
 #[test_case("{ name: name, type: string }", "{ name: name, type: string, checks: { unterminated-ok: true } }", "attribute `tiny.name`: `checks: unterminated-ok` is not part of the plain `genetlink` level" ; "a key of an attribute")]
-#[test_case("operations:\n  list:", "operations:\n  enum-model: directional\n  list:", "operations: `enum-model: directional` is not part of the plain `genetlink` level" ; "a key of the operations")]
-#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., value: 3,", "operations: `get` has the value 3, but the plain `genetlink` level gives it 1" ; "an operation value that makes a gap")]
+#[test_case("operations:\n  list:", "operations:\n  enum-model: directional\n  list:", "the operations: `enum-model: directional` is not part of the plain `genetlink` level" ; "a key of the operations")]
+#[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., value: 3,", "the operations: `get` has the value 3, but the plain `genetlink` level gives it 1" ; "an operation value that makes a gap")]
 #[test_case("{ name: id, type: u32 }", "{ name: i.d, type: u32 }", "attribute `tiny.i.d`: `i.d` cannot be part of a C identifier" ; "a name with a dot")]
 #[test_case("entries: [ read ]", "entries: [ read ], header: linux/x.h", "definition `perm`: a definition with a `header` is not supported" ; "a definition from a header")]
 #[test_case("entries: [ read ]", "entries: [ read ], scope: kernel", "definition `perm`: a definition out of the uAPI scope is not supported" ; "a definition of the kernel scope")]
@@ -68,7 +68,7 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("entries: [ read ]", "entries: [ read, read ]", "definition `perm`: entry `read` occurs more than once" ; "two entries with one name")]
 #[test_case("operations:", "mcast-groups: { list: [ { name: m }, { name: m } ] }\noperations:", "multicast groups: multicast group `m` occurs more than once" ; "two multicast groups with one name")]
 #[test_case("  - name: get\n    attributes:\n      - { name: id, type: u32 }\n", "  - { name: get, subset-of: inner, attributes: [ { name: id } ] }\n  - { name: inner, subset-of: tiny, attributes: [ { name: id } ] }\n", "attribute set `get`: no attribute set `inner`" ; "a subset of a later subset")]
-#[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  list:", "operations: a separate enum for notifications is not supported" ; "a separate notification enum")]
+#[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  list:", "the operations: a separate enum for notifications is not supported" ; "a separate notification enum")]
 #[test_case("  - name: get\n    attributes:", "  - name: get\n    enum-name: int\n    attributes:", "attribute set `get`: the C name `int` is a keyword of C; choose another name" ; "a set enum that is a keyword")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: while\n  list:", "the operations: the C name `while` is a keyword of C; choose another name" ; "a command enum that is a keyword")]
 #[test_case("tiny\ndoc: A tiny family.\ndefinitions:\n  - { name: perm", "thread\ndoc: A tiny family.\ndefinitions:\n  - { name: local", "definition `local`: the C name `thread_local` is a keyword of C; choose another name" ; "a definition enum that is a keyword")]
@@ -282,7 +282,7 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x*/.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x*/.h`, {PATH}") ; "a header with the end mark of a comment")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ 'x\".h' ] }", &format!("the spec: `kernel-family.headers` gives the header `x\".h`, {PATH}") ; "a header with a quotation mark")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x>.h\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x>.h`, {PATH}") ; "a header with a greater-than mark")]
-#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }\n", "    - { name: get, doc: Get. }\n", "operations: a family header with no `do` or `dump` is not supported" ; "no handler")]
+#[test_case("    - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }\n    - { name: walk, doc: Walk., attribute-set: tiny, dont-validate: [ dump ], dump: { request: { attributes: [ id ] }, pre: walk_start } }\n", "    - { name: get, doc: Get. }\n", "the operations: a family header with no `do` or `dump` is not supported" ; "no handler")]
 #[test_case("pre: walk_start", "pre: __func__", "the `dump.pre` of operation `walk`: the C name `__func__` starts with `_`, and C keeps these names at file scope; choose another name" ; "a pre that is a reserved word")]
 #[test_case("pre: walk_start", "post: _Walk_done", "the `dump.post` of operation `walk`: the C name `_Walk_done` starts with `_`, and C keeps these names at file scope; choose another name" ; "a post with an underscore and a capital letter first")]
 #[test_case("name: tiny", "name: _tiny", "the `do` handler of operation `get`: the C name `_tiny_nl_get_doit` starts with `_`, and C keeps these names at file scope; choose another name" ; "a family that starts the handler names")]
@@ -450,7 +450,7 @@ fn a_spec_whose_set_or_command_enums_cannot_be_made_is_refused(x: Output) {
 
     assert_eq!(
         generate(&text, x).map_err(|e| e.to_string()),
-        Err("operations: a separate enum for notifications is not supported".to_owned())
+        Err("the operations: a separate enum for notifications is not supported".to_owned())
     );
 }
 

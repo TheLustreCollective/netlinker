@@ -1,16 +1,20 @@
+mod nla;
+
 use crate::{
     Error,
-    family::{Family, flags, lower, unsupported, upper},
-    nest,
+    family::{self, Bounds, Family, Mode, first_present, flags, lower, unsupported, upper},
+    nest::{self, Shape},
+    place::Place,
     print::{CLOSE, OPEN},
-    text::{Ident, unique},
+    text::{Ident, Include, Names},
     uapi,
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
     resolve::{Attr, Set},
-    spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
+    spec::{AttrType, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
+use nla::{Nla, scalar};
 use std::collections::BTreeSet;
 
 enum Bound {
@@ -28,13 +32,13 @@ impl FormatInto<C> for &Bound {
 }
 
 enum Rule {
-    Plain(&'static str),
-    Len(&'static str, Bound),
+    Plain(Nla),
+    Len(Nla, Bound),
     Nested(Ident),
-    Mask(&'static str, i64),
-    Min(&'static str, Bound),
-    Max(&'static str, Bound),
-    Range(&'static str, Bound, Bound),
+    Mask(Nla, i64),
+    Min(Nla, Bound),
+    Max(Nla, Bound),
+    Range(Nla, Bound, Bound),
     MinLen(Bound),
     ExactLen(Bound),
 }
@@ -59,25 +63,26 @@ impl FormatInto<C> for &Rule {
 
 pub(crate) struct Policy {
     pub(crate) name: Ident,
-    comment: Option<(Ident, &'static str)>,
+    comment: Option<(Ident, Mode)>,
     max: Ident,
     entries: Vec<(Ident, Rule)>,
+}
+
+impl Names for Policy {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.name.clone()].into_iter()
+    }
 }
 
 impl Policy {
     pub(crate) fn render(&self) -> c::Tokens {
         quote! {
-            $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(*mode) $CLOSE)
+            $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(mode.key()) $CLOSE)
             static const struct nla_policy $(&self.name)[$(&self.max) + 1] = {
                 $(for (attribute, rule) in &self.entries join ($['\r']) => [$attribute] = $rule,)
             };
         }
     }
-}
-
-struct Bounds {
-    min: i64,
-    max: i64,
 }
 
 const UNSIGNED: Bounds = Bounds {
@@ -92,22 +97,19 @@ const SIGNED: Bounds = Bounds {
 
 struct Check<'a> {
     family: &'a Family<'a>,
-    place: String,
+    place: Place,
 }
 
 impl Check<'_> {
     fn misplaced(&self, check: &'static str) -> Error {
         Error::Check {
-            place: self.place.clone(),
+            place: self.place.to_string(),
             check,
         }
     }
 
     fn forbid(&self, checks: &[(&'static str, bool)]) -> Result<(), Error> {
-        match checks.iter().find(|(_, present)| *present) {
-            Some((check, _)) => Err(self.misplaced(check)),
-            None => Ok(()),
-        }
+        first_present(checks, |check| self.misplaced(check))
     }
 
     fn literal(&self, what: &'static str, x: &Literal, bounds: &Bounds) -> Result<Bound, Error> {
@@ -122,16 +124,9 @@ impl Check<'_> {
             ),
         };
 
-        match (bounds.min..=bounds.max).contains(&value) {
-            true => Ok(bound),
-            false => Err(Error::Range {
-                place: self.place.clone(),
-                what,
-                value,
-                min: bounds.min,
-                max: bounds.max,
-            }),
-        }
+        bounds.check(self.place.clone(), what, value)?;
+
+        Ok(bound)
     }
 
     fn constant(&self, name: &str) -> Result<i64, Error> {
@@ -143,7 +138,7 @@ impl Check<'_> {
             _ => None,
         }
         .ok_or_else(|| Error::Reference {
-            place: self.place.clone(),
+            place: self.place.to_string(),
             kind: "integer constant",
             name: name.to_owned(),
         })
@@ -155,22 +150,22 @@ impl Check<'_> {
                 Ok(flags(d)?.iter().fold(0, |mask, (_, bit)| mask | bit))
             }
             _ => Err(Error::Reference {
-                place: self.place.clone(),
+                place: self.place.to_string(),
                 kind: "flags definition",
                 name: name.to_owned(),
             }),
         }
     }
 
-    fn integer(&self, nla: &'static str, signed: bool, checks: &Checks) -> Result<Rule, Error> {
+    fn integer(&self, nla: Nla, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min-len", checks.min_len.is_some()),
             ("max-len", checks.max_len.is_some()),
             ("exact-len", checks.exact_len.is_some()),
-            ("flags-mask", signed && checks.flags_mask.is_some()),
+            ("flags-mask", nla.signed() && checks.flags_mask.is_some()),
         ])?;
 
-        let bounds = match signed {
+        let bounds = match nla.signed() {
             true => &SIGNED,
             false => &UNSIGNED,
         };
@@ -214,8 +209,8 @@ impl Check<'_> {
         ])?;
 
         Ok(match self.length("max-len", checks.max_len.as_ref())? {
-            Some(len) => Rule::Len("NLA_NUL_STRING", len),
-            None => Rule::Plain("NLA_NUL_STRING"),
+            Some(len) => Rule::Len(Nla::NulString, len),
+            None => Rule::Plain(Nla::NulString),
         })
     }
 
@@ -236,10 +231,10 @@ impl Check<'_> {
                 self.place.clone(),
                 "`exact-len` with `min-len` or `max-len`",
             )),
-            (None, None, None) => Ok(Rule::Plain("NLA_BINARY")),
-            (None, None, Some(max)) => Ok(Rule::Len("NLA_BINARY", max)),
+            (None, None, None) => Ok(Rule::Plain(Nla::Binary)),
+            (None, None, Some(max)) => Ok(Rule::Len(Nla::Binary, max)),
             (None, Some(min), None) => Ok(Rule::MinLen(min)),
-            (None, Some(min), Some(max)) => Ok(Rule::Range("NLA_BINARY", min, max)),
+            (None, Some(min), Some(max)) => Ok(Rule::Range(Nla::Binary, min, max)),
         }
     }
 
@@ -265,28 +260,9 @@ const NO_CHECKS: Checks = Checks {
     unterminated_ok: None,
 };
 
-const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<(&'static str, bool)> {
-    match (x, order) {
-        (AttrType::U16, Some(ByteOrder::BigEndian)) => Some(("NLA_BE16", false)),
-        (AttrType::U32, Some(ByteOrder::BigEndian)) => Some(("NLA_BE32", false)),
-        (_, Some(_)) => None,
-        (AttrType::U8, None) => Some(("NLA_U8", false)),
-        (AttrType::U16, None) => Some(("NLA_U16", false)),
-        (AttrType::U32, None) => Some(("NLA_U32", false)),
-        (AttrType::U64, None) => Some(("NLA_U64", false)),
-        (AttrType::Uint, None) => Some(("NLA_UINT", false)),
-        (AttrType::S8, None) => Some(("NLA_S8", true)),
-        (AttrType::S16, None) => Some(("NLA_S16", true)),
-        (AttrType::S32, None) => Some(("NLA_S32", true)),
-        (AttrType::S64, None) => Some(("NLA_S64", true)),
-        (AttrType::Sint, None) => Some(("NLA_SINT", true)),
-        (_, None) => None,
-    }
-}
-
 fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
     Ident::new(
-        format!("the policy of attribute set `{set}`"),
+        Place::Policy(Box::new(Place::Set(set.to_owned()))),
         format!("{}_{}_nl_policy", lower(&x.spec().name), lower(set)),
     )
 }
@@ -294,43 +270,41 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
 fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
-        place: format!("attribute `{set}.{}`", a.spec.name),
+        place: Place::Attribute(set.to_owned(), a.spec.name.clone()),
     };
 
-    let ty = *a
-        .property(|x| x.r#type.as_ref())
-        .ok_or_else(|| Error::NoType {
-            place: check.place.clone(),
-        })?;
+    let shape = Shape::new(a).ok_or_else(|| Error::NoType {
+        place: check.place.to_string(),
+    })?;
 
     let checks = a.property(|x| x.checks.as_ref()).unwrap_or(&NO_CHECKS);
     let order = a.property(|x| x.byte_order.as_ref()).copied();
 
-    let policy = match ty {
-        AttrType::Unused | AttrType::Pad => return Ok(None),
-        AttrType::Flag => {
+    let policy = match shape {
+        Shape::Filler => return Ok(None),
+        Shape::Nest(nested) => {
             check.any(checks)?;
 
-            Rule::Plain("NLA_FLAG")
-        }
-        AttrType::String => check.string(checks)?,
-        AttrType::Binary => check.binary(checks)?,
-        AttrType::Nest => {
-            check.any(checks)?;
-
-            match a.property(|x| x.nested_attributes.as_ref()) {
+            match nested {
                 Some(nested) => Rule::Nested(nested_name(x, nested)?),
-                None => Rule::Plain("NLA_NESTED"),
+                None => Rule::Plain(Nla::Nested),
             }
         }
-        AttrType::IndexedArray | AttrType::NestTypeValue | AttrType::Bitfield32 => {
+        Shape::Other(AttrType::Flag) => {
+            check.any(checks)?;
+
+            Rule::Plain(Nla::Flag)
+        }
+        Shape::Other(AttrType::String) => check.string(checks)?,
+        Shape::Other(AttrType::Binary) => check.binary(checks)?,
+        Shape::Other(AttrType::IndexedArray | AttrType::NestTypeValue | AttrType::Bitfield32) => {
             return Err(unsupported(check.place, "this attribute type in a policy"));
         }
-        _ => {
-            let (nla, signed) = scalar(ty, order)
+        Shape::Other(ty) => {
+            let nla = scalar(ty, order)
                 .ok_or_else(|| unsupported(check.place.clone(), "this `byte-order`"))?;
 
-            check.integer(nla, signed, checks)?
+            check.integer(nla, checks)?
         }
     };
 
@@ -341,11 +315,11 @@ fn policy<'s>(
     x: &Family<'s>,
     set: &Set<'s, Strict>,
     name: Ident,
-    comment: Option<(Ident, &'static str)>,
+    comment: Option<(Ident, Mode)>,
     attributes: Vec<&Attr<'s, Strict>>,
 ) -> Result<Policy, Error> {
     let prefix = x.prefix(set.spec);
-    let place = |a: &Attr<'s, Strict>| format!("attribute `{}.{}`", set.spec.name, a.spec.name);
+    let place = |a: &Attr<'s, Strict>| Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
     let mut attributes = attributes;
 
@@ -362,17 +336,17 @@ fn policy<'s>(
     Ok(Policy {
         name,
         comment,
-        max: prefix.max(format!("the max of attribute set `{}`", set.spec.name))?,
+        max: prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
         entries,
     })
 }
 
-fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), Error> {
+fn repeated(place: Place, mode: Mode, names: &[String]) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
 
     match names.iter().find(|x| !seen.insert(x.as_str())) {
         Some(x) => Err(Error::Repeated {
-            place,
+            place: place.to_string(),
             mode,
             attribute: x.clone(),
         }),
@@ -381,18 +355,15 @@ fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), E
 }
 
 fn filler(attributes: &[&Attr<'_, Strict>]) -> bool {
-    attributes.iter().all(|a| {
-        matches!(
-            a.property(|x| x.r#type.as_ref()),
-            Some(AttrType::Pad | AttrType::Unused)
-        )
-    })
+    attributes
+        .iter()
+        .all(|a| matches!(Shape::new(a), Some(Shape::Filler)))
 }
 
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
     name: Ident,
-    comment: (Ident, &'static str),
+    comment: (Ident, Mode),
     attributes: Vec<&'s Attr<'s, Strict>>,
 }
 
@@ -403,8 +374,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     let mut out = vec![];
 
     for op in x.resolved.operations() {
-        let modes: Vec<(&'static str, &Vec<String>)> =
-            [("do", &op.spec.r#do), ("dump", &op.spec.dump)]
+        let modes: Vec<(Mode, &Vec<String>)> =
+            [(Mode::Do, &op.spec.r#do), (Mode::Dump, &op.spec.dump)]
                 .into_iter()
                 .filter_map(|(mode, x): (_, &Option<SubOperation>)| {
                     let names = x.as_ref()?.request.as_ref()?.attributes.as_ref()?;
@@ -413,7 +384,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                 })
                 .collect();
 
-        let place = || format!("operation `{}`", op.spec.name);
+        let place = || Place::Operation(op.spec.name.clone());
 
         for (mode, names) in &modes {
             let set_name = op
@@ -424,13 +395,13 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             let set = x.set(set_name)?;
 
-            repeated(place(), mode, names)?;
+            repeated(place(), *mode, names)?;
 
             let attributes = names
                 .iter()
                 .map(|name| {
                     set.attribute(name).ok_or_else(|| Error::Reference {
-                        place: place(),
+                        place: place().to_string(),
                         kind: "attribute",
                         name: name.clone(),
                     })
@@ -439,8 +410,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             if filler(&attributes) {
                 return Err(Error::Filler {
-                    place: place(),
-                    mode,
+                    place: place().to_string(),
+                    mode: *mode,
                 });
             }
 
@@ -449,13 +420,13 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
             out.push(Request {
                 set,
                 name: Ident::new(
-                    format!("the `{mode}` request of operation `{}`", op.spec.name),
+                    Place::Request(*mode, op.spec.name.clone()),
                     match modes.len() {
                         1 => format!("{family}_{op_name}_nl_policy"),
                         _ => format!("{family}_{op_name}_{mode}_nl_policy"),
                     },
                 )?,
-                comment: (commands.name(place(), &op.spec.name)?, mode),
+                comment: (commands.name(place(), &op.spec.name)?, *mode),
                 attributes,
             });
         }
@@ -502,30 +473,45 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
     nested.chain(ops).collect()
 }
 
+pub(crate) struct Header<'x> {
+    include: &'x Include,
+    guard: Ident,
+    policies: Vec<Policy>,
+}
+
+impl Names for Header<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.guard.clone()]
+            .into_iter()
+            .chain(self.policies.iter().flat_map(Names::names))
+    }
+}
+
+impl family::Header for Header<'_> {
+    fn guard(&self) -> &Ident {
+        &self.guard
+    }
+
+    fn body(&self) -> Result<Vec<c::Tokens>, Error> {
+        let includes = quote! {
+            #include <net/netlink.h>
+
+            #include <$(self.include)>
+        };
+
+        Ok([includes]
+            .into_iter()
+            .chain(self.policies.iter().map(Policy::render))
+            .collect())
+    }
+}
+
 pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
     let policies = policies(x)?;
 
-    let place = "the include guard of the policy header";
-
-    let guard = Ident::new(place.to_owned(), format!("{}_NL_POLICY_H", x.upper()))?
-        .behind(place.to_owned(), "_");
-
-    unique(
-        [guard.clone()]
-            .into_iter()
-            .chain(policies.iter().map(|p| p.name.clone())),
-    )?;
-
-    let includes = quote! {
-        #include <net/netlink.h>
-
-        #include <$(&x.header)>
-    };
-
-    x.file(
-        &guard,
-        [includes]
-            .into_iter()
-            .chain(policies.iter().map(Policy::render)),
-    )
+    x.file(&Header {
+        include: &x.header,
+        guard: Family::guard(Place::PolicyGuard, format!("{}_NL_POLICY_H", x.upper()))?,
+        policies,
+    })
 }

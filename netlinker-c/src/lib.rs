@@ -5,6 +5,7 @@ mod error;
 mod family;
 mod kernel;
 mod nest;
+mod place;
 mod plain;
 mod policy;
 mod print;
@@ -15,5 +16,6 @@ mod uapi;
 pub use crate::{
     builder::{Builder, Difference, Output, compare, configure},
     error::Error,
+    family::Mode,
     source::Source,
 };

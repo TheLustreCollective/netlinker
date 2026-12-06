@@ -1,11 +1,15 @@
+mod handler;
+
 use crate::{
     Error,
-    family::{Family, byte, lower, unsupported},
+    family::{self, BYTE, Family, Mode, first_present, lower, unsupported},
+    place::Place,
     policy::{Policy, policies},
-    text::{Ident, Include, Macro, unique},
+    text::{Ident, Include, Macro, Names},
     uapi,
 };
 use genco::{lang::c, prelude::*};
+use handler::{Dump, Handler, Handlers};
 use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
 use std::collections::BTreeSet;
 
@@ -74,74 +78,19 @@ impl FormatInto<C> for &Field {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Mode {
-    Do,
-    Dump,
-}
-
-impl Mode {
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Do => "do",
-            Self::Dump => "dump",
-        }
-    }
-
-    const fn handler(self) -> &'static str {
-        match self {
-            Self::Do => "doit",
-            Self::Dump => "dumpit",
-        }
-    }
-}
-
-struct Handler {
-    mode: Mode,
-    name: Ident,
-}
-
-impl Handler {
-    fn new(x: &Family<'_>, op: &Operation<Strict>, mode: Mode) -> Result<Self, Error> {
-        Ok(Self {
-            mode,
-            name: Ident::new(
-                format!("the `{}` handler of operation `{}`", mode.key(), op.name),
-                format!(
-                    "{}_nl_{}_{}",
-                    lower(&x.spec().name),
-                    lower(&op.name),
-                    mode.handler()
-                ),
-            )?,
-        })
-    }
-
-    fn prototype(&self) -> c::Tokens {
-        quote! {
-            static int $(&self.name)($(match self.mode {
-                Mode::Do => { struct sk_buff *skb, struct genl_info *info }
-                Mode::Dump => { struct sk_buff *skb, struct netlink_callback *cb }
-            }));
-        }
-    }
-
-    fn field(&self) -> Field {
-        Field::plain(self.mode.handler(), Value::Name(self.name.clone()))
-    }
-}
-
 struct Entry {
-    handlers: Vec<Handler>,
-    hooks: Vec<Ident>,
+    handlers: Handlers,
     fields: Vec<Field>,
 }
 
-fn refuse(place: impl Fn() -> String, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
-    match constructs.iter().find(|(_, present)| *present) {
-        Some((construct, _)) => Err(unsupported(place(), construct)),
-        None => Ok(()),
+impl Names for Entry {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        self.handlers.handlers().flat_map(Names::names)
     }
+}
+
+fn refuse(place: impl Fn() -> Place, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
+    first_present(constructs, |construct| unsupported(place(), construct))
 }
 
 const fn flag(x: OpFlag) -> &'static str {
@@ -165,18 +114,17 @@ fn joined<T: Copy>(xs: Option<&Vec<T>>, name: fn(T) -> &'static str) -> Option<V
     (!xs.is_empty()).then_some(Value::Joined(xs))
 }
 
-fn hook(op: &Operation<Strict>, key: &str, x: Option<&String>) -> Result<Option<Ident>, Error> {
-    x.map(|c| {
-        Ident::new(
-            format!("the `dump.{key}` of operation `{}`", op.name),
-            c.clone(),
-        )
-    })
-    .transpose()
+fn hook(
+    op: &Operation<Strict>,
+    key: &'static str,
+    x: Option<&String>,
+) -> Result<Option<Ident>, Error> {
+    x.map(|c| Ident::new(Place::Hook(key, op.name.clone()), c.clone()))
+        .transpose()
 }
 
 fn checked(op: &Operation<Strict>) -> Result<(), Error> {
-    let place = || format!("operation `{}`", op.name);
+    let place = || Place::Operation(op.name.clone());
 
     let hooked = op
         .r#do
@@ -213,7 +161,9 @@ fn checked(op: &Operation<Strict>) -> Result<(), Error> {
         .any(|x| *x == DontValidate::Dump);
 
     match requested && !skipped {
-        true => Err(Error::Unvalidated { place: place() }),
+        true => Err(Error::Unvalidated {
+            place: place().to_string(),
+        }),
         false => Ok(()),
     }
 }
@@ -223,15 +173,18 @@ struct Guards {
     resv_start_op: Option<Macro>,
 }
 
-fn guard(place: &str, x: Option<&String>) -> Result<Option<Macro>, Error> {
+fn guard(place: &Place, x: Option<&String>) -> Result<Option<Macro>, Error> {
     x.map(|x| Macro::new(place, x)).transpose()
 }
 
 fn guards(settings: &Settings) -> Result<Guards, Error> {
     Ok(Guards {
-        validate: guard("the validate guard", settings.validate_guard.as_ref())?,
+        validate: guard(
+            &Place::Setting("validate"),
+            settings.validate_guard.as_ref(),
+        )?,
         resv_start_op: guard(
-            "the resv_start_op guard",
+            &Place::Setting("resv_start_op"),
             settings.resv_start_op_guard.as_ref(),
         )?,
     })
@@ -250,7 +203,15 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
         .map(|_| Handler::new(x, op, Mode::Do))
         .transpose()?;
 
-    let dumpit = dump.map(|_| Handler::new(x, op, Mode::Dump)).transpose()?;
+    let dump = dump
+        .map(|_| {
+            Ok::<_, Error>(Dump {
+                handler: Handler::new(x, op, Mode::Dump)?,
+                start,
+                done,
+            })
+        })
+        .transpose()?;
 
     let validate = joined(op.dont_validate.as_ref(), validation).map(|value| Field {
         name: "validate",
@@ -260,28 +221,29 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
 
     let command = x
         .commands()
-        .name(format!("operation `{}`", op.name), &op.name)?;
+        .name(Place::Operation(op.name.clone()), &op.name)?;
+
+    let Some(handlers) = Handlers::new(doit, dump) else {
+        return Ok(None);
+    };
+
+    let dump = handlers.dump();
+    let named = |x: Option<&Ident>, name| x.map(|x| Field::plain(name, Value::Name(x.clone())));
 
     let fields = [
         Some(Field::plain("cmd", Value::Name(command))),
         joined(op.flags.as_ref(), flag).map(|x| Field::plain("flags", x)),
         validate,
-        doit.as_ref().map(Handler::field),
-        start.clone().map(|x| Field::plain("start", Value::Name(x))),
-        dumpit.as_ref().map(Handler::field),
-        done.clone().map(|x| Field::plain("done", Value::Name(x))),
+        handlers.doit().map(Handler::field),
+        named(dump.and_then(|x| x.start.as_ref()), "start"),
+        dump.map(|x| x.handler.field()),
+        named(dump.and_then(|x| x.done.as_ref()), "done"),
     ]
     .into_iter()
     .flatten()
     .collect();
 
-    let handlers: Vec<_> = doit.into_iter().chain(dumpit).collect();
-
-    Ok((!handlers.is_empty()).then_some(Entry {
-        handlers,
-        hooks: start.into_iter().chain(done).collect(),
-        fields,
-    }))
+    Ok(Some(Entry { handlers, fields }))
 }
 
 fn headers(x: &Family<'_>) -> Result<Vec<Include>, Error> {
@@ -307,58 +269,12 @@ fn table(name: &Ident, entries: &[Entry]) -> c::Tokens {
 
 fn macros(x: &Family<'_>) -> Result<[Ident; 2], Error> {
     let family = x.upper();
-    let place = || format!("the family `{}`", x.spec().name);
+    let place = || Place::Family(x.spec().name.clone());
 
     Ok([
         Ident::new(place(), format!("{family}_FAMILY_NAME"))?,
         Ident::new(place(), format!("{family}_FAMILY_VERSION"))?,
     ])
-}
-
-fn record(
-    x: &Family<'_>,
-    guards: Guards,
-    settings: &Settings,
-    [family_name, version]: [Ident; 2],
-    name: &Ident,
-    table: &Ident,
-) -> Result<c::Tokens, Error> {
-    let count = "the count of the operations";
-
-    byte(
-        count.to_owned(),
-        "`.resv_start_op`",
-        x.resolved
-            .operations()
-            .filter_map(|op| op.request)
-            .max()
-            .map_or(0, |n| i64::from(n) + 1),
-    )?;
-
-    let fields = [
-        Some(Field::plain("name", Value::Name(family_name))),
-        Some(Field::plain("version", Value::Name(version))),
-        Some(Field::plain("module", Value::Fixed("THIS_MODULE"))),
-        settings
-            .netnsok
-            .then(|| Field::plain("netnsok", Value::Fixed("true"))),
-        settings
-            .parallel_ops
-            .then(|| Field::plain("parallel_ops", Value::Fixed("true"))),
-        Some(Field::plain("ops", Value::Name(table.clone()))),
-        Some(Field::plain("n_ops", Value::Size(table.clone()))),
-        Some(Field {
-            name: "resv_start_op",
-            value: Value::Name(x.commands().count(count.to_owned())?),
-            guard: guards.resv_start_op,
-        }),
-    ];
-
-    Ok(quote! {
-        static struct genl_family $name = {
-            $(for field in fields.iter().flatten() join ($['\r']) => $field)
-        };
-    })
 }
 
 fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
@@ -372,10 +288,124 @@ fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
 
     match entries.is_empty() {
         true => Err(unsupported(
-            "operations".to_owned(),
+            Place::Operations,
             "a family header with no `do` or `dump`",
         )),
         false => Ok(entries),
+    }
+}
+
+struct Header<'x> {
+    family: &'x Family<'x>,
+    settings: &'x Settings,
+    guards: Guards,
+    macros: [Ident; 2],
+    uapi: Vec<Ident>,
+    guard: Ident,
+    headers: Vec<Include>,
+    policies: Vec<Policy>,
+    record: Ident,
+    table: Ident,
+    entries: Vec<Entry>,
+}
+
+impl Names for Header<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        let mut hooks = BTreeSet::new();
+
+        self.uapi
+            .iter()
+            .cloned()
+            .chain([self.guard.clone()])
+            .chain(self.policies.iter().flat_map(Names::names))
+            .chain([self.record.clone(), self.table.clone()])
+            .chain(self.entries.iter().flat_map(Names::names))
+            .chain(
+                self.entries
+                    .iter()
+                    .filter_map(|e| e.handlers.dump())
+                    .flat_map(Dump::hooks)
+                    .filter(move |x| hooks.insert(x.to_string()))
+                    .cloned(),
+            )
+    }
+}
+
+impl Header<'_> {
+    fn record(&self) -> Result<c::Tokens, Error> {
+        let x = self.family;
+        let [family_name, version] = &self.macros;
+        let count = Place::Count(Box::new(Place::Operations));
+
+        BYTE.check(
+            count.clone(),
+            "`.resv_start_op`",
+            x.resolved
+                .operations()
+                .filter_map(|op| op.request)
+                .max()
+                .map_or(0, |n| i64::from(n) + 1),
+        )?;
+
+        let fields = [
+            Some(Field::plain("name", Value::Name(family_name.clone()))),
+            Some(Field::plain("version", Value::Name(version.clone()))),
+            Some(Field::plain("module", Value::Fixed("THIS_MODULE"))),
+            self.settings
+                .netnsok
+                .then(|| Field::plain("netnsok", Value::Fixed("true"))),
+            self.settings
+                .parallel_ops
+                .then(|| Field::plain("parallel_ops", Value::Fixed("true"))),
+            Some(Field::plain("ops", Value::Name(self.table.clone()))),
+            Some(Field::plain("n_ops", Value::Size(self.table.clone()))),
+            Some(Field {
+                name: "resv_start_op",
+                value: Value::Name(x.commands().count(count)?),
+                guard: self.guards.resv_start_op.clone(),
+            }),
+        ];
+
+        Ok(quote! {
+            static struct genl_family $(&self.record) = {
+                $(for field in fields.iter().flatten() join ($['\r']) => $field)
+            };
+        })
+    }
+}
+
+impl family::Header for Header<'_> {
+    fn guard(&self) -> &Ident {
+        &self.guard
+    }
+
+    fn body(&self) -> Result<Vec<c::Tokens>, Error> {
+        let includes = quote! {
+            #include <net/genetlink.h>
+            #include <net/netlink.h>
+
+            #include <$(&self.family.header)>
+        };
+
+        let headers = (!self.headers.is_empty()).then(|| {
+            quote! {
+                $(for header in &self.headers join ($['\r']) => #include <$header>)
+            }
+        });
+
+        let handlers = self.entries.iter().flat_map(|e| e.handlers.handlers());
+
+        Ok([includes]
+            .into_iter()
+            .chain(headers)
+            .chain(self.policies.iter().map(Policy::render))
+            .chain([
+                quote!(static struct genl_family $(&self.record);),
+                quote!($(for handler in handlers join ($['\r']) => $(handler.prototype()))),
+                table(&self.table, &self.entries),
+                self.record()?,
+            ])
+            .collect())
     }
 }
 
@@ -385,7 +415,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let spec = x.spec();
 
     refuse(
-        || "the spec".to_owned(),
+        || Place::Spec,
         &[
             (
                 "`mcast-groups` in the family header",
@@ -405,69 +435,27 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let policies = policies(x)?;
     let family = lower(&spec.name);
 
-    let place = "the include guard of the family header";
-
-    let guard = Ident::new(place.to_owned(), format!("{}_NL_FAMILY_H", x.upper()))?
-        .behind(place.to_owned(), "_");
-
-    let record_name = Ident::new(
-        "the family record".to_owned(),
-        format!("{family}_nl_family"),
-    )?;
-
-    let table_name = Ident::new("the operation table".to_owned(), format!("{family}_nl_ops"))?;
-
-    let handlers = entries.iter().flat_map(|e| &e.handlers);
-
+    let guard = Family::guard(Place::FamilyGuard, format!("{}_NL_FAMILY_H", x.upper()))?;
+    let record = Ident::new(Place::Record, format!("{family}_nl_family"))?;
+    let table = Ident::new(Place::Table, format!("{family}_nl_ops"))?;
     let macros = macros(x)?;
 
-    let uapi = uapi::names(x).into_iter().flatten().chain(uapi::enums(x)?);
-
-    let mut hooks = BTreeSet::new();
-
-    unique(
-        macros
-            .iter()
-            .cloned()
-            .chain(uapi)
-            .chain([guard.clone()])
-            .chain(policies.iter().map(|p| p.name.clone()))
-            .chain([record_name.clone(), table_name.clone()])
-            .chain(handlers.clone().map(|h| h.name.clone()))
-            .chain(
-                entries
-                    .iter()
-                    .flat_map(|e| &e.hooks)
-                    .filter(|x| hooks.insert(x.to_string()))
-                    .cloned(),
-            ),
-    )?;
-
-    let includes = quote! {
-        #include <net/genetlink.h>
-        #include <net/netlink.h>
-
-        #include <$(&x.header)>
+    let uapi = match uapi::header(x, false) {
+        Ok(header) => header.names().collect(),
+        Err(_) => macros.iter().cloned().chain(uapi::enums(x)?).collect(),
     };
 
-    let headers = (!headers.is_empty()).then(|| {
-        quote! {
-            $(for header in &headers join ($['\r']) => #include <$header>)
-        }
-    });
-
-    let record = record(x, guards, settings, macros, &record_name, &table_name)?;
-
-    let blocks = [includes]
-        .into_iter()
-        .chain(headers)
-        .chain(policies.iter().map(Policy::render))
-        .chain([
-            quote!(static struct genl_family $(&record_name);),
-            quote!($(for handler in handlers join ($['\r']) => $(handler.prototype()))),
-            table(&table_name, &entries),
-            record,
-        ]);
-
-    x.file(&guard, blocks)
+    x.file(&Header {
+        family: x,
+        settings,
+        guards,
+        macros,
+        uapi,
+        guard,
+        headers,
+        policies,
+        record,
+        table,
+        entries,
+    })
 }
