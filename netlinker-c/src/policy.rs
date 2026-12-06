@@ -1,9 +1,9 @@
-mod nla;
+pub(crate) mod nla;
 
 use crate::{
     Error,
     family::{self, Bounds, Family, Mode, first_present, flags, lower, unsupported, upper},
-    nest::{self, Shape},
+    nest::{self, Nest, Shape},
     place::Place,
     print::{CLOSE, OPEN},
     text::{Ident, Include, Names},
@@ -15,9 +15,10 @@ use netlinker_build::{
     spec::{AttrType, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
 use nla::{Nla, scalar};
+use ordermap::OrderMap;
 use std::collections::BTreeSet;
 
-enum Bound {
+pub(crate) enum Bound {
     Int(i64),
     Name(Ident),
 }
@@ -31,7 +32,7 @@ impl FormatInto<C> for &Bound {
     }
 }
 
-enum Rule {
+pub(crate) enum Rule {
     Plain(Nla),
     Len(Nla, Bound),
     Nested(Ident),
@@ -57,6 +58,21 @@ impl FormatInto<C> for &Rule {
                 Rule::MinLen(len) => { NLA_POLICY_MIN_LEN($len) }
                 Rule::ExactLen(len) => { NLA_POLICY_EXACT_LEN($len) }
             })
+        }
+    }
+}
+
+impl Rule {
+    pub(crate) const fn nla(&self) -> Nla {
+        match self {
+            Self::Plain(x)
+            | Self::Len(x, _)
+            | Self::Mask(x, _)
+            | Self::Min(x, _)
+            | Self::Max(x, _)
+            | Self::Range(x, _, _) => *x,
+            Self::Nested(_) => Nla::Nested,
+            Self::MinLen(_) | Self::ExactLen(_) => Nla::Binary,
         }
     }
 }
@@ -267,7 +283,11 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
     )
 }
 
-fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>, Error> {
+pub(crate) fn entry(
+    x: &Family<'_>,
+    set: &str,
+    a: &Attr<'_, Strict>,
+) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
         place: Place::Attribute(set.to_owned(), a.spec.name.clone()),
@@ -360,14 +380,21 @@ fn filler(attributes: &[&Attr<'_, Strict>]) -> bool {
         .all(|a| matches!(Shape::new(a), Some(Shape::Filler)))
 }
 
-struct Request<'s> {
-    set: &'s Set<'s, Strict>,
+pub(crate) struct Request<'s> {
+    pub(crate) set: &'s Set<'s, Strict>,
+    pub(crate) operation: &'s str,
+    pub(crate) mode: Mode,
     name: Ident,
-    comment: (Ident, Mode),
-    attributes: Vec<&'s Attr<'s, Strict>>,
+    command: Ident,
+    pub(crate) attributes: Vec<&'s Attr<'s, Strict>>,
 }
 
-fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
+pub(crate) struct Requests<'s> {
+    pub(crate) operations: Vec<Request<'s>>,
+    pub(crate) nested: OrderMap<&'s str, Nest<'s>>,
+}
+
+fn operations<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     let family = lower(&x.spec().name);
     let commands = x.commands();
 
@@ -419,6 +446,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             out.push(Request {
                 set,
+                operation: &op.spec.name,
+                mode: *mode,
                 name: Ident::new(
                     Place::Request(*mode, op.spec.name.clone()),
                     match modes.len() {
@@ -426,7 +455,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                         _ => format!("{family}_{op_name}_{mode}_nl_policy"),
                     },
                 )?,
-                comment: (commands.name(place(), &op.spec.name)?, *mode),
+                command: commands.name(place(), &op.spec.name)?,
                 attributes,
             });
         }
@@ -435,37 +464,49 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     Ok(out)
 }
 
-pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
+pub(crate) fn requests<'s>(x: &'s Family<'s>) -> Result<Requests<'s>, Error> {
     uapi::enums(x)?;
 
-    let requests = requests(x)?;
+    let operations = operations(x)?;
 
-    let sets = nest::sets(
+    let nested = nest::sets(
         x,
-        requests
+        operations
             .iter()
             .flat_map(|r| r.attributes.iter().filter_map(|a| nest::nested(r.set, a))),
     )?;
 
-    let nested = sets.iter().map(|(name, nest)| {
-        let attributes: Vec<_> = nest.set.attributes().collect();
-
-        if filler(&attributes) {
+    for (name, nest) in &nested {
+        if filler(&nest.set.attributes().collect::<Vec<_>>()) {
             return Err(Error::EmptyNest {
                 attribute: nest.attribute.clone(),
                 set: (*name).to_owned(),
             });
         }
+    }
 
-        policy(x, nest.set, nested_name(x, name)?, None, attributes)
+    Ok(Requests { operations, nested })
+}
+
+pub(crate) fn policies(x: &Family<'_>) -> Result<Vec<Policy>, Error> {
+    let requests = requests(x)?;
+
+    let nested = requests.nested.iter().map(|(name, nest)| {
+        policy(
+            x,
+            nest.set,
+            nested_name(x, name)?,
+            None,
+            nest.set.attributes().collect(),
+        )
     });
 
-    let ops = requests.iter().map(|r| {
+    let ops = requests.operations.iter().map(|r| {
         policy(
             x,
             r.set,
             r.name.clone(),
-            Some(r.comment.clone()),
+            Some((r.command.clone(), r.mode)),
             r.attributes.clone(),
         )
     });

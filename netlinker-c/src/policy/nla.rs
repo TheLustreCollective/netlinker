@@ -3,7 +3,7 @@ use netlinker_build::spec::{AttrType, ByteOrder};
 use std::fmt;
 
 #[derive(Clone, Copy)]
-pub(super) enum Nla {
+pub(crate) enum Nla {
     Be16,
     Be32,
     U8,
@@ -23,7 +23,7 @@ pub(super) enum Nla {
 }
 
 impl Nla {
-    pub(super) const fn signed(self) -> bool {
+    pub(crate) const fn signed(self) -> bool {
         matches!(
             self,
             Self::S8 | Self::S16 | Self::S32 | Self::S64 | Self::Sint
@@ -64,7 +64,7 @@ impl FormatInto<C> for Nla {
     }
 }
 
-pub(super) const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<Nla> {
+pub(crate) const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<Nla> {
     match (x, order) {
         (AttrType::U16, Some(ByteOrder::BigEndian)) => Some(Nla::Be16),
         (AttrType::U32, Some(ByteOrder::BigEndian)) => Some(Nla::Be32),

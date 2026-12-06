@@ -1,11 +1,12 @@
-use crate::{Error, Source, family::Family, kernel, policy, uapi};
-use std::path::Path;
+use crate::{Error, Source, family::Family, kernel, policy, runtime, text::Include, uapi, user};
+use std::{borrow::Cow, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Uapi,
     Policy,
     Family,
+    User,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,7 @@ pub struct Builder {
     kernel_doc: bool,
     licence: Option<String>,
     kernel: kernel::Settings,
+    runtime_header: Cow<'static, str>,
 }
 
 pub const fn configure() -> Builder {
@@ -60,6 +62,7 @@ pub const fn configure() -> Builder {
         kernel_doc: false,
         licence: None,
         kernel: kernel::Settings::new(),
+        runtime_header: Cow::Borrowed("netlinker.h"),
     }
 }
 
@@ -113,6 +116,13 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub fn runtime_header(mut self, path: impl Into<String>) -> Self {
+        self.runtime_header = Cow::Owned(path.into());
+
+        self
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 
@@ -120,13 +130,15 @@ impl Builder {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
             Output::Policy => policy::render(&family),
             Output::Family => kernel::render(&family, &self.kernel),
+            Output::User => user::render(
+                &family,
+                &Include::setting("runtime_header", self.runtime_header.to_string())?,
+            ),
         }
     }
 
     pub fn write(&self, source: &Source, x: Output, path: impl AsRef<Path>) -> Result<(), Error> {
-        let path = path.as_ref();
-
-        std::fs::write(path, self.generate(source, x)?).map_err(io(path))
+        save(path.as_ref(), &self.generate(source, x)?)
     }
 
     pub fn check(
@@ -135,10 +147,28 @@ impl Builder {
         x: Output,
         path: impl AsRef<Path>,
     ) -> Result<Option<Difference>, Error> {
-        let path = path.as_ref();
-        let generated = self.generate(source, x)?;
-        let committed = std::fs::read_to_string(path).map_err(io(path))?;
-
-        Ok(compare(&committed, &generated))
+        against(path.as_ref(), &self.generate(source, x)?)
     }
+
+    pub fn runtime(&self) -> Result<String, Error> {
+        runtime::render(self.licence.as_deref())
+    }
+
+    pub fn write_runtime(&self, path: impl AsRef<Path>) -> Result<(), Error> {
+        save(path.as_ref(), &self.runtime()?)
+    }
+
+    pub fn check_runtime(&self, path: impl AsRef<Path>) -> Result<Option<Difference>, Error> {
+        against(path.as_ref(), &self.runtime()?)
+    }
+}
+
+fn save(path: &Path, text: &str) -> Result<(), Error> {
+    std::fs::write(path, text).map_err(io(path))
+}
+
+fn against(path: &Path, generated: &str) -> Result<Option<Difference>, Error> {
+    let committed = std::fs::read_to_string(path).map_err(io(path))?;
+
+    Ok(compare(&committed, generated))
 }

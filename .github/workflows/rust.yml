@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -102,6 +105,33 @@ jobs:
       - run: cargo run --example roundtrip
       - run: cargo run --example capture
       - run: cargo run --example families
+  libnl3:
+    name: libnl3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: taiki-e/install-action@nextest
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
+      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only
+  kernel_module:
+    name: Kernel Module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes "linux-headers-$(uname -r)"
+      - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/module"
+      - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          netlinker-c/tests/module/tally.yaml
+          --uapi "$RUNNER_TEMP/module/include/linux/tally.h"
+          --policy "$RUNNER_TEMP/module/include/tally/policy.h"
+          --family "$RUNNER_TEMP/module/include/tally/family.h"
+      - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
   cargo_msrv:
     name: Cargo MSRV
     runs-on: ubuntu-latest

@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+name: nlctrl
+doc: The control family, which tells each generic netlink family.
+protocol: genetlink
+attribute-sets:
+  - name: family
+    doc: The attributes of one family.
+    attributes:
+      - { name: id, type: u16 }
+      - { name: name, type: string }
+      - { name: version, type: u32 }
+      - { name: header-size, type: u32 }
+      - { name: max-attribute, type: u32 }
+      - { name: operations, type: binary }
+      - { name: groups, type: binary }
+      - { name: policy, type: binary }
+      - { name: operation-policy, type: binary }
+      - { name: operation, type: binary }
+operations:
+  list:
+    - name: new-family
+      doc: The kernel takes no request with this command.
+      do: {}
+    - name: del-family
+      doc: The kernel takes no request with this command.
+      do: {}
+    - name: get-family
+      doc: Get one family, or dump each family.
+      attribute-set: family
+      do:
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id, name, version ]
+      dump:
+        reply:
+          attributes: [ id, name, version ]
