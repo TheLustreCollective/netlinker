@@ -11,7 +11,7 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, ByteOrder, Checks, DefinitionType, Literal, Strict, SubOperation},
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 enum Bound {
     Int(i64),
@@ -27,14 +27,76 @@ impl FormatInto<C> for &Bound {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Nla {
+    Be16,
+    Be32,
+    U8,
+    U16,
+    U32,
+    U64,
+    Uint,
+    S8,
+    S16,
+    S32,
+    S64,
+    Sint,
+    NulString,
+    Binary,
+    Flag,
+    Nested,
+}
+
+impl Nla {
+    const fn signed(self) -> bool {
+        matches!(
+            self,
+            Self::S8 | Self::S16 | Self::S32 | Self::S64 | Self::Sint
+        )
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Be16 => "NLA_BE16",
+            Self::Be32 => "NLA_BE32",
+            Self::U8 => "NLA_U8",
+            Self::U16 => "NLA_U16",
+            Self::U32 => "NLA_U32",
+            Self::U64 => "NLA_U64",
+            Self::Uint => "NLA_UINT",
+            Self::S8 => "NLA_S8",
+            Self::S16 => "NLA_S16",
+            Self::S32 => "NLA_S32",
+            Self::S64 => "NLA_S64",
+            Self::Sint => "NLA_SINT",
+            Self::NulString => "NLA_NUL_STRING",
+            Self::Binary => "NLA_BINARY",
+            Self::Flag => "NLA_FLAG",
+            Self::Nested => "NLA_NESTED",
+        }
+    }
+}
+
+impl fmt::Display for Nla {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl FormatInto<C> for Nla {
+    fn format_into(self, tokens: &mut c::Tokens) {
+        tokens.append(self.to_string());
+    }
+}
+
 enum Rule {
-    Plain(&'static str),
-    Len(&'static str, Bound),
+    Plain(Nla),
+    Len(Nla, Bound),
     Nested(Ident),
-    Mask(&'static str, i64),
-    Min(&'static str, Bound),
-    Max(&'static str, Bound),
-    Range(&'static str, Bound, Bound),
+    Mask(Nla, i64),
+    Min(Nla, Bound),
+    Max(Nla, Bound),
+    Range(Nla, Bound, Bound),
     MinLen(Bound),
     ExactLen(Bound),
 }
@@ -147,15 +209,15 @@ impl Check<'_> {
         }
     }
 
-    fn integer(&self, nla: &'static str, signed: bool, checks: &Checks) -> Result<Rule, Error> {
+    fn integer(&self, nla: Nla, checks: &Checks) -> Result<Rule, Error> {
         self.forbid(&[
             ("min-len", checks.min_len.is_some()),
             ("max-len", checks.max_len.is_some()),
             ("exact-len", checks.exact_len.is_some()),
-            ("flags-mask", signed && checks.flags_mask.is_some()),
+            ("flags-mask", nla.signed() && checks.flags_mask.is_some()),
         ])?;
 
-        let bounds = match signed {
+        let bounds = match nla.signed() {
             true => &SIGNED,
             false => &UNSIGNED,
         };
@@ -199,8 +261,8 @@ impl Check<'_> {
         ])?;
 
         Ok(match self.length("max-len", checks.max_len.as_ref())? {
-            Some(len) => Rule::Len("NLA_NUL_STRING", len),
-            None => Rule::Plain("NLA_NUL_STRING"),
+            Some(len) => Rule::Len(Nla::NulString, len),
+            None => Rule::Plain(Nla::NulString),
         })
     }
 
@@ -221,10 +283,10 @@ impl Check<'_> {
                 self.place.clone(),
                 "`exact-len` with `min-len` or `max-len`",
             )),
-            (None, None, None) => Ok(Rule::Plain("NLA_BINARY")),
-            (None, None, Some(max)) => Ok(Rule::Len("NLA_BINARY", max)),
+            (None, None, None) => Ok(Rule::Plain(Nla::Binary)),
+            (None, None, Some(max)) => Ok(Rule::Len(Nla::Binary, max)),
             (None, Some(min), None) => Ok(Rule::MinLen(min)),
-            (None, Some(min), Some(max)) => Ok(Rule::Range("NLA_BINARY", min, max)),
+            (None, Some(min), Some(max)) => Ok(Rule::Range(Nla::Binary, min, max)),
         }
     }
 
@@ -250,21 +312,21 @@ const NO_CHECKS: Checks = Checks {
     unterminated_ok: None,
 };
 
-const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<(&'static str, bool)> {
+const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<Nla> {
     match (x, order) {
-        (AttrType::U16, Some(ByteOrder::BigEndian)) => Some(("NLA_BE16", false)),
-        (AttrType::U32, Some(ByteOrder::BigEndian)) => Some(("NLA_BE32", false)),
+        (AttrType::U16, Some(ByteOrder::BigEndian)) => Some(Nla::Be16),
+        (AttrType::U32, Some(ByteOrder::BigEndian)) => Some(Nla::Be32),
         (_, Some(_)) => None,
-        (AttrType::U8, None) => Some(("NLA_U8", false)),
-        (AttrType::U16, None) => Some(("NLA_U16", false)),
-        (AttrType::U32, None) => Some(("NLA_U32", false)),
-        (AttrType::U64, None) => Some(("NLA_U64", false)),
-        (AttrType::Uint, None) => Some(("NLA_UINT", false)),
-        (AttrType::S8, None) => Some(("NLA_S8", true)),
-        (AttrType::S16, None) => Some(("NLA_S16", true)),
-        (AttrType::S32, None) => Some(("NLA_S32", true)),
-        (AttrType::S64, None) => Some(("NLA_S64", true)),
-        (AttrType::Sint, None) => Some(("NLA_SINT", true)),
+        (AttrType::U8, None) => Some(Nla::U8),
+        (AttrType::U16, None) => Some(Nla::U16),
+        (AttrType::U32, None) => Some(Nla::U32),
+        (AttrType::U64, None) => Some(Nla::U64),
+        (AttrType::Uint, None) => Some(Nla::Uint),
+        (AttrType::S8, None) => Some(Nla::S8),
+        (AttrType::S16, None) => Some(Nla::S16),
+        (AttrType::S32, None) => Some(Nla::S32),
+        (AttrType::S64, None) => Some(Nla::S64),
+        (AttrType::Sint, None) => Some(Nla::Sint),
         (_, None) => None,
     }
 }
@@ -296,13 +358,13 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>
 
             match nested {
                 Some(nested) => Rule::Nested(nested_name(x, nested)?),
-                None => Rule::Plain("NLA_NESTED"),
+                None => Rule::Plain(Nla::Nested),
             }
         }
         Shape::Other(AttrType::Flag) => {
             check.any(checks)?;
 
-            Rule::Plain("NLA_FLAG")
+            Rule::Plain(Nla::Flag)
         }
         Shape::Other(AttrType::String) => check.string(checks)?,
         Shape::Other(AttrType::Binary) => check.binary(checks)?,
@@ -310,10 +372,10 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>
             return Err(unsupported(check.place, "this attribute type in a policy"));
         }
         Shape::Other(ty) => {
-            let (nla, signed) = scalar(ty, order)
+            let nla = scalar(ty, order)
                 .ok_or_else(|| unsupported(check.place.clone(), "this `byte-order`"))?;
 
-            check.integer(nla, signed, checks)?
+            check.integer(nla, checks)?
         }
     };
 
