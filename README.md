@@ -130,10 +130,13 @@ that is not required.
 
 ## Releasing
 
-`netlinker`, `netlinker-build` and `netlinker-c` share the version in
-`[workspace.package]` of the root `Cargo.toml`. A merged pull request that
-changes it (with `Cargo.lock`) publishes the three crates, and [`release.yml`](.github/workflows/release.yml) makes
-the tags and the GitHub release.
+`netlinker`, `netlinker-build` and `netlinker-c` share one version. A release
+changes two lines of the root `Cargo.toml`: `version` in `[workspace.package]`
+and the `netlinker-build` line in `[workspace.dependencies]`, which holds the
+same number with `=`. A merged pull request that changes them (with
+`Cargo.lock`) publishes the three crates, and
+[`release.yml`](.github/workflows/release.yml) makes the tags and the GitHub
+release.
 
 ## License
 

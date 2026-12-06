@@ -48,12 +48,9 @@ one carries a lifetime.
 
 ## In a build script
 
-```toml
-[dependencies]
-netlinker = "0.2"
-
-[build-dependencies]
-netlinker-build = "0.2"
+```sh
+cargo add netlinker
+cargo add --build netlinker-build
 ```
 
 The generated code calls `netlinker`, so give the two crates the same version.
