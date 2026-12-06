@@ -20,24 +20,24 @@ type of Linux 6.2. `NLA_UINT`, `NLA_SINT` and
 
 ## Why not the kernel generator
 
-The Linux tree has a generator for these specs,
+The Linux tree already has a generator for these specs,
 `tools/net/ynl/pyynl/ynl_gen_c.py`, and code in that tree should use it. This
 crate exists for two reasons.
 
-The main reason is streaming. A dump can have many thousands of messages. The
-user library of the kernel generator reads a dump to its end and gives the
-caller the full reply as one list, so the memory of the caller grows with the
-reply. The C readers of this crate call a function for each message when it
-arrives: memory use stays constant, and the caller can stop at any message.
+The main reason is streaming. A dump can run to many thousands of messages. The
+kernel generator's user library reads the whole dump and hands the caller one
+list, so the caller's memory grows with the reply. The C readers from this
+crate call a function for each message as it arrives. Memory use stays flat,
+and the caller can stop at any message.
 
-The second reason is older kernels. Kernel code that is built out of the tree
-must compile for a range of kernel versions. For a spec of the plain
-`genetlink` level the kernel generator writes `struct genl_split_ops`, which
-Linux 6.2 added. This crate writes a `genl_ops` table and can put an `#ifdef`
-guard on the fields that older kernels do not have.
+The other reason is older kernels. Out-of-tree kernel code has to compile
+against a range of kernel versions. For a plain `genetlink` spec the kernel
+generator writes `struct genl_split_ops`, which Linux 6.2 added. This crate
+writes a `genl_ops` table, and it can put an `#ifdef` guard around the fields
+that older kernels lack.
 
-The spec format is the format of the kernel with no additions, so one spec can
-go through the two generators.
+The spec format is the kernel's, with nothing added, so the same spec works
+with both generators.
 
 ## The uAPI header
 
