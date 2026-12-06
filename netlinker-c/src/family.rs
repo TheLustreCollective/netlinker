@@ -3,7 +3,7 @@ use crate::{
     place::Place,
     plain,
     print::{CLOSE, OPEN, print},
-    text::{Ident, Include, Line, Spdx},
+    text::{Ident, Include, Line, Names, Spdx, unique},
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
@@ -31,6 +31,12 @@ impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.key())
     }
+}
+
+pub(crate) trait Header: Names {
+    fn guard(&self) -> &Ident;
+
+    fn body(&self) -> Result<Vec<c::Tokens>, Error>;
 }
 
 pub(crate) struct Family<'s> {
@@ -155,11 +161,16 @@ impl<'s> Family<'s> {
         })
     }
 
-    pub(crate) fn file(
-        &self,
-        guard: &Ident,
-        blocks: impl IntoIterator<Item = c::Tokens>,
-    ) -> Result<String, Error> {
+    pub(crate) fn guard(place: Place, name: String) -> Result<Ident, Error> {
+        Ok(Ident::new(place.clone(), name)?.behind(place, "_"))
+    }
+
+    pub(crate) fn file(&self, header: &impl Header) -> Result<String, Error> {
+        unique(header.names())?;
+
+        let guard = header.guard();
+        let blocks = header.body()?;
+
         print(&quote! {
             $(if let Some(x) = &self.licence => $OPEN SPDX-License-Identifier: $x $CLOSE)
             $OPEN Generated from $(&self.path) by netlinker-c. Do not edit. $CLOSE

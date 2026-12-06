@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Bounds, Family, Prefix, flags, lower, unsupported, upper, values},
+    family::{self, Bounds, Family, Prefix, flags, lower, unsupported, upper, values},
     place::Place,
     print::TAB,
     text::{Doc, Ident, Names, Quoted, unique},
@@ -21,11 +21,9 @@ struct Max {
 
 impl Max {
     fn new(prefix: &Prefix, place: &Place) -> Result<Self, Error> {
-        let max = prefix.max(Place::Max(Box::new(place.clone())))?;
-
         Ok(Self {
-            count: max.behind(Place::Count(Box::new(place.clone())), "__"),
-            max,
+            max: prefix.max(Place::Max(Box::new(place.clone())))?,
+            count: prefix.count(Place::Count(Box::new(place.clone())))?,
         })
     }
 }
@@ -358,6 +356,7 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
 }
 
 pub(crate) struct Header<'s> {
+    kernel_doc: bool,
     guard: Ident,
     head: Block<'s>,
     definitions: Vec<Block<'s>>,
@@ -374,7 +373,22 @@ impl Names for Header<'_> {
     }
 }
 
-pub(crate) fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
+impl family::Header for Header<'_> {
+    fn guard(&self) -> &Ident {
+        &self.guard
+    }
+
+    fn body(&self) -> Result<Vec<c::Tokens>, Error> {
+        Ok([&self.head]
+            .into_iter()
+            .chain(&self.definitions)
+            .map(|block| block.render(self.kernel_doc))
+            .chain(self.enums.iter().map(|x| x.render(self.kernel_doc)))
+            .collect())
+    }
+}
+
+pub(crate) fn header<'s>(x: &'s Family<'s>, kernel_doc: bool) -> Result<Header<'s>, Error> {
     let family = x.upper();
     let place = || Place::Family(x.spec().name.clone());
 
@@ -400,10 +414,12 @@ pub(crate) fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let commands = commands(x, Detail::Header)?;
     let sets = sets(x, Detail::Header).collect::<Result<Vec<_>, Error>>()?;
 
-    let guard = Place::UapiGuard(x.header.to_string());
-
     let header = Header {
-        guard: Ident::new(guard.clone(), format!("UAPI_{}", x.header.guard()))?.behind(guard, "_"),
+        kernel_doc,
+        guard: Family::guard(
+            Place::UapiGuard(x.header.to_string()),
+            format!("UAPI_{}", x.header.guard()),
+        )?,
         head,
         definitions,
         enums: sets.into_iter().chain([commands]).collect(),
@@ -438,14 +454,5 @@ pub(crate) fn enums(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
 }
 
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
-    let header = header(x)?;
-
-    x.file(
-        &header.guard,
-        [&header.head]
-            .into_iter()
-            .chain(&header.definitions)
-            .map(|block| block.render(kernel_doc))
-            .chain(header.enums.iter().map(|x| x.render(kernel_doc))),
-    )
+    x.file(&header(x, kernel_doc)?)
 }
