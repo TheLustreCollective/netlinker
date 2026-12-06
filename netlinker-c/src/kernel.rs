@@ -3,6 +3,7 @@ use crate::{
     family::{Family, byte, lower, unsupported},
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
+    uapi,
 };
 use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
 use std::collections::BTreeSet;
@@ -425,11 +426,17 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let handlers = entries.iter().flat_map(|e| &e.handlers);
 
+    let mut defined = BTreeSet::new();
+
+    let uapi = uapi::names(x)
+        .into_iter()
+        .flatten()
+        .filter(|x| defined.insert(x.to_string()));
+
     let mut hooks = BTreeSet::new();
 
     unique(
-        [guard.clone()]
-            .into_iter()
+        uapi.chain([guard.clone()])
             .chain(policies.iter().map(|p| p.name.clone()))
             .chain([record_name.clone(), table_name.clone()])
             .chain(handlers.clone().map(|h| h.name.clone()))

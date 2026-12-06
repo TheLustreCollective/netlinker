@@ -429,6 +429,14 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     Ok(header)
 }
 
+pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
+    let header = header(x)?;
+
+    let tags = header.blocks.iter().filter_map(Block::tag);
+
+    Ok(header.names().into_iter().chain(tags).collect())
+}
+
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {
     let header = header(x)?;
 

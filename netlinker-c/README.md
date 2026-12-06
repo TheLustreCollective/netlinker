@@ -103,7 +103,10 @@ The family header refuses, with an error that names the place: `pre` or
 `dump`. The other outputs accept these keys. A `pre` or `post` name that is
 equal to a name that the family header defines (its include guard, a policy,
 the record, the table or a handler) is an error that names both places; several
-operations can share one `pre` or `post` function.
+operations can share one `pre` or `post` function. The check also takes each
+name of the uAPI header of the spec (its include guard, each macro, each enum
+constant and each enum tag) when the generator can write that header. A macro
+of a kernel header, for example `current` or `NULL`, is not checked.
 
 The hand-written kernel file still does this:
 
