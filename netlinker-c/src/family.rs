@@ -8,6 +8,28 @@ use netlinker_build::{
     resolve::{Resolved, Set},
     spec::{AttrSet, Definition, Entry, Spec, Strict},
 };
+use std::fmt;
+
+#[derive(Clone, Copy, Debug)]
+pub enum Mode {
+    Do,
+    Dump,
+}
+
+impl Mode {
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Do => "do",
+            Self::Dump => "dump",
+        }
+    }
+}
+
+impl fmt::Display for Mode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.key())
+    }
+}
 
 pub(crate) struct Family<'s> {
     source: &'s Source,

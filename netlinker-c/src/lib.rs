@@ -15,5 +15,6 @@ mod uapi;
 pub use crate::{
     builder::{Builder, Difference, Output, compare, configure},
     error::Error,
+    family::Mode,
     source::Source,
 };

@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{BYTE, Family, first_present, lower, unsupported},
+    family::{BYTE, Family, Mode, first_present, lower, unsupported},
     policy::{Policy, policies},
     text::{Ident, Include, Macro, unique},
     uapi,
@@ -74,20 +74,7 @@ impl FormatInto<C> for &Field {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Mode {
-    Do,
-    Dump,
-}
-
 impl Mode {
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Do => "do",
-            Self::Dump => "dump",
-        }
-    }
-
     const fn handler(self) -> &'static str {
         match self {
             Self::Do => "doit",

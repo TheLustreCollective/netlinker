@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Bounds, Family, first_present, flags, lower, unsupported, upper},
+    family::{Bounds, Family, Mode, first_present, flags, lower, unsupported, upper},
     nest::{self, Shape},
     print::{CLOSE, OPEN},
     text::{Ident, unique},
@@ -59,7 +59,7 @@ impl FormatInto<C> for &Rule {
 
 pub(crate) struct Policy {
     pub(crate) name: Ident,
-    comment: Option<(Ident, &'static str)>,
+    comment: Option<(Ident, Mode)>,
     max: Ident,
     entries: Vec<(Ident, Rule)>,
 }
@@ -67,7 +67,7 @@ pub(crate) struct Policy {
 impl Policy {
     pub(crate) fn render(&self) -> c::Tokens {
         quote! {
-            $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(*mode) $CLOSE)
+            $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(mode.key()) $CLOSE)
             static const struct nla_policy $(&self.name)[$(&self.max) + 1] = {
                 $(for (attribute, rule) in &self.entries join ($['\r']) => [$attribute] = $rule,)
             };
@@ -324,7 +324,7 @@ fn policy<'s>(
     x: &Family<'s>,
     set: &Set<'s, Strict>,
     name: Ident,
-    comment: Option<(Ident, &'static str)>,
+    comment: Option<(Ident, Mode)>,
     attributes: Vec<&Attr<'s, Strict>>,
 ) -> Result<Policy, Error> {
     let prefix = x.prefix(set.spec);
@@ -350,7 +350,7 @@ fn policy<'s>(
     })
 }
 
-fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), Error> {
+fn repeated(place: String, mode: Mode, names: &[String]) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
 
     match names.iter().find(|x| !seen.insert(x.as_str())) {
@@ -372,7 +372,7 @@ fn filler(attributes: &[&Attr<'_, Strict>]) -> bool {
 struct Request<'s> {
     set: &'s Set<'s, Strict>,
     name: Ident,
-    comment: (Ident, &'static str),
+    comment: (Ident, Mode),
     attributes: Vec<&'s Attr<'s, Strict>>,
 }
 
@@ -383,8 +383,8 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
     let mut out = vec![];
 
     for op in x.resolved.operations() {
-        let modes: Vec<(&'static str, &Vec<String>)> =
-            [("do", &op.spec.r#do), ("dump", &op.spec.dump)]
+        let modes: Vec<(Mode, &Vec<String>)> =
+            [(Mode::Do, &op.spec.r#do), (Mode::Dump, &op.spec.dump)]
                 .into_iter()
                 .filter_map(|(mode, x): (_, &Option<SubOperation>)| {
                     let names = x.as_ref()?.request.as_ref()?.attributes.as_ref()?;
@@ -404,7 +404,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
 
             let set = x.set(set_name)?;
 
-            repeated(place(), mode, names)?;
+            repeated(place(), *mode, names)?;
 
             let attributes = names
                 .iter()
@@ -420,7 +420,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
             if filler(&attributes) {
                 return Err(Error::Filler {
                     place: place(),
-                    mode,
+                    mode: *mode,
                 });
             }
 
@@ -435,7 +435,7 @@ fn requests<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
                         _ => format!("{family}_{op_name}_{mode}_nl_policy"),
                     },
                 )?,
-                comment: (commands.name(place(), &op.spec.name)?, mode),
+                comment: (commands.name(place(), &op.spec.name)?, *mode),
                 attributes,
             });
         }

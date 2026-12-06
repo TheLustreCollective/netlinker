@@ -1,3 +1,5 @@
+use crate::family::Mode;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -59,13 +61,13 @@ pub enum Error {
     #[error("{place}: the `{mode}` request names the attribute `{attribute}` more than one time")]
     Repeated {
         place: String,
-        mode: &'static str,
+        mode: Mode,
         attribute: String,
     },
     #[error(
         "{place}: the `{mode}` request has only `pad` and `unused` attributes, so its policy is empty; remove these attributes from the request"
     )]
-    Filler { place: String, mode: &'static str },
+    Filler { place: String, mode: Mode },
     #[error(
         "attribute `{attribute}` nests the attribute set `{set}`, but the set has no attribute other than `pad` and `unused`, so its policy is empty; give the set another attribute"
     )]
