@@ -4,7 +4,10 @@ use crate::{
     place::Place,
     policy::nla::Nla,
     text::{Ident, Names},
-    user::attribute::{Attribute, Slot, Type, presence},
+    user::{
+        attribute::{Attribute, Slot, Type, presence},
+        stem,
+    },
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
@@ -28,7 +31,7 @@ struct Field {
 }
 
 impl Field {
-    fn new(family: &str, place: Place, attribute: Box<Attribute>) -> Result<Self, Error> {
+    fn new(x: &Family<'_>, place: Place, attribute: Box<Attribute>) -> Result<Self, Error> {
         let put = match (attribute.nla(), &attribute.nested) {
             (
                 Nla::U8
@@ -49,8 +52,8 @@ impl Field {
             (Nla::NulString, _) => Put::String,
             (Nla::Binary, _) => Put::Binary,
             (Nla::Nested, Some(set)) => Put::Nest {
-                tag: Ident::new(place.clone(), format!("{family}_nl_{set}_req"))?,
-                nest: Ident::new(place, format!("{family}_nl_{set}_nest"))?,
+                tag: Ident::new(place.clone(), format!("{}_req", stem(x, set)))?,
+                nest: Ident::new(place, format!("{}_nest", stem(x, set)))?,
             },
             (Nla::Nested, None) => {
                 return Err(unsupported(
@@ -135,15 +138,13 @@ impl Request {
         attributes: impl IntoIterator<Item = &'a Attr<'s, Strict>>,
         nested: bool,
     ) -> Result<Self, Error> {
-        let family = lower(&x.spec().name);
-
         let mut fields = vec![];
 
         for a in attributes {
             if let Slot::Attribute(attribute) = Attribute::slot(x, set, a)? {
                 let place = Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
-                fields.push(Field::new(&family, place, attribute)?);
+                fields.push(Field::new(x, place, attribute)?);
             }
         }
 
@@ -163,7 +164,7 @@ impl Request {
         name: &str,
         set: &Set<'s, Strict>,
     ) -> Result<Self, Error> {
-        let stem = format!("{}_nl_{}", lower(&x.spec().name), lower(name));
+        let stem = stem(x, name);
 
         Self::new(
             x,
@@ -188,6 +189,10 @@ impl Request {
 
     pub(super) const fn tag(&self) -> &Ident {
         &self.tag
+    }
+
+    pub(super) const fn put(&self) -> &Ident {
+        &self.put
     }
 
     pub(super) fn render(&self) -> c::Tokens {

@@ -12,7 +12,7 @@ use netlinker_build::{
 };
 use std::fmt;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Do,
     Dump,

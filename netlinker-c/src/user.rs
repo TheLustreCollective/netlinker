@@ -1,4 +1,5 @@
 mod attribute;
+mod call;
 mod reply;
 mod request;
 
@@ -11,6 +12,7 @@ use crate::{
     text::{Ident, Include, Names, unique},
     uapi,
 };
+use call::Call;
 use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{Operation, Strict, SubOperation};
 use reply::Reply;
@@ -23,6 +25,7 @@ pub(crate) struct Header<'x> {
     taken: Vec<Ident>,
     requests: Vec<Request>,
     replies: Vec<Reply>,
+    calls: Vec<Call>,
 }
 
 impl Names for Header<'_> {
@@ -32,6 +35,7 @@ impl Names for Header<'_> {
             .chain(self.taken.iter().cloned())
             .chain(self.requests.iter().flat_map(Names::names))
             .chain(self.replies.iter().flat_map(Names::names))
+            .chain(self.calls.iter().flat_map(Names::names))
     }
 }
 
@@ -47,6 +51,7 @@ impl family::Header for Header<'_> {
             #include <stdint.h>
             #include <string.h>
 
+            #include <linux/netlink.h>
             #include <netlink/attr.h>
             #include <netlink/msg.h>
 
@@ -58,6 +63,7 @@ impl family::Header for Header<'_> {
             .into_iter()
             .chain(self.requests.iter().map(Request::render))
             .chain(self.replies.iter().map(Reply::render))
+            .chain(self.calls.iter().map(Call::render))
             .collect())
     }
 }
@@ -78,6 +84,10 @@ fn replied(x: &SubOperation) -> bool {
         .as_ref()
         .and_then(|x| x.attributes.as_ref())
         .is_some_and(|names| !names.is_empty())
+}
+
+fn stem(x: &Family<'_>, set: &str) -> String {
+    format!("{}_nl_{}", lower(&x.spec().name), lower(set))
 }
 
 fn roots<'s>(x: &'s Family<'s>) -> Result<Vec<(String, &'s String)>, Error> {
@@ -116,30 +126,52 @@ pub(crate) fn render(x: &Family<'_>, runtime: &Include) -> Result<String, Error>
     )?;
 
     let uapi = uapi::header(x, false)?;
-    let family = lower(&x.spec().name);
     let requested = policy::requests(x)?;
 
-    let requests = requested
+    let nested = requested
         .nested
         .iter()
         .map(|(name, nest)| Request::nested(x, name, nest.set))
-        .chain(
-            requested
-                .operations
-                .iter()
-                .map(|r| Request::operation(x, (r.operation, r.mode), r.set, &r.attributes)),
-        )
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    let operations = requested
+        .operations
+        .iter()
+        .map(|r| {
+            let request = Request::operation(x, (r.operation, r.mode), r.set, &r.attributes)?;
+
+            Ok(((r.operation, r.mode), request))
+        })
         .collect::<Result<Vec<_>, Error>>()?;
 
     let replies = nest::sets(x, roots(x)?)?
         .into_iter()
-        .map(|(name, nest)| Reply::new(x, format!("{family}_nl_{}", lower(name)), nest.set))
+        .map(|(name, nest)| Reply::new(x, stem(x, name), nest.set))
         .collect::<Result<Vec<_>, Error>>()?;
+
+    let calls = x
+        .resolved
+        .operations()
+        .map(|op| {
+            Call::new(x, op.spec, |mode| {
+                operations
+                    .iter()
+                    .find(|(key, _)| *key == (op.spec.name.as_str(), mode))
+                    .map(|(_, request)| request)
+            })
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    let requests: Vec<Request> = nested
+        .into_iter()
+        .chain(operations.into_iter().map(|(_, request)| request))
+        .collect();
 
     unique(
         uapi.tags()
             .chain(requests.iter().map(|x| x.tag().clone()))
-            .chain(replies.iter().map(|x| x.tag().clone())),
+            .chain(replies.iter().map(|x| x.tag().clone()))
+            .chain(calls.iter().filter_map(|x| x.tag().cloned())),
     )?;
 
     x.file(&Header {
@@ -149,5 +181,6 @@ pub(crate) fn render(x: &Family<'_>, runtime: &Include) -> Result<String, Error>
         taken: uapi.names().collect(),
         requests,
         replies,
+        calls,
     })
 }

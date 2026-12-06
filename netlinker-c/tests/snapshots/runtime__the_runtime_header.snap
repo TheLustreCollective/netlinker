@@ -346,6 +346,14 @@ static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg
 	return st.interrupted ? -EINTR : 0;
 }
 
+static inline int netlinker_drop(struct nl_msg *msg, struct netlinker_error *e)
+{
+	memset(e, 0, sizeof(*e));
+	nlmsg_free(msg);
+
+	return -EMSGSIZE;
+}
+
 static inline int netlinker_walk(const struct nlattr *a, int rest, netlinker_attr_fn *each,
 				 void *out)
 {

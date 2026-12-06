@@ -13,6 +13,7 @@ expression: "configure().generate(&source, Output::User).unwrap()"
 #include <stdint.h>
 #include <string.h>
 
+#include <linux/netlink.h>
 #include <netlink/attr.h>
 #include <netlink/msg.h>
 
@@ -509,6 +510,63 @@ static inline int reader_nl_item_tags_next(struct netlinker_cursor *c, uint32_t 
 		return 0;
 
 	return netlinker_fixed(a, out, sizeof((*out))) < 0 ? -EPROTO : 1;
+}
+
+typedef int reader_nl_get_fn(const struct reader_nl_item *x, void *arg);
+
+struct reader_nl_get_call {
+	reader_nl_get_fn *fn;
+	void *arg;
+};
+
+static inline int reader_nl_get_each(struct nlmsghdr *h, void *arg)
+{
+	const struct reader_nl_get_call *call = arg;
+	struct reader_nl_item x;
+
+	if (reader_nl_item_parse(h, &x) < 0)
+		return -EPROTO;
+
+	return call->fn(&x, call->arg);
+}
+
+static inline int reader_nl_get_do(struct netlinker_sock *s, int family, const struct reader_nl_get_do_req *req, reader_nl_get_fn *fn, void *arg, struct netlinker_error *e)
+{
+	struct reader_nl_get_call call = { fn, arg };
+	struct nl_msg *m = netlinker_message(family, READER_CMD_GET, READER_FAMILY_VERSION, 0);
+
+	if (m && reader_nl_get_do_put(m, req) < 0)
+		return netlinker_drop(m, e);
+
+	return netlinker_request(s, m, reader_nl_get_each, &call, e);
+}
+
+static inline int reader_nl_get_dump(struct netlinker_sock *s, int family, const struct reader_nl_get_dump_req *req, reader_nl_get_fn *fn, void *arg, struct netlinker_error *e)
+{
+	struct reader_nl_get_call call = { fn, arg };
+	struct nl_msg *m = netlinker_message(family, READER_CMD_GET, READER_FAMILY_VERSION, NLM_F_DUMP);
+
+	if (m && reader_nl_get_dump_put(m, req) < 0)
+		return netlinker_drop(m, e);
+
+	return netlinker_request(s, m, reader_nl_get_each, &call, e);
+}
+
+static inline int reader_nl_set_do(struct netlinker_sock *s, int family, const struct reader_nl_set_do_req *req, struct netlinker_error *e)
+{
+	struct nl_msg *m = netlinker_message(family, READER_CMD_SET, READER_FAMILY_VERSION, 0);
+
+	if (m && reader_nl_set_do_put(m, req) < 0)
+		return netlinker_drop(m, e);
+
+	return netlinker_request(s, m, NULL, NULL, e);
+}
+
+static inline int reader_nl_reset_do(struct netlinker_sock *s, int family, struct netlinker_error *e)
+{
+	struct nl_msg *m = netlinker_message(family, READER_CMD_RESET, READER_FAMILY_VERSION, 0);
+
+	return netlinker_request(s, m, NULL, NULL, e);
 }
 
 #endif /* _READER_NL_USER_H */
