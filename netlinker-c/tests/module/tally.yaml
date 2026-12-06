@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+name: tally
+doc: A family that a kernel module build test uses.
+protocol: genetlink
+attribute-sets:
+  - name: tally
+    attributes:
+      - { name: id, type: u32, checks: { min: 1 } }
+      - { name: name, type: string, checks: { max-len: 15 } }
+      - { name: peer, type: nest, nested-attributes: peer }
+  - name: peer
+    attributes:
+      - { name: addr, type: u32, byte-order: big-endian }
+operations:
+  list:
+    - name: get
+      doc: Get a tally.
+      attribute-set: tally
+      do:
+        request:
+          attributes: [ id, peer ]
+        reply:
+          attributes: [ id, name ]
+      dump:
+        reply:
+          attributes: [ id, name ]
+    - name: reset
+      doc: Reset each tally.
+      flags: [ admin-perm ]
+      do: {}

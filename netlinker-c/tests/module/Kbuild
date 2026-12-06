@@ -1,0 +1,3 @@
+obj-m := tally.o
+tally-y := family.o policy.o
+ccflags-y := -I$(src)/include -Werror
