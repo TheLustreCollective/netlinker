@@ -103,6 +103,10 @@ impl fmt::Display for Ident {
     }
 }
 
+pub(crate) trait Names {
+    fn names(&self) -> impl Iterator<Item = Ident>;
+}
+
 pub(crate) fn unique(names: impl IntoIterator<Item = Ident>) -> Result<(), Error> {
     let mut seen = BTreeMap::<String, Place>::new();
 

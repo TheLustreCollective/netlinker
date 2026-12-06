@@ -4,7 +4,7 @@ use crate::{
     nest::{self, Shape},
     place::Place,
     print::{CLOSE, OPEN},
-    text::{Ident, unique},
+    text::{Ident, Names, unique},
     uapi,
 };
 use genco::{lang::c, prelude::*};
@@ -125,6 +125,12 @@ pub(crate) struct Policy {
     comment: Option<(Ident, Mode)>,
     max: Ident,
     entries: Vec<(Ident, Rule)>,
+}
+
+impl Names for Policy {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.name.clone()].into_iter()
+    }
 }
 
 impl Policy {
@@ -554,7 +560,7 @@ pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
     unique(
         [guard.clone()]
             .into_iter()
-            .chain(policies.iter().map(|p| p.name.clone())),
+            .chain(policies.iter().flat_map(Names::names)),
     )?;
 
     let includes = quote! {

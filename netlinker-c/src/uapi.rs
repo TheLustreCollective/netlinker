@@ -3,7 +3,7 @@ use crate::{
     family::{Bounds, Family, Prefix, flags, lower, unsupported, upper, values},
     place::Place,
     print::TAB,
-    text::{Doc, Ident, Quoted, unique},
+    text::{Doc, Ident, Names, Quoted, unique},
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
@@ -92,6 +92,12 @@ struct Define {
     value: Value,
 }
 
+impl Names for Define {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.name.clone()].into_iter()
+    }
+}
+
 enum Block<'s> {
     Defines(Vec<Define>),
     Enum(Box<Enum<'s>>),
@@ -107,13 +113,6 @@ impl Block<'_> {
         }
     }
 
-    fn names(&self) -> Vec<Ident> {
-        match self {
-            Self::Defines(xs) => xs.iter().map(|x| x.name.clone()).collect(),
-            Self::Enum(x) => x.names(),
-        }
-    }
-
     fn tag(&self) -> Option<Ident> {
         match self {
             Self::Defines(_) => None,
@@ -122,8 +121,18 @@ impl Block<'_> {
     }
 }
 
-impl Enum<'_> {
-    fn names(&self) -> Vec<Ident> {
+impl Names for Block<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        match self {
+            Self::Defines(xs) => xs.iter().flat_map(Names::names).collect::<Vec<_>>(),
+            Self::Enum(x) => x.names().collect(),
+        }
+        .into_iter()
+    }
+}
+
+impl Names for Enum<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
         let members = self.members.iter().map(|x| x.name.clone());
 
         let max = self
@@ -132,9 +141,11 @@ impl Enum<'_> {
             .into_iter()
             .flat_map(|x| [x.count.clone(), x.max.clone()]);
 
-        members.chain(max).collect()
+        members.chain(max)
     }
+}
 
+impl Enum<'_> {
     fn kernel_doc(&self, name: &Ident) -> c::Tokens {
         let head = match &self.doc {
             Some(doc) => doc.wrap("enum ", name, " -"),
@@ -346,23 +357,24 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
     })
 }
 
-struct Header<'s> {
+pub(crate) struct Header<'s> {
     guard: Ident,
     head: Block<'s>,
     definitions: Vec<Block<'s>>,
     enums: Vec<Enum<'s>>,
 }
 
-impl Header<'_> {
-    fn names(&self) -> Vec<Ident> {
+impl Names for Header<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
         [self.guard.clone()]
             .into_iter()
-            .chain(self.definitions.iter().flat_map(Block::names))
-            .collect()
+            .chain(self.head.names())
+            .chain(self.definitions.iter().flat_map(Names::names))
+            .chain(self.enums.iter().flat_map(Names::names))
     }
 }
 
-fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
+pub(crate) fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
     let family = x.upper();
     let place = || Place::Family(x.spec().name.clone());
 
@@ -397,13 +409,7 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
         enums: sets.into_iter().chain([commands]).collect(),
     };
 
-    unique(
-        [header.guard.clone()]
-            .into_iter()
-            .chain(header.head.names())
-            .chain(header.definitions.iter().flat_map(Block::names))
-            .chain(header.enums.iter().flat_map(Enum::names)),
-    )?;
+    unique(header.names())?;
 
     unique(
         header
@@ -423,16 +429,12 @@ pub(crate) fn enums(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
     let names: Vec<_> = sets
         .iter()
         .chain([&commands])
-        .flat_map(Enum::names)
+        .flat_map(Names::names)
         .collect();
 
     unique(names.clone())?;
 
     Ok(names)
-}
-
-pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
-    header(x).map(|x| x.names())
 }
 
 pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> {

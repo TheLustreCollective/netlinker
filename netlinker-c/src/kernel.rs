@@ -3,7 +3,7 @@ use crate::{
     family::{BYTE, Family, Mode, first_present, lower, unsupported},
     place::Place,
     policy::{Policy, policies},
-    text::{Ident, Include, Macro, unique},
+    text::{Ident, Include, Macro, Names, unique},
     uapi,
 };
 use genco::{lang::c, prelude::*};
@@ -119,6 +119,12 @@ impl Handler {
     }
 }
 
+impl Names for Handler {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.name.clone()].into_iter()
+    }
+}
+
 struct Dump {
     handler: Handler,
     start: Option<Ident>,
@@ -161,7 +167,7 @@ impl Handlers {
         }
     }
 
-    fn handlers(&self) -> impl Iterator<Item = &Handler> + Clone {
+    fn handlers(&self) -> impl Iterator<Item = &Handler> {
         self.doit()
             .into_iter()
             .chain(self.dump().map(|x| &x.handler))
@@ -171,6 +177,12 @@ impl Handlers {
 struct Entry {
     handlers: Handlers,
     fields: Vec<Field>,
+}
+
+impl Names for Entry {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        self.handlers.handlers().flat_map(Names::names)
+    }
 }
 
 fn refuse(place: impl Fn() -> Place, constructs: &[(&'static str, bool)]) -> Result<(), Error> {
@@ -462,19 +474,19 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let macros = macros(x)?;
 
-    let uapi = uapi::names(x).into_iter().flatten().chain(uapi::enums(x)?);
+    let uapi: Vec<_> = match uapi::header(x) {
+        Ok(header) => header.names().collect(),
+        Err(_) => macros.iter().cloned().chain(uapi::enums(x)?).collect(),
+    };
 
     let mut hooks = BTreeSet::new();
 
     unique(
-        macros
-            .iter()
-            .cloned()
-            .chain(uapi)
+        uapi.into_iter()
             .chain([guard.clone()])
-            .chain(policies.iter().map(|p| p.name.clone()))
+            .chain(policies.iter().flat_map(Names::names))
             .chain([record_name.clone(), table_name.clone()])
-            .chain(handlers.clone().map(|h| h.name.clone()))
+            .chain(entries.iter().flat_map(Names::names))
             .chain(
                 entries
                     .iter()
