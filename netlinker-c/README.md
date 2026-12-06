@@ -18,6 +18,23 @@ type of Linux 6.2. `NLA_UINT`, `NLA_SINT` and
 `NLA_POLICY_MASK` are newer than some kernels: a spec that uses `uint`,
 `sint` or `flags-mask` in a request needs a kernel that has them.
 
+## Why not the kernel generator
+
+The Linux tree has a generator for these specs,
+`tools/net/ynl/pyynl/ynl_gen_c.py`, and code in that tree should use it. This
+crate is for kernel code that is built out of the tree, for a range of kernel
+versions, from a Rust build. For a spec of the plain `genetlink` level the
+kernel generator writes `struct genl_split_ops`, which Linux 6.2 added. This
+crate writes a `genl_ops` table and can put an `#ifdef` guard on the fields
+that older kernels do not have. The kernel generator needs Python and a copy of
+the kernel tools. This crate needs only the spec, and runs from a build script
+or the command line. It also refuses a spec name that is not a correct C name,
+or that gives the same C name as another, and the error names the place in the
+spec. The C readers that this crate will get call a function for each message
+of a dump; the user library of the kernel generator gives the caller the full
+reply as one list. The spec format is the format of the kernel with no
+additions, so one spec can go through the two generators.
+
 ## The uAPI header
 
 The names follow the kernel rules: `<FAMILY>_FAMILY_NAME`,
