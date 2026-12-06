@@ -1,7 +1,7 @@
 use crate::{
     Error,
     family::{Family, first_present, flags, lower, unsupported, upper},
-    nest,
+    nest::{self, Shape},
     print::{CLOSE, OPEN},
     text::{Ident, unique},
     uapi,
@@ -294,36 +294,34 @@ fn entry(x: &Family<'_>, set: &str, a: &Attr<'_, Strict>) -> Result<Option<Rule>
         place: format!("attribute `{set}.{}`", a.spec.name),
     };
 
-    let ty = *a
-        .property(|x| x.r#type.as_ref())
-        .ok_or_else(|| Error::NoType {
-            place: check.place.clone(),
-        })?;
+    let shape = Shape::new(a).ok_or_else(|| Error::NoType {
+        place: check.place.clone(),
+    })?;
 
     let checks = a.property(|x| x.checks.as_ref()).unwrap_or(&NO_CHECKS);
     let order = a.property(|x| x.byte_order.as_ref()).copied();
 
-    let policy = match ty {
-        AttrType::Unused | AttrType::Pad => return Ok(None),
-        AttrType::Flag => {
+    let policy = match shape {
+        Shape::Filler => return Ok(None),
+        Shape::Nest(nested) => {
             check.any(checks)?;
 
-            Rule::Plain("NLA_FLAG")
-        }
-        AttrType::String => check.string(checks)?,
-        AttrType::Binary => check.binary(checks)?,
-        AttrType::Nest => {
-            check.any(checks)?;
-
-            match a.property(|x| x.nested_attributes.as_ref()) {
+            match nested {
                 Some(nested) => Rule::Nested(nested_name(x, nested)?),
                 None => Rule::Plain("NLA_NESTED"),
             }
         }
-        AttrType::IndexedArray | AttrType::NestTypeValue | AttrType::Bitfield32 => {
+        Shape::Other(AttrType::Flag) => {
+            check.any(checks)?;
+
+            Rule::Plain("NLA_FLAG")
+        }
+        Shape::Other(AttrType::String) => check.string(checks)?,
+        Shape::Other(AttrType::Binary) => check.binary(checks)?,
+        Shape::Other(AttrType::IndexedArray | AttrType::NestTypeValue | AttrType::Bitfield32) => {
             return Err(unsupported(check.place, "this attribute type in a policy"));
         }
-        _ => {
+        Shape::Other(ty) => {
             let (nla, signed) = scalar(ty, order)
                 .ok_or_else(|| unsupported(check.place.clone(), "this `byte-order`"))?;
 
@@ -378,12 +376,9 @@ fn repeated(place: String, mode: &'static str, names: &[String]) -> Result<(), E
 }
 
 fn filler(attributes: &[&Attr<'_, Strict>]) -> bool {
-    attributes.iter().all(|a| {
-        matches!(
-            a.property(|x| x.r#type.as_ref()),
-            Some(AttrType::Pad | AttrType::Unused)
-        )
-    })
+    attributes
+        .iter()
+        .all(|a| matches!(Shape::new(a), Some(Shape::Filler)))
 }
 
 struct Request<'s> {

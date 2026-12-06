@@ -5,14 +5,30 @@ use netlinker_build::{
 };
 use ordermap::{OrderMap, ordermap};
 
+pub(crate) enum Shape<'s> {
+    Filler,
+    Nest(Option<&'s String>),
+    Other(AttrType),
+}
+
+impl<'s> Shape<'s> {
+    pub(crate) fn new(a: &Attr<'s, Strict>) -> Option<Self> {
+        a.property(|x| x.r#type.as_ref()).map(|ty| match ty {
+            AttrType::Pad | AttrType::Unused => Self::Filler,
+            AttrType::Nest => Self::Nest(a.property(|x| x.nested_attributes.as_ref())),
+            x => Self::Other(*x),
+        })
+    }
+}
+
 pub(crate) fn nested<'s>(
     set: &Set<'s, Strict>,
     a: &Attr<'s, Strict>,
 ) -> Option<(String, &'s String)> {
-    match a.property(|x| x.r#type.as_ref()) {
-        Some(AttrType::Nest) => a
-            .property(|x| x.nested_attributes.as_ref())
-            .map(|nested| (format!("{}.{}", set.spec.name, a.spec.name), nested)),
+    match Shape::new(a) {
+        Some(Shape::Nest(Some(nested))) => {
+            Some((format!("{}.{}", set.spec.name, a.spec.name), nested))
+        }
         _ => None,
     }
 }
