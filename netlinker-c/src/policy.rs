@@ -547,11 +547,11 @@ impl family::Header for Header<'_> {
     }
 }
 
-pub(crate) fn render(x: &Family<'_>) -> Result<String, Error> {
+pub(crate) fn render(x: &Family<'_>, include: &Include) -> Result<String, Error> {
     let policies = policies(x)?;
 
     x.file(&Header {
-        include: &x.header,
+        include,
         guard: Family::guard(Place::PolicyGuard, format!("{}_NL_POLICY_H", x.upper()))?,
         policies,
     })

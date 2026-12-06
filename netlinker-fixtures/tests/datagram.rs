@@ -279,10 +279,7 @@ async fn a_family_that_the_kernel_does_not_have_is_its_error() {
 
     assert_eq!(
         client.call(&set()).await,
-        Err(Error::Kernel {
-            errno: ENOENT,
-            message: None,
-        })
+        Err(Error::NoFamily { name: "gadget" })
     );
 }
 

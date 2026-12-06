@@ -7,6 +7,8 @@ use crate::{
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
 
+const ENOENT: i32 = 2;
+
 /// Sends and receives whole netlink datagrams: a socket, or `Replay` of the `replay` feature in tests.
 pub trait Transport {
     /// Sends one datagram that holds one request.
@@ -118,7 +120,15 @@ impl<T: Transport> Client<T> {
             flags: REQUEST | ACK,
         };
 
-        let FamilyId(id) = match self.exchange(lookup, &Lookup(name)).await? {
+        let reply = self
+            .exchange(lookup, &Lookup(name))
+            .await
+            .map_err(|e| match e {
+                Error::Kernel { errno: ENOENT, .. } => Error::NoFamily { name },
+                e => e,
+            })?;
+
+        let FamilyId(id) = match reply {
             None => FamilyId::decode(&[])?,
             Some(x) => FamilyId::decode(self.slice(x)?)?,
         };

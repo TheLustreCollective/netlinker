@@ -9,6 +9,8 @@ const GADGET: u16 = 0x20;
 const REQUEST: u16 = 0x1;
 const ACK: u16 = 0x4;
 const ENODEV: i32 = 19;
+const ENOENT: i32 = 2;
+const EPERM: i32 = 1;
 
 fn kernel(f: impl FnOnce(&mut Replay) -> Result<&mut Replay, Error>) -> Client<Replay> {
     let mut x = Replay::default();
@@ -92,6 +94,91 @@ async fn a_kernel_error_reaches_the_caller() {
             errno: ENODEV,
             message: Some("no such device".to_owned()),
         })
+    );
+}
+
+fn lookup(errno: i32) -> Client<Replay> {
+    let mut x = Replay::default();
+
+    x.error(errno, None);
+
+    Client::new(x)
+}
+
+#[tokio::test]
+async fn a_do_to_a_family_that_the_kernel_lacks_is_no_family() {
+    let mut genl = lookup(ENOENT);
+
+    assert_eq!(
+        GadgetClient::new(&mut genl)
+            .get(&GetDoRequest { id: 7 })
+            .await,
+        Err(Error::NoFamily { name: "gadget" })
+    );
+}
+
+#[tokio::test]
+async fn a_dump_of_a_family_that_the_kernel_lacks_is_no_family() {
+    let mut genl = lookup(ENOENT);
+
+    assert_eq!(
+        GadgetClient::new(&mut genl)
+            .get_dump(&GetDumpRequest { name: "eth0" })
+            .await
+            .map(|_| ()),
+        Err(Error::NoFamily { name: "gadget" })
+    );
+}
+
+#[tokio::test]
+async fn an_operation_that_the_kernel_answers_with_enoent_is_a_kernel_error() {
+    let mut genl = kernel(|x| Ok(x.error(ENOENT, None)));
+
+    assert_eq!(
+        GadgetClient::new(&mut genl)
+            .get(&GetDoRequest { id: 99 })
+            .await,
+        Err(Error::Kernel {
+            errno: ENOENT,
+            message: None,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_lookup_that_the_kernel_refuses_for_another_reason_is_a_kernel_error() {
+    let mut genl = lookup(EPERM);
+
+    assert_eq!(
+        GadgetClient::new(&mut genl)
+            .get(&GetDoRequest { id: 7 })
+            .await,
+        Err(Error::Kernel {
+            errno: EPERM,
+            message: None,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_family_that_was_missing_is_looked_up_again() {
+    let mut x = Replay::default();
+
+    x.error(ENOENT, None)
+        .family(GADGET)
+        .reply(&device())
+        .expect("a record that encodes");
+
+    let mut genl = Client::new(x);
+    let mut gadget = GadgetClient::new(&mut genl);
+    let request = GetDoRequest { id: 7 };
+
+    let first = gadget.get(&request).await.map(|_| ());
+    let second = gadget.get(&request).await;
+
+    assert_eq!(
+        (first, second),
+        (Err(Error::NoFamily { name: "gadget" }), Ok(device()))
     );
 }
 

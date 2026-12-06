@@ -276,7 +276,6 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("pre: walk_start", "post: \"walk*/start\"", "the `dump.post` of operation `walk`: `walk*/start` cannot be part of a C identifier" ; "a hook with the end mark of a comment")]
 #[test_case("pre: walk_start", "pre: 'walk\"start'", "the `dump.pre` of operation `walk`: `walk\"start` cannot be part of a C identifier" ; "a hook with a quotation mark")]
 #[test_case("pre: walk_start", "post: \"walk>start\"", "the `dump.post` of operation `walk`: `walk>start` cannot be part of a C identifier" ; "a hook with a greater-than mark")]
-#[test_case("pre: walk_start", "pre: walk-start", "the `dump.pre` of operation `walk`: `walk-start` cannot be part of a C identifier" ; "a hook with a hyphen")]
 #[test_case("pre: walk_start", "pre: while", "the `dump.pre` of operation `walk`: the C name `while` is a keyword of C; choose another name" ; "a pre that is a keyword")]
 #[test_case("pre: walk_start", "post: do", "the `dump.post` of operation `walk`: the C name `do` is a keyword of C; choose another name" ; "a post that is a keyword")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { headers: [ \"x.h\\nint y;\" ] }", &format!("the spec: `kernel-family.headers` gives the header `x.h\nint y;`, {PATH}") ; "a header with a line break")]
@@ -294,6 +293,8 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("pre: walk_start", "post: tiny_walk_nl_policy", "the `dump` request of operation `walk` and the `dump.post` of operation `walk` give the same C name `tiny_walk_nl_policy`" ; "a post with the name of a policy")]
 #[test_case("pre: walk_start", "pre: TINY_CMD_WALK", "operation `walk` and the `dump.pre` of operation `walk` give the same C name `TINY_CMD_WALK`" ; "a pre with the name of a command")]
 #[test_case("pre: walk_start", "post: TINY_FAMILY_NAME", "the family `tiny` and the `dump.post` of operation `walk` give the same C name `TINY_FAMILY_NAME`" ; "a post with the name of a uapi macro")]
+#[test_case("pre: walk_start", "pre: tiny-nl-ops", "the operation table and the `dump.pre` of operation `walk` give the same C name `tiny_nl_ops`" ; "a pre with dashes that clashes with the table after the mapping")]
+#[test_case("pre: walk_start", "post: tiny-nl-get-doit", "the `do` handler of operation `get` and the `dump.post` of operation `walk` give the same C name `tiny_nl_get_doit`" ; "a post with dashes that clashes with a handler after the mapping")]
 fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
@@ -539,6 +540,8 @@ fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
 #[test_case("pre: walk_start } }\n", "pre: walk_start } }\n    - { name: list, doc: List., dump: { pre: walk_start } }\n", "\t\t.start = walk_start," ; "a pre that two operations share")]
 #[test_case("pre: walk_start", "pre: walk_start, post: walk_start", "\t\t.done = walk_start," ; "one function as the pre and the post")]
 #[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]
+#[test_case("pre: walk_start", "pre: walk-start", "\t\t.start = walk_start," ; "a pre with a dash")]
+#[test_case("pre: walk_start", "post: walk-x-done", "\t\t.done = walk_x_done," ; "a post with two dashes")]
 #[test_case("operations:\n  list:", "operations:\n  enum-name: walk-start\n  list:", "\t\t.start = walk_start," ; "a hook with the name of a uapi enum tag")]
 #[test_case("pre: walk_start", "pre: tiny_cmd_walk", "\t\t.start = tiny_cmd_walk," ; "a hook that differs from a uapi name only in case")]
 fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
@@ -547,6 +550,24 @@ fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
             .map(|x| x.lines().any(|l| l == line))
             .map_err(|e| e.to_string()),
         Ok(true)
+    );
+}
+
+#[test_case("", Output::Family, "``" ; "an empty prefix")]
+#[test_case("uapi>/", Output::Policy, "`uapi>/linux/tiny.h`" ; "a prefix with a greater-than mark")]
+#[test_case("../", Output::Family, "`../linux/tiny.h`" ; "a prefix with a parent part")]
+#[test_case("uapi//", Output::Policy, "`uapi//linux/tiny.h`" ; "a prefix with an empty part")]
+#[test_case("uapi/\n", Output::Family, "`uapi/\nlinux/tiny.h`" ; "a prefix with a line break")]
+fn a_kernel_include_prefix_that_is_no_plain_path_is_refused(prefix: &str, x: Output, header: &str) {
+    let x = configure()
+        .kernel_include_prefix(prefix)
+        .generate(&Source::parse("tiny.yaml", RELAY).expect("a valid spec"), x);
+
+    assert_eq!(
+        x.map_err(|e| e.to_string()),
+        Err(format!(
+            "the `kernel_include_prefix` setting gives the header {header}, {PATH}"
+        ))
     );
 }
 

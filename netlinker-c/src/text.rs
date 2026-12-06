@@ -269,6 +269,7 @@ impl fmt::Display for Quoted {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Include(String);
 
 impl Include {
@@ -292,6 +293,16 @@ impl Include {
 
     pub(crate) fn setting(setting: &'static str, value: String) -> Result<Self, Error> {
         Self::checked(value, |value| Error::Include { setting, value })
+    }
+
+    pub(crate) fn prefixed(&self, setting: &'static str, prefix: &str) -> Result<Self, Error> {
+        match prefix.is_empty() {
+            true => Err(Error::Include {
+                setting,
+                value: String::new(),
+            }),
+            false => Self::setting(setting, format!("{prefix}{}", self.0)),
+        }
     }
 
     pub(crate) fn guard(&self) -> String {

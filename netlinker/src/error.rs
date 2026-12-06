@@ -89,6 +89,11 @@ pub enum Error {
     /// The kernel answered with a negative errno, and with a text when it gave one.
     #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
     Kernel { errno: i32, message: Option<String> },
+    /// The kernel answered the family lookup with `ENOENT`: it has no family of
+    /// this name, for example because its module is not loaded. A later request
+    /// looks the family up again.
+    #[error("the kernel has no generic netlink family `{name}`")]
+    NoFamily { name: &'static str },
     /// The transport failed. `errno` is the OS error when there is one.
     #[error("transport: {kind}{}", os(*errno))]
     Transport {
@@ -226,6 +231,16 @@ mod tests {
         };
 
         assert_eq!(x.to_string(), shown);
+    }
+
+    #[test]
+    fn a_missing_family_is_named_in_the_message() {
+        let x = Error::NoFamily { name: "gadget" };
+
+        assert_eq!(
+            x.to_string(),
+            "the kernel has no generic netlink family `gadget`"
+        );
     }
 
     #[test]

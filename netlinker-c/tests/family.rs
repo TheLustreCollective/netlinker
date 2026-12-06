@@ -1,13 +1,16 @@
 use insta::assert_snapshot;
 use netlinker_c::{Builder, Output, Source, configure};
+use test_case::test_case;
 
-fn generate(builder: &Builder) -> String {
+fn output(builder: &Builder, x: Output) -> String {
     let source =
         Source::parse("specs/relay.yaml", include_str!("kernel.yaml")).expect("a valid spec");
 
-    builder
-        .generate(&source, Output::Family)
-        .expect("a family header")
+    builder.generate(&source, x).expect("a header")
+}
+
+fn generate(builder: &Builder) -> String {
+    output(builder, Output::Family)
 }
 
 #[test]
@@ -34,4 +37,27 @@ fn the_family_header_with_parallel_ops() {
 #[test]
 fn the_family_header_with_netnsok() {
     assert_snapshot!(generate(&configure().netnsok(true)));
+}
+
+#[test_case("uapi/", Output::Policy, "#include <uapi/linux/relay.h>" ; "the policy header")]
+#[test_case("uapi/", Output::Family, "#include <uapi/linux/relay.h>" ; "the family header")]
+#[test_case("uapi/", Output::User, "#include <linux/relay.h>" ; "the user header has no prefix")]
+#[test_case("kernel-", Output::Family, "#include <kernel-linux/relay.h>" ; "a prefix with no slash is joined as written")]
+fn the_kernel_include_prefix_is_written_before_the_uapi_include(
+    prefix: &str,
+    x: Output,
+    line: &str,
+) {
+    let text = output(&configure().kernel_include_prefix(prefix), x);
+
+    let includes: Vec<_> = text.lines().filter(|l| l.ends_with("relay.h>")).collect();
+
+    assert_eq!(includes, [line]);
+}
+
+#[test]
+fn the_kernel_include_prefix_does_not_change_the_uapi_guard() {
+    let text = output(&configure().kernel_include_prefix("uapi/"), Output::Uapi);
+
+    assert!(text.lines().any(|l| l == "#ifndef _UAPI_LINUX_RELAY_H"));
 }
