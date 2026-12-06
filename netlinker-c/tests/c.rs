@@ -203,17 +203,22 @@ fn module(family: &str) -> String {
         .collect()
 }
 
-#[test_case("with-guards", &DEFINES ; "with the guard macros defined")]
-#[test_case("without-guards", &[] ; "without the guard macros")]
-fn the_family_header_is_valid_c(name: &str, defines: &[&str]) {
+type Prefix = fn(Builder) -> Builder;
+
+#[test_case("with-guards", &DEFINES, |b| b, "linux/relay.h" ; "with the guard macros defined")]
+#[test_case("without-guards", &[], |b| b, "linux/relay.h" ; "without the guard macros")]
+#[test_case("with-prefix", &DEFINES, |b| b.kernel_include_prefix("uapi/"), "uapi/linux/relay.h" ; "with the uapi header below a kernel include prefix")]
+fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, uapi: &str) {
     let text = include_str!("kernel.yaml");
     let source = Source::parse("tests/kernel.yaml", text).expect("a valid spec");
 
-    let builder = configure()
-        .validate_guard("HAVE_GENL_VALIDATE")
-        .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
-        .parallel_ops(true)
-        .netnsok(true);
+    let builder = prefix(
+        configure()
+            .validate_guard("HAVE_GENL_VALIDATE")
+            .resv_start_op_guard("HAVE_GENL_RESV_START_OP")
+            .parallel_ops(true)
+            .netnsok(true),
+    );
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
 
@@ -229,7 +234,7 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str]) {
                 hooks(&["relay_walk_start", "relay_walk_done"]),
             ),
             (
-                "linux/relay.h".to_owned(),
+                uapi.to_owned(),
                 builder
                     .generate(&source, Output::Uapi)
                     .expect("a uapi header"),

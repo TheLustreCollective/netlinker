@@ -294,3 +294,50 @@ fn the_runtime_header_setting_requires_the_user_header() {
         )
     );
 }
+
+#[test]
+fn the_family_header_includes_the_uapi_header_behind_the_kernel_include_prefix() {
+    let path = dir("cli-kernel-include-prefix").join("family.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--family")
+        .arg(&path)
+        .args(["--kernel-include-prefix", "uapi/"])
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        fs::read_to_string(&path)
+            .map(|x| x.lines().any(|l| l == "#include <uapi/linux/relay.h>"))
+            .map_err(|e| e.to_string()),
+        Ok(true)
+    );
+}
+
+#[test]
+fn the_kernel_include_prefix_requires_a_kernel_header() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--user")
+        .arg(dir("cli-kernel-include-prefix-user").join("relay.h"))
+        .args(["--kernel-include-prefix", "uapi/"])
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  <--policy <POLICY>|--family <FAMILY>>"
+                .to_owned()
+        )
+    );
+}

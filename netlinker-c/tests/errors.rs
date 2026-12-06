@@ -550,6 +550,24 @@ fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
     );
 }
 
+#[test_case("", Output::Family, "``" ; "an empty prefix")]
+#[test_case("uapi>/", Output::Policy, "`uapi>/linux/tiny.h`" ; "a prefix with a greater-than mark")]
+#[test_case("../", Output::Family, "`../linux/tiny.h`" ; "a prefix with a parent part")]
+#[test_case("uapi//", Output::Policy, "`uapi//linux/tiny.h`" ; "a prefix with an empty part")]
+#[test_case("uapi/\n", Output::Family, "`uapi/\nlinux/tiny.h`" ; "a prefix with a line break")]
+fn a_kernel_include_prefix_that_is_no_plain_path_is_refused(prefix: &str, x: Output, header: &str) {
+    let x = configure()
+        .kernel_include_prefix(prefix)
+        .generate(&Source::parse("tiny.yaml", RELAY).expect("a valid spec"), x);
+
+    assert_eq!(
+        x.map_err(|e| e.to_string()),
+        Err(format!(
+            "the `kernel_include_prefix` setting gives the header {header}, {PATH}"
+        ))
+    );
+}
+
 #[test_case(configure().validate_guard("HAVE-VALIDATE"), "the validate guard: `HAVE-VALIDATE` cannot be part of a C identifier" ; "a validate guard with a hyphen")]
 #[test_case(configure().validate_guard("1HAVE"), "the validate guard: `1HAVE` cannot be part of a C identifier" ; "a validate guard with a digit first")]
 #[test_case(configure().resv_start_op_guard("HAVE\n#define X"), "the resv_start_op guard: `HAVE\n#define X` cannot be part of a C identifier" ; "a resv_start_op guard with a line break")]

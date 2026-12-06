@@ -117,6 +117,13 @@ impl Builder {
     }
 
     #[must_use]
+    pub fn kernel_include_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.kernel.include_prefix = Some(prefix.into());
+
+        self
+    }
+
+    #[must_use]
     pub fn runtime_header(mut self, path: impl Into<String>) -> Self {
         self.runtime_header = Cow::Owned(path.into());
 
@@ -128,7 +135,7 @@ impl Builder {
 
         match x {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
-            Output::Policy => policy::render(&family),
+            Output::Policy => policy::render(&family, &self.kernel.uapi(&family)?),
             Output::Family => kernel::render(&family, &self.kernel),
             Output::User => user::render(
                 &family,

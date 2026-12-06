@@ -11,6 +11,7 @@ use std::{
     version,
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
+#[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family"])))]
 #[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "user", "runtime"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present = "runtime")]
@@ -60,6 +61,13 @@ struct Args {
     runtime_header: Option<String>,
     #[arg(
         long,
+        value_name = "PREFIX",
+        requires = "kernel",
+        help = "Write this prefix before the uAPI include of the policy and family headers"
+    )]
+    kernel_include_prefix: Option<String>,
+    #[arg(
+        long,
         requires = "uapi",
         help = "Add a kernel-doc comment to each named enum"
     )]
@@ -93,11 +101,14 @@ fn same(path: &Path, x: Option<Difference>) -> bool {
 fn run(args: &Args) -> Result<bool, Error> {
     let source = args.spec.as_ref().map(Source::read).transpose()?;
 
-    let settings: [(&Option<String>, Setting); 4] = [
+    let settings: [(&Option<String>, Setting); 5] = [
         (&args.licence, |b, x| b.licence(x)),
         (&args.validate_guard, |b, x| b.validate_guard(x)),
         (&args.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
         (&args.runtime_header, |b, x| b.runtime_header(x)),
+        (&args.kernel_include_prefix, |b, x| {
+            b.kernel_include_prefix(x)
+        }),
     ];
 
     let builder = settings

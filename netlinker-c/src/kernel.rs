@@ -19,6 +19,7 @@ pub(crate) struct Settings {
     pub(crate) resv_start_op_guard: Option<String>,
     pub(crate) parallel_ops: bool,
     pub(crate) netnsok: bool,
+    pub(crate) include_prefix: Option<String>,
 }
 
 impl Settings {
@@ -28,6 +29,14 @@ impl Settings {
             resv_start_op_guard: None,
             parallel_ops: false,
             netnsok: false,
+            include_prefix: None,
+        }
+    }
+
+    pub(crate) fn uapi(&self, x: &Family<'_>) -> Result<Include, Error> {
+        match &self.include_prefix {
+            Some(prefix) => x.header.prefixed("kernel_include_prefix", prefix),
+            None => Ok(x.header.clone()),
         }
     }
 }
@@ -298,6 +307,7 @@ fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
 struct Header<'x> {
     family: &'x Family<'x>,
     settings: &'x Settings,
+    include: Include,
     guards: Guards,
     macros: [Ident; 2],
     uapi: Vec<Ident>,
@@ -384,7 +394,7 @@ impl family::Header for Header<'_> {
             #include <net/genetlink.h>
             #include <net/netlink.h>
 
-            #include <$(&self.family.header)>
+            #include <$(&self.include)>
         };
 
         let headers = (!self.headers.is_empty()).then(|| {
@@ -411,6 +421,7 @@ impl family::Header for Header<'_> {
 
 pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Error> {
     let guards = guards(settings)?;
+    let include = settings.uapi(x)?;
 
     let spec = x.spec();
 
@@ -448,6 +459,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     x.file(&Header {
         family: x,
         settings,
+        include,
         guards,
         macros,
         uapi,

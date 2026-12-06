@@ -73,6 +73,15 @@ Each `do` or `dump` operation with request attributes gets a
 attribute gets a single-instance entry (the kernel validates every instance
 against it). `pad` and `unused` attributes are skipped.
 
+The policy header includes `<net/netlink.h>` and the uAPI header. A kernel tree
+includes its uAPI headers as `<uapi/linux/<family>.h>`, so
+`kernel_include_prefix("uapi/")` (`--kernel-include-prefix uapi/`) writes that
+prefix before the uAPI include of the policy and family headers. The prefix is
+joined as written (`uapi` with no slash gives `uapilinux/<family>.h`), the
+joined path follows the `uapi-header` path rules, and an empty prefix is an
+error. The user header and the include guard of the uAPI header do not use the
+prefix.
+
 | Spec type / check                           | Policy entry                                                    |
 | ------------------------------------------- | --------------------------------------------------------------- |
 | `flag`                                      | `{ .type = NLA_FLAG, }`                                         |
@@ -95,8 +104,8 @@ The family header includes everything from the policy header, followed by a
 `static` forward declaration of `<family>_nl_family`, handler prototypes,
 `static const struct genl_ops <family>_nl_ops[]`, and
 `static struct genl_family <family>_nl_family`. It pulls in `<net/genetlink.h>`,
-`<net/netlink.h>`, the uAPI header, and each header listed in
-`kernel-family.headers` (in spec order).
+`<net/netlink.h>`, the uAPI header (behind the kernel include prefix, if one
+is set), and each header listed in `kernel-family.headers` (in spec order).
 
 Every operation with a `do` or `dump` gets an entry in `genl_ops`:
 
@@ -116,12 +125,13 @@ parse requests directly against the generated policies. Because of that, any
 `dump` with request attributes must include `dump` in `dont-validate`, or
 generation fails.
 
-| Builder method                   | CLI flag                        | Effect                                                             |
-| -------------------------------- | ------------------------------- | ------------------------------------------------------------------ |
-| `validate_guard("<MACRO>")`      | `--validate-guard <MACRO>`      | Wrap `.validate` in `#ifdef <MACRO>`                               |
-| `resv_start_op_guard("<MACRO>")` | `--resv-start-op-guard <MACRO>` | Wrap `.resv_start_op` in `#ifdef <MACRO>`                          |
-| `parallel_ops(true)`             | `--parallel-ops`                | Set `.parallel_ops = true` on `genl_family`                        |
-| `netnsok(true)`                  | `--netnsok`                     | Set `.netnsok = true` (allow the family in all network namespaces) |
+| Builder method                      | CLI flag                           | Effect                                                                    |
+| ----------------------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+| `validate_guard("<MACRO>")`         | `--validate-guard <MACRO>`         | Wrap `.validate` in `#ifdef <MACRO>`                                      |
+| `resv_start_op_guard("<MACRO>")`    | `--resv-start-op-guard <MACRO>`    | Wrap `.resv_start_op` in `#ifdef <MACRO>`                                 |
+| `parallel_ops(true)`                | `--parallel-ops`                   | Set `.parallel_ops = true` on `genl_family`                               |
+| `netnsok(true)`                     | `--netnsok`                        | Set `.netnsok = true` (allow the family in all network namespaces)        |
+| `kernel_include_prefix("<PREFIX>")` | `--kernel-include-prefix <PREFIX>` | Write `<PREFIX>` before the uAPI include of the policy and family headers |
 
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
@@ -322,8 +332,9 @@ netlinker-c --runtime netlinker.h
 `--check` writes nothing; it prints every out-of-date file and exits `1` (other
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
-flags require `--family`, `--kernel-doc` requires `--uapi`, `--runtime-header`
-requires `--user`, and `--runtime` takes no spec.
+flags require `--family`, `--kernel-include-prefix` requires `--policy` or
+`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` requires
+`--user`, and `--runtime` takes no spec.
 
 ## Running the tests
 
