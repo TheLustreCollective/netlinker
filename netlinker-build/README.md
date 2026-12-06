@@ -67,7 +67,7 @@ Keep both crates on the same version so the generated code matches the runtime.
 Enable the `transport` feature on `netlinker` if you want `Client::connect()`
 on Linux.
 
-```rust
+```rust,ignore
 // build.rs
 use netlinker_build::{configure, spec::Strict};
 
@@ -80,7 +80,7 @@ fn main() -> Result<(), netlinker_build::Error> {
 }
 ```
 
-```rust
+```rust,ignore
 // src/lib.rs
 pub mod netdev {
     netlinker::include_family!("netdev");
@@ -101,7 +101,7 @@ If you'd rather inspect diffs in code review or avoid running codegen at build
 time, generate the file into your source tree and guard it with a freshness
 test:
 
-```rust
+```rust,ignore
 // tests/fresh.rs
 use netlinker_build::{configure, spec::Spec};
 
@@ -169,7 +169,7 @@ every side either setting covers.
 fail with a line and column error by default, so if your family carries custom
 metadata, declare it with an `Extension`:
 
-```rust
+```rust,ignore
 use netlinker_build::spec::{Extension, NoProperties, Spec};
 use serde::Deserialize;
 

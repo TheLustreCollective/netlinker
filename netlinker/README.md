@@ -38,7 +38,7 @@ The payload slice is the attribute section of a single message, after the
 netlink and genetlink headers. If you bring your own transport, those traits
 are all you need to send requests and decode replies:
 
-```rust
+```rust,ignore
 use netlinker::{Decode, Do, Dump, Error, Family, Request};
 
 fn send<R: Request>(socket: &mut Socket, request: &R, flags: u16) -> Result<(), Error> {
@@ -73,7 +73,7 @@ fn dump<R: Dump>(socket: &mut Socket, request: &R, mut each: impl FnMut(R::Reply
 `Client<T: Transport>` frames outgoing requests, resolves the family ID once by
 name, and reads replies:
 
-```rust
+```rust,ignore
 use netlinker::{Client, Error};
 
 let mut genl = Client::new(socket);
@@ -113,7 +113,7 @@ Scripting typed replies requires reply encoders, which you can enable with `buil
 On Linux with the `transport` feature, `Client::connect()` opens a generic
 netlink socket and returns a `Client<Socket>`:
 
-```rust
+```rust,ignore
 use netlinker::Client;
 
 let mut genl = Client::connect()?;
@@ -129,7 +129,7 @@ so kernel errors include extack text without echoing the full request back.
 Use `Client::connect_with` with `SocketOptions` when you need a larger receive
 buffer. Large dumps can outgrow `net.core.rmem_default` and fail with `ENOBUFS`:
 
-```rust
+```rust,ignore
 use netlinker::{Client, SocketOptions};
 
 let mut genl = Client::connect_with(SocketOptions::default().receive_buffer(4 << 20))?;
@@ -180,7 +180,7 @@ Live requests must match the recorded bytes except for the netlink sequence numb
 
 Reply messages carrying the recorded sequence number are rewritten to match the live request.
 
-```rust
+```rust,ignore
 use netlinker::{Client, Record, Replay};
 
 let socket = Client::connect()?.into_transport();
