@@ -202,3 +202,46 @@ fn kernel_doc_requires_the_uapi_header() {
         )
     );
 }
+
+#[test]
+fn the_runtime_header_needs_no_spec() {
+    let path = dir("cli-runtime").join("netlinker.h");
+
+    let codes = [false, true].map(|check| {
+        let mut x = Command::new(env!("CARGO_BIN_EXE_netlinker-c"));
+
+        x.arg("--runtime").arg(&path);
+
+        if check {
+            x.arg("--check");
+        }
+
+        x.output().expect("the tool runs").status.code()
+    });
+
+    assert_eq!(codes, [Some(0), Some(0)]);
+}
+
+#[test]
+fn a_spec_output_needs_the_spec() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg("--uapi")
+        .arg(dir("cli-no-spec").join("x.h"))
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  <SPEC>".to_owned()
+        )
+    );
+}

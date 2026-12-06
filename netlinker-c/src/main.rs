@@ -1,22 +1,28 @@
 use clap::{ArgGroup, Parser};
-use netlinker_c::{Builder, Error, Output, Source, configure};
-use std::{io::Write as _, path::PathBuf, process::ExitCode};
+use netlinker_c::{Builder, Difference, Error, Output, Source, configure};
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 #[derive(Parser)]
 #[command(
     version,
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
-#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family"])))]
+#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "runtime"])))]
 struct Args {
-    #[arg(help = "The YNL spec")]
-    spec: PathBuf,
-    #[arg(long, help = "The uAPI header to write")]
+    #[arg(help = "The YNL spec", required_unless_present = "runtime")]
+    spec: Option<PathBuf>,
+    #[arg(long, requires = "spec", help = "The uAPI header to write")]
     uapi: Option<PathBuf>,
-    #[arg(long, help = "The kernel policy header to write")]
+    #[arg(long, requires = "spec", help = "The kernel policy header to write")]
     policy: Option<PathBuf>,
-    #[arg(long, help = "The kernel family header to write")]
+    #[arg(long, requires = "spec", help = "The kernel family header to write")]
     family: Option<PathBuf>,
+    #[arg(long, help = "The libnl3 runtime header to write; it needs no spec")]
+    runtime: Option<PathBuf>,
     #[arg(
         long,
         value_name = "MACRO",
@@ -64,8 +70,19 @@ struct Args {
 
 type Setting = fn(Builder, &String) -> Builder;
 
+fn same(path: &Path, x: Option<Difference>) -> bool {
+    match x {
+        Some(difference) => {
+            _ = writeln!(std::io::stderr(), "{}: {difference}", path.display());
+
+            false
+        }
+        None => true,
+    }
+}
+
 fn run(args: &Args) -> Result<bool, Error> {
-    let source = Source::read(&args.spec)?;
+    let source = args.spec.as_ref().map(Source::read).transpose()?;
 
     let settings: [(&Option<String>, Setting); 3] = [
         (&args.licence, |b, x| b.licence(x)),
@@ -83,30 +100,33 @@ fn run(args: &Args) -> Result<bool, Error> {
         .parallel_ops(args.parallel_ops)
         .netnsok(args.netnsok);
 
-    let outputs = [
-        (Output::Uapi, &args.uapi),
-        (Output::Policy, &args.policy),
-        (Output::Family, &args.family),
-    ]
-    .into_iter()
-    .filter_map(|(x, path)| path.as_ref().map(|path| (x, path)));
+    let outputs = source.iter().flat_map(|source| {
+        [
+            (Output::Uapi, &args.uapi),
+            (Output::Policy, &args.policy),
+            (Output::Family, &args.family),
+        ]
+        .into_iter()
+        .filter_map(move |(x, path)| path.as_ref().map(|path| (source, x, path)))
+    });
 
-    let mut same = true;
+    let mut all = true;
 
-    for (x, path) in outputs {
+    for (source, x, path) in outputs {
         match args.check {
-            true => {
-                if let Some(difference) = builder.check(&source, x, path)? {
-                    _ = writeln!(std::io::stderr(), "{}: {difference}", path.display());
-
-                    same = false;
-                }
-            }
-            false => builder.write(&source, x, path)?,
+            true => all &= same(path, builder.check(source, x, path)?),
+            false => builder.write(source, x, path)?,
         }
     }
 
-    Ok(same)
+    if let Some(path) = &args.runtime {
+        match args.check {
+            true => all &= same(path, builder.check_runtime(path)?),
+            false => builder.write_runtime(path)?,
+        }
+    }
+
+    Ok(all)
 }
 
 fn main() -> ExitCode {

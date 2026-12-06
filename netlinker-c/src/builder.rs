@@ -1,4 +1,4 @@
-use crate::{Error, Source, family::Family, kernel, policy, uapi};
+use crate::{Error, Source, family::Family, kernel, policy, runtime, uapi};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,9 +124,7 @@ impl Builder {
     }
 
     pub fn write(&self, source: &Source, x: Output, path: impl AsRef<Path>) -> Result<(), Error> {
-        let path = path.as_ref();
-
-        std::fs::write(path, self.generate(source, x)?).map_err(io(path))
+        save(path.as_ref(), &self.generate(source, x)?)
     }
 
     pub fn check(
@@ -135,10 +133,28 @@ impl Builder {
         x: Output,
         path: impl AsRef<Path>,
     ) -> Result<Option<Difference>, Error> {
-        let path = path.as_ref();
-        let generated = self.generate(source, x)?;
-        let committed = std::fs::read_to_string(path).map_err(io(path))?;
-
-        Ok(compare(&committed, &generated))
+        against(path.as_ref(), &self.generate(source, x)?)
     }
+
+    pub fn runtime(&self) -> Result<String, Error> {
+        runtime::render(self.licence.as_deref())
+    }
+
+    pub fn write_runtime(&self, path: impl AsRef<Path>) -> Result<(), Error> {
+        save(path.as_ref(), &self.runtime()?)
+    }
+
+    pub fn check_runtime(&self, path: impl AsRef<Path>) -> Result<Option<Difference>, Error> {
+        against(path.as_ref(), &self.runtime()?)
+    }
+}
+
+fn save(path: &Path, text: &str) -> Result<(), Error> {
+    std::fs::write(path, text).map_err(io(path))
+}
+
+fn against(path: &Path, generated: &str) -> Result<Option<Difference>, Error> {
+    let committed = std::fs::read_to_string(path).map_err(io(path))?;
+
+    Ok(compare(&committed, generated))
 }
