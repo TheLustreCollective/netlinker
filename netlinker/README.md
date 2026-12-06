@@ -132,9 +132,12 @@ at `net.core.rmem_max` with no error. `Socket::receive_buffer` gives the size
 that the socket got. Linux reports twice the size that was set.
 
 Each datagram takes two system calls. The first peeks at the datagram for its
-length, and the second reads it into the receive buffer of the client, which
-grows to that length when it is too short. No datagram gets a buffer of its
-own. A datagram from a sender other than the kernel (port id 0) is dropped.
+length, and the second reads it into a buffer of the socket that offers the
+kernel 32 KiB, or the length of the datagram when that is larger. The kernel
+sizes the next datagram of a dump from that offer. The datagram is then copied
+into the receive buffer of the client, which grows to that length when it is
+too short. No datagram gets a buffer of its own. A datagram from a sender other
+than the kernel (port id 0) is dropped.
 A read that fails with `ENOBUFS` or another OS error is `Error::Transport`
 with the errno.
 
