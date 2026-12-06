@@ -24,8 +24,8 @@ cargo run --example families
 [`examples/build.rs`](examples/build.rs) generates code from
 [`examples/specs/thermostat.yaml`](examples/specs/thermostat.yaml). The
 [client example](examples/examples/client.rs) calls the generated
-`ThermostatClient` over `Replay`, a transport that answers from a script of
-typed replies. These two examples open no socket, so they run on any OS. The
+`ThermostatClient` over `Replay` of the `replay` feature, a transport that
+answers from a script of typed replies. These two examples open no socket, so they run on any OS. The
 client prints:
 
 ```text

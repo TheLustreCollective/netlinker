@@ -9,6 +9,7 @@ mod error;
 mod family;
 #[cfg(all(feature = "record", target_os = "linux"))]
 mod record;
+#[cfg(feature = "replay")]
 mod replay;
 mod slot;
 #[cfg(all(feature = "transport", target_os = "linux"))]
@@ -18,6 +19,8 @@ mod write;
 
 #[cfg(all(feature = "record", target_os = "linux"))]
 pub use crate::record::Record;
+#[cfg(feature = "replay")]
+pub use crate::replay::{Replay, Sent};
 #[cfg(all(feature = "transport", target_os = "linux"))]
 pub use crate::socket::{Socket, SocketOptions};
 pub use crate::{
@@ -25,7 +28,6 @@ pub use crate::{
     client::{Client, Replies, Transport},
     error::{Error, Fault, convert},
     family::{Decode, Do, Dump, Encode, Family, Request},
-    replay::{Replay, Sent},
     slot::{List, Slot},
     write::{Nest, put, put_sint, put_str, put_uint},
 };
