@@ -131,9 +131,57 @@ impl Handler {
     }
 }
 
+struct Dump {
+    handler: Handler,
+    start: Option<Ident>,
+    done: Option<Ident>,
+}
+
+impl Dump {
+    fn hooks(&self) -> impl Iterator<Item = &Ident> {
+        self.start.iter().chain(&self.done)
+    }
+}
+
+enum Handlers {
+    Do(Handler),
+    Dump(Dump),
+    Both(Handler, Dump),
+}
+
+impl Handlers {
+    fn new(doit: Option<Handler>, dump: Option<Dump>) -> Option<Self> {
+        match (doit, dump) {
+            (Some(doit), Some(dump)) => Some(Self::Both(doit, dump)),
+            (Some(doit), None) => Some(Self::Do(doit)),
+            (None, Some(dump)) => Some(Self::Dump(dump)),
+            (None, None) => None,
+        }
+    }
+
+    const fn doit(&self) -> Option<&Handler> {
+        match self {
+            Self::Do(x) | Self::Both(x, _) => Some(x),
+            Self::Dump(_) => None,
+        }
+    }
+
+    const fn dump(&self) -> Option<&Dump> {
+        match self {
+            Self::Dump(x) | Self::Both(_, x) => Some(x),
+            Self::Do(_) => None,
+        }
+    }
+
+    fn handlers(&self) -> impl Iterator<Item = &Handler> + Clone {
+        self.doit()
+            .into_iter()
+            .chain(self.dump().map(|x| &x.handler))
+    }
+}
+
 struct Entry {
-    handlers: Vec<Handler>,
-    hooks: Vec<Ident>,
+    handlers: Handlers,
     fields: Vec<Field>,
 }
 
@@ -250,7 +298,15 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
         .map(|_| Handler::new(x, op, Mode::Do))
         .transpose()?;
 
-    let dumpit = dump.map(|_| Handler::new(x, op, Mode::Dump)).transpose()?;
+    let dump = dump
+        .map(|_| {
+            Ok::<_, Error>(Dump {
+                handler: Handler::new(x, op, Mode::Dump)?,
+                start,
+                done,
+            })
+        })
+        .transpose()?;
 
     let validate = joined(op.dont_validate.as_ref(), validation).map(|value| Field {
         name: "validate",
@@ -262,26 +318,27 @@ fn entry(x: &Family<'_>, guards: &Guards, op: &Operation<Strict>) -> Result<Opti
         .commands()
         .name(format!("operation `{}`", op.name), &op.name)?;
 
+    let Some(handlers) = Handlers::new(doit, dump) else {
+        return Ok(None);
+    };
+
+    let dump = handlers.dump();
+    let named = |x: Option<&Ident>, name| x.map(|x| Field::plain(name, Value::Name(x.clone())));
+
     let fields = [
         Some(Field::plain("cmd", Value::Name(command))),
         joined(op.flags.as_ref(), flag).map(|x| Field::plain("flags", x)),
         validate,
-        doit.as_ref().map(Handler::field),
-        start.clone().map(|x| Field::plain("start", Value::Name(x))),
-        dumpit.as_ref().map(Handler::field),
-        done.clone().map(|x| Field::plain("done", Value::Name(x))),
+        handlers.doit().map(Handler::field),
+        named(dump.and_then(|x| x.start.as_ref()), "start"),
+        dump.map(|x| x.handler.field()),
+        named(dump.and_then(|x| x.done.as_ref()), "done"),
     ]
     .into_iter()
     .flatten()
     .collect();
 
-    let handlers: Vec<_> = doit.into_iter().chain(dumpit).collect();
-
-    Ok((!handlers.is_empty()).then_some(Entry {
-        handlers,
-        hooks: start.into_iter().chain(done).collect(),
-        fields,
-    }))
+    Ok(Some(Entry { handlers, fields }))
 }
 
 fn headers(x: &Family<'_>) -> Result<Vec<Include>, Error> {
@@ -417,7 +474,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let table_name = Ident::new("the operation table".to_owned(), format!("{family}_nl_ops"))?;
 
-    let handlers = entries.iter().flat_map(|e| &e.handlers);
+    let handlers = entries.iter().flat_map(|e| e.handlers.handlers());
 
     let macros = macros(x)?;
 
@@ -437,7 +494,8 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
             .chain(
                 entries
                     .iter()
-                    .flat_map(|e| &e.hooks)
+                    .filter_map(|e| e.handlers.dump())
+                    .flat_map(Dump::hooks)
                     .filter(|x| hooks.insert(x.to_string()))
                     .cloned(),
             ),
