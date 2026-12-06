@@ -312,6 +312,22 @@ fn a_hook_with_the_name_of_a_command_is_refused_when_the_uapi_header_cannot_be_m
     );
 }
 
+#[test_case("post: TINY_FAMILY_NAME", "the family `tiny` and the `dump.post` of operation `walk` give the same C name `TINY_FAMILY_NAME`" ; "a post with the name of the family name macro")]
+#[test_case("pre: TINY_FAMILY_VERSION", "the family `tiny` and the `dump.pre` of operation `walk` give the same C name `TINY_FAMILY_VERSION`" ; "a pre with the name of the family version macro")]
+fn a_hook_with_the_name_of_a_family_macro_is_refused_when_the_uapi_header_cannot_be_made(
+    hook: &str,
+    message: &str,
+) {
+    let text = RELAY
+        .replacen("doc: Walk.", "doc: \"Walk\\x01.\"", 1)
+        .replacen("pre: walk_start", hook, 1);
+
+    assert_eq!(
+        generate(&text, Output::Family).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
 #[test_case(Output::Policy ; "the policy header")]
 #[test_case(Output::Family ; "the family header")]
 fn a_request_with_only_filler_attributes_is_refused(x: Output) {

@@ -376,7 +376,8 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
 
 struct Header<'s> {
     guard: Ident,
-    blocks: Vec<Block<'s>>,
+    head: Block<'s>,
+    definitions: Vec<Block<'s>>,
     enums: Vec<Enum<'s>>,
 }
 
@@ -384,7 +385,7 @@ impl Header<'_> {
     fn names(&self) -> Vec<Ident> {
         [self.guard.clone()]
             .into_iter()
-            .chain(self.blocks.iter().flat_map(Block::names))
+            .chain(self.definitions.iter().flat_map(Block::names))
             .collect()
     }
 }
@@ -419,20 +420,22 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
 
     let header = Header {
         guard: Ident::new(guard.clone(), format!("UAPI_{}", x.header.guard()))?.behind(guard, "_"),
-        blocks: [head].into_iter().chain(definitions).collect(),
+        head,
+        definitions,
         enums: sets.into_iter().chain([commands]).collect(),
     };
 
     unique(
-        header
-            .names()
+        [header.guard.clone()]
             .into_iter()
+            .chain(header.head.names())
+            .chain(header.definitions.iter().flat_map(Block::names))
             .chain(header.enums.iter().flat_map(Enum::names)),
     )?;
 
     unique(
         header
-            .blocks
+            .definitions
             .iter()
             .filter_map(Block::tag)
             .chain(header.enums.iter().filter_map(|x| x.name.clone())),
@@ -465,9 +468,9 @@ pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> 
 
     Ok(x.file(
         &header.guard,
-        header
-            .blocks
-            .iter()
+        [&header.head]
+            .into_iter()
+            .chain(&header.definitions)
             .map(|block| block.render(kernel_doc))
             .chain(header.enums.iter().map(|x| x.render(kernel_doc))),
     ))

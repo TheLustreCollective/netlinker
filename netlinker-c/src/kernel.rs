@@ -315,15 +315,24 @@ fn table(name: &Ident, entries: &[Entry]) -> Vec<String> {
     )
 }
 
+fn macros(x: &Family<'_>) -> Result<[Ident; 2], Error> {
+    let family = x.upper();
+    let place = || format!("the family `{}`", x.spec().name);
+
+    Ok([
+        Ident::new(place(), format!("{family}_FAMILY_NAME"))?,
+        Ident::new(place(), format!("{family}_FAMILY_VERSION"))?,
+    ])
+}
+
 fn record(
     x: &Family<'_>,
     guards: Guards,
     settings: &Settings,
+    [family_name, version]: [Ident; 2],
     name: &Ident,
     table: &Ident,
 ) -> Result<Vec<String>, Error> {
-    let family = x.upper();
-    let place = || format!("the family `{}`", x.spec().name);
     let count = "the count of the operations";
 
     byte(
@@ -337,14 +346,8 @@ fn record(
     )?;
 
     let fields = [
-        Some(Field::plain(
-            "name",
-            Value::Name(Ident::new(place(), format!("{family}_FAMILY_NAME"))?),
-        )),
-        Some(Field::plain(
-            "version",
-            Value::Name(Ident::new(place(), format!("{family}_FAMILY_VERSION"))?),
-        )),
+        Some(Field::plain("name", Value::Name(family_name))),
+        Some(Field::plain("version", Value::Name(version))),
         Some(Field::plain("module", Value::Fixed("THIS_MODULE"))),
         settings
             .netnsok
@@ -426,12 +429,18 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let handlers = entries.iter().flat_map(|e| &e.handlers);
 
+    let macros = macros(x)?;
+
     let uapi = uapi::names(x).into_iter().flatten().chain(uapi::enums(x)?);
 
     let mut hooks = BTreeSet::new();
 
     unique(
-        uapi.chain([guard.clone()])
+        macros
+            .iter()
+            .cloned()
+            .chain(uapi)
+            .chain([guard.clone()])
             .chain(policies.iter().map(|p| p.name.clone()))
             .chain([record_name.clone(), table_name.clone()])
             .chain(handlers.clone().map(|h| h.name.clone()))
@@ -452,7 +461,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         vec![format!("#include <{}>", x.header)],
     ];
 
-    let record = record(x, guards, settings, &record_name, &table_name)?;
+    let record = record(x, guards, settings, macros, &record_name, &table_name)?;
 
     let headers: Vec<String> = headers.iter().map(|h| format!("#include <{h}>")).collect();
 

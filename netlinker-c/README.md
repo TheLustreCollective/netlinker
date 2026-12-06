@@ -102,12 +102,13 @@ or `event`, `mcgrp`, `mcast-groups`, and a spec with no `do` or `dump`. The
 other outputs accept these keys. A `pre` or `post` name that is equal to a name
 that the family header defines (its include guard, a policy, the record, the
 table or a handler) is an error that names both places; several operations can
-share one `pre` or `post` function. The check also takes each constant of the
-attribute set enums and of the command enum of the uAPI header, and each other
-name of that header (its include guard, each macro and each constant of a
-definition) when the generator can write that header; an enum tag is not
-checked, because C keeps tags apart from functions. A macro of a kernel header,
-for example `current` or `NULL`, is not checked.
+share one `pre` or `post` function. The check also takes the family name and
+version macros, which the record uses, and each constant of the attribute set
+enums and of the command enum of the uAPI header, and each other name of that
+header (its include guard and each constant of a definition) when the
+generator can write that header; an enum tag is not checked, because C keeps
+tags apart from functions. A macro of a kernel header, for example `current`
+or `NULL`, is not checked.
 
 The hand-written kernel file still does this:
 
