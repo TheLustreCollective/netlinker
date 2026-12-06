@@ -77,12 +77,11 @@ names: `<family>_nl_<op>_doit` and `<family>_nl_<op>_dumpit`. `pre` and `post`
 of a `dump` name its `.start` and `.done` functions. The header gives them no
 prototype, so the hand-written file declares each `.start` and `.done` function
 before it includes this header. A header in `kernel-family.headers` is one way
-to do this. `flags`
-gives `.flags` (`GENL_ADMIN_PERM`, `GENL_UNS_ADMIN_PERM`) and `dont-validate`
-gives `.validate` (`GENL_DONT_VALIDATE_STRICT`, `GENL_DONT_VALIDATE_DUMP`,
-`GENL_DONT_VALIDATE_DUMP_STRICT`). The record has `.name` and `.version` from
-the uAPI macros, `.module = THIS_MODULE`, `.ops`, `.n_ops` and
-`.resv_start_op`, the count of the command enum.
+to do this. `flags` gives `.flags` (`GENL_ADMIN_PERM`, `GENL_UNS_ADMIN_PERM`)
+and `dont-validate` gives `.validate` (`GENL_DONT_VALIDATE_STRICT`,
+`GENL_DONT_VALIDATE_DUMP`, `GENL_DONT_VALIDATE_DUMP_STRICT`). The record has
+`.name` and `.version` from the uAPI macros, `.module = THIS_MODULE`, `.ops`,
+`.n_ops` and `.resv_start_op`, the count of the command enum.
 
 The table has no policy for each operation: the handler parses its request
 with the policy of the header. So a `dump` with request attributes must have
@@ -97,16 +96,16 @@ with the policy of the header. So a `dump` with request attributes must have
 
 With no guard, the field has no `#ifdef`. A guard is a C identifier.
 
-The family header refuses, with an error that names the place: `pre` or
-`post` on a `do`, `config-cond`, `kernel-family.sock-priv`, an operation with
-`notify` or `event`, `mcgrp`, `mcast-groups`, and a spec with no `do` or
-`dump`. The other outputs accept these keys. A `pre` or `post` name that is
-equal to a name that the family header defines (its include guard, a policy,
-the record, the table or a handler) is an error that names both places; several
-operations can share one `pre` or `post` function. The check also takes each
-name of the uAPI header of the spec (its include guard, each macro, each enum
-constant and each enum tag) when the generator can write that header. A macro
-of a kernel header, for example `current` or `NULL`, is not checked.
+The family header refuses, with an error that names the place: `pre` or `post`
+on a `do`, `config-cond`, `kernel-family.sock-priv`, an operation with `notify`
+or `event`, `mcgrp`, `mcast-groups`, and a spec with no `do` or `dump`. The
+other outputs accept these keys. A `pre` or `post` name that is equal to a name
+that the family header defines (its include guard, a policy, the record, the
+table or a handler) is an error that names both places; several operations can
+share one `pre` or `post` function. The check also takes each name of the uAPI
+header of the spec (its include guard, each macro, each enum constant and each
+enum tag) when the generator can write that header. A macro of a kernel header,
+for example `current` or `NULL`, is not checked.
 
 The hand-written kernel file still does this:
 
@@ -127,43 +126,44 @@ A generic netlink message holds the command in one byte, so a command number
 above 255 is an error of each output; the family header takes 254 operations at
 most, because its `.resv_start_op`, the count of the commands, is one byte too.
 The kernel keeps the family name in 16 bytes with its end mark, so a `name`
-above 15 bytes is an error of each output.
-A name that occurs more than once in one list of the spec is an error (an
-attribute set, an attribute of a set, an operation, a definition, an entry of a
-definition, a multicast group), and so are two different names that give one C
-name: for example the entries `foo-bar` and `foo_bar`, or an entry `max`
-in an enum with `render-max`. A `do` or `dump` request that names one
-attribute more than one time is an error of the policy and the family header;
-a reply can name an attribute again. A request with only `pad` and `unused`
-attributes is an error of the same headers, because its policy is empty; so is
-a set that a request nests when it has no attribute other than `pad` and `unused`. The policy header checks only its own names (its
+above 15 bytes is an error of each output. A name that occurs more than once in
+one list of the spec is an error (an attribute set, an attribute of a set, an
+operation, a definition, an entry of a definition, a multicast group), and so
+are two different names that give one C name: for example the entries `foo-bar`
+and `foo_bar`, or an entry `max` in an enum with `render-max`. A `do` or `dump`
+request that names one attribute more than one time is an error of the policy
+and the family header; a reply can name an attribute again. A request with only
+`pad` and `unused` attributes is an error of the same headers, because its
+policy is empty; so is a set that a request nests when it has no attribute
+other than `pad` and `unused`. The policy header checks only its own names (its
 include guard and each policy array), so a policy-only run gives no error of
 the uAPI header; a name that both headers define is not found. An enum tag of
 the uAPI header or a `pre` or `post` name of the family header that is a
-keyword of C (C99 to C23) or of GNU C (`asm`), for example `enum-name: int`
-or `pre: while`, is an error; C is case-sensitive, so `INT` or `int-x` is not a
+keyword of C (C99 to C23) or of GNU C (`asm`), for example `enum-name: int` or
+`pre: while`, is an error; C is case-sensitive, so `INT` or `int-x` is not a
 keyword. A C name that starts with text of the spec is an error when it starts
 with `_`, because C keeps these names at file scope (`_Bool`, `__func__`,
 `_walk`): for example `pre: _walk`, `enum-name: _Commands`, `name-prefix: _x-`,
-or the family `_x`, which starts `_x_nl_ops`. The include guards and the `__<PREFIX>MAX` counts start with
-fixed text of the generator and keep the kernel form. The generator checks each
-C name that it writes in its final spelling; each other C name has a fixed part
-or is upper case, so it is never a keyword. An enum value
-and the count after the last entry must fit a C `int`. Some plain keys are not
-supported yet and are an error: `async-prefix`, `async-enum`, a definition with
-`header` or a `scope` other than `uapi`, and `indexed-array` or
-`nest-type-value` in a policy.
+or the family `_x`, which starts many C names; the error names the first one
+that the header writes. The include guards and the `__<PREFIX>MAX` counts start
+with fixed text of the generator and keep the kernel form. The generator checks
+each C name that it writes in its final spelling; each other C name has a fixed
+part or is upper case, so it is never a keyword. An enum value and the count
+after the last entry must fit a C `int`. Some plain keys are not supported yet
+and are an error: `async-prefix`, `async-enum`, a definition with `header` or a
+`scope` other than `uapi`, and `indexed-array` or `nest-type-value` in a
+policy.
 
 Text of the spec that goes into C must stay in its place. `uapi-header` is a
 plain relative path of letters, digits and `. / _ -`, the SPDX line has only
-the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`),
-a string `const` and the path of the spec have no control character, and a
-`doc` has no control character other than white space; each other value is an
-error. A `pre` or `post` name is a C identifier, and each
-path of `kernel-family.headers` follows the rule of `uapi-header`. A string
-`const` gets a backslash before each `"`, `\` and `?`, so that no trigraph can
-form in it. A `doc` string and the path of the spec go into a comment with a
-space in each comment mark (`/ *`, `* /`).
+the marks of an SPDX expression (letters, digits, spaces and `. - + : ( )`), a
+string `const` and the path of the spec have no control character, and a `doc`
+has no control character other than white space; each other value is an error.
+A `pre` or `post` name is a C identifier, and each path of
+`kernel-family.headers` follows the rule of `uapi-header`. A string `const`
+gets a backslash before each `"`, `\` and `?`, so that no trigraph can form in
+it. A `doc` string and the path of the spec go into a comment with a space in
+each comment mark (`/ *`, `* /`).
 
 `licence("<SPDX>")` makes the first line of the spec,
 `# SPDX-License-Identifier: <SPDX>`, a requirement.
@@ -208,15 +208,15 @@ netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_po
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
 ```
 
-`--check` writes nothing. It names each file that differs and exits 1. An
-error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
-family header are the options above; `--check` uses them too. A setting of the
-family header needs `--family`; without it the tool stops with a usage error.
+`--check` writes nothing. It names each file that differs and exits 1. An error
+exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the family
+header are the options above; `--check` uses them too. A setting of the family
+header needs `--family`; without it the tool stops with a usage error.
 `--kernel-doc` needs `--uapi` in the same way.
 
 ## Tests need a C compiler
 
 The tests of this crate compile the generated headers. They need `cc` and
-`clang` on the `PATH`; a test fails, and names the program, when one of them
-is missing. One property test writes arbitrary specs and compiles each output
-with `clang` under `-std=c99`, `-std=gnu11` and `-std=c23`.
+`clang` on the `PATH`; a test fails, and names the program, when one of them is
+missing. One property test writes arbitrary specs and compiles each output with
+`clang` under `-std=c99`, `-std=gnu11` and `-std=c23`.
