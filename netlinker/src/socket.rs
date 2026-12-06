@@ -9,12 +9,18 @@ use tokio::{
 const KERNEL: u32 = 0;
 const INT: libc::socklen_t = size_of::<libc::c_int>() as libc::socklen_t;
 
+// The kernel sizes each next datagram of a dump from the largest buffer that a
+// read on the socket offered, up to 32 KiB.
+const READ: usize = 32 << 10;
+
 /// A generic netlink socket for [`Client::connect`]. Each datagram takes two
-/// system calls: a peek for its length, then the read into the buffer of the
-/// client. A datagram from a sender other than the kernel is dropped.
+/// system calls: a peek for its length, then the read into a buffer of the
+/// socket of 32 KiB or more, from which the datagram is copied into the buffer
+/// of the client. A datagram from a sender other than the kernel is dropped.
 pub struct Socket {
     fd: AsyncFd<netlink_sys::Socket>,
     port: u32,
+    read: Vec<u8>,
 }
 
 /// The options of the socket that [`Client::connect_with`] opens. An option that
@@ -74,7 +80,11 @@ impl Socket {
         // so the descriptor stays open and the same until the `AsyncFd` drops.
         let fd = unsafe { AsyncFd::register(x) }.map_err(std::io::Error::from)?;
 
-        Ok(Self { fd, port })
+        Ok(Self {
+            fd,
+            port,
+            read: vec![0; READ],
+        })
     }
 
     /// The port id that the kernel gave to this socket.
@@ -134,7 +144,7 @@ impl Transport for Socket {
         loop {
             let from = self
                 .fd
-                .async_io(Interest::READABLE, |x| datagram(x, buf))
+                .async_io(Interest::READABLE, |x| datagram(x, &mut self.read, buf))
                 .await?;
 
             if from == KERNEL {
@@ -144,14 +154,20 @@ impl Transport for Socket {
     }
 }
 
-fn datagram(x: &netlink_sys::Socket, buf: &mut Vec<u8>) -> std::io::Result<u32> {
+fn datagram(
+    x: &netlink_sys::Socket,
+    read: &mut Vec<u8>,
+    buf: &mut Vec<u8>,
+) -> std::io::Result<u32> {
     let (len, _) = x.recv_from(&mut [], libc::MSG_PEEK | libc::MSG_TRUNC)?;
 
-    buf.resize(len, 0);
+    read.resize(len.max(READ), 0);
 
-    let (len, from) = x.recv_from(buf, 0)?;
+    let (len, from) = x.recv_from(read, 0)?;
 
-    buf.truncate(len);
+    buf.clear();
+
+    buf.extend(read.iter().take(len));
 
     Ok(from.port_number())
 }

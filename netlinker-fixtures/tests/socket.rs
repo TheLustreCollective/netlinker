@@ -1,15 +1,21 @@
 #![cfg(target_os = "linux")]
 
-use netlinker::{Client, Error, Socket, SocketOptions};
+use netlinker::{Client, Error, Socket, SocketOptions, Transport};
 use netlinker_fixtures::{
     beacon::{BeaconClient, FlashRequest},
-    datagram::{ERROR, message},
+    datagram::{DONE, DUMP, ERROR, REQUEST, message},
     nlctrl::{GetfamilyDoRequest, NlctrlClient},
+    raw,
 };
 
 const NLCTRL: u16 = 0x10;
 const ENOENT: i32 = 2;
 const RECEIVE_BUFFER: usize = 65_536;
+const GETPOLICY: u8 = 10;
+const FAMILY_ID: u16 = 1;
+const HEADER: usize = 16;
+const PAGE_DATAGRAM: usize = 8192;
+const THREE_DATAGRAMS: usize = 12_288;
 
 fn socket() -> Client<Socket> {
     Client::connect().expect("a generic netlink socket")
@@ -34,6 +40,61 @@ async fn id(genl: &mut Client<Socket>, name: &str) -> Result<u16, Error> {
         .getfamily(&GetfamilyDoRequest { family_name: name })
         .await
         .map(|x| x.family_id)
+}
+
+async fn families() -> Vec<u16> {
+    let mut genl = socket();
+    let mut nlctrl = NlctrlClient::new(&mut genl);
+    let mut xs = nlctrl.getfamily_dump().await.expect("a family dump");
+    let mut ids = vec![];
+
+    while let Some(x) = xs.next().await.expect("a family") {
+        ids.push(x.family_id);
+    }
+
+    ids
+}
+
+fn last_kind(datagram: &[u8]) -> u16 {
+    let mut rest = datagram;
+    let mut kind = 0;
+
+    while let [l0, l1, l2, l3, k0, k1, ..] = *rest {
+        let len = usize::try_from(u32::from_ne_bytes([l0, l1, l2, l3])).expect("a length");
+
+        kind = u16::from_ne_bytes([k0, k1]);
+        rest = rest
+            .split_at(len.next_multiple_of(4).max(HEADER).min(rest.len()))
+            .1;
+    }
+
+    kind
+}
+
+async fn policy(socket: &mut Socket, seq: u32, family: u16) -> Vec<usize> {
+    let body = [
+        &[GETPOLICY, 1, 0, 0][..],
+        &raw(FAMILY_ID, &family.to_ne_bytes()),
+    ]
+    .concat();
+    let mut buf = vec![];
+    let mut sizes = vec![];
+
+    socket
+        .send(&message(NLCTRL, REQUEST | DUMP, seq, &body))
+        .await
+        .expect("a sent policy dump request");
+
+    while ![DONE, ERROR].contains(&last_kind(&buf)) {
+        socket
+            .recv(&mut buf)
+            .await
+            .expect("a datagram of the policy dump");
+
+        sizes.push(buf.len());
+    }
+
+    sizes
 }
 
 #[tokio::test]
@@ -87,6 +148,25 @@ async fn a_dump_lists_nlctrl() {
     }
 
     assert!(names.iter().any(|x| x == "nlctrl"), "{names:?}");
+}
+
+#[tokio::test]
+async fn a_large_dump_comes_in_datagrams_larger_than_a_page() {
+    let mut socket = socket().into_transport();
+    let mut dumps = vec![];
+
+    for (seq, family) in (1..).zip(families().await) {
+        dumps.push(policy(&mut socket, seq, family).await);
+    }
+
+    let largest = dumps
+        .iter()
+        .filter(|x| x.iter().sum::<usize>() > THREE_DATAGRAMS)
+        .flatten()
+        .max()
+        .expect("a family whose policy dump is large enough to pass its third datagram");
+
+    assert!(*largest > PAGE_DATAGRAM, "{dumps:?}");
 }
 
 #[tokio::test]
