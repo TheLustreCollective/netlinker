@@ -300,6 +300,18 @@ fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, m
     );
 }
 
+#[test]
+fn a_hook_with_the_name_of_a_command_is_refused_when_the_uapi_header_cannot_be_made() {
+    let text = RELAY
+        .replacen("doc: Walk.", "doc: \"Walk\\x01.\"", 1)
+        .replacen("pre: walk_start", "pre: TINY_CMD_WALK", 1);
+
+    assert_eq!(
+        generate(&text, Output::Family).map_err(|e| e.to_string()),
+        Err("operation `walk` and the `dump.pre` of operation `walk` give the same C name `TINY_CMD_WALK`".to_owned())
+    );
+}
+
 #[test_case(Output::Policy ; "the policy header")]
 #[test_case(Output::Family ; "the family header")]
 fn a_request_with_only_filler_attributes_is_refused(x: Output) {

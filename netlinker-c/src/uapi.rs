@@ -377,6 +377,7 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
 struct Header<'s> {
     guard: Ident,
     blocks: Vec<Block<'s>>,
+    enums: Vec<Enum<'s>>,
 }
 
 impl Header<'_> {
@@ -418,25 +419,41 @@ fn header<'s>(x: &'s Family<'s>) -> Result<Header<'s>, Error> {
 
     let header = Header {
         guard: Ident::new(guard.clone(), format!("UAPI_{}", x.header.guard()))?.behind(guard, "_"),
-        blocks: [head]
-            .into_iter()
-            .chain(definitions)
-            .chain(sets.into_iter().chain([commands]).map(Block::Enum))
-            .collect(),
+        blocks: [head].into_iter().chain(definitions).collect(),
+        enums: sets.into_iter().chain([commands]).collect(),
     };
 
-    unique(header.names())?;
+    unique(
+        header
+            .names()
+            .into_iter()
+            .chain(header.enums.iter().flat_map(Enum::names)),
+    )?;
 
-    unique(header.blocks.iter().filter_map(Block::tag))?;
+    unique(
+        header
+            .blocks
+            .iter()
+            .filter_map(Block::tag)
+            .chain(header.enums.iter().filter_map(|x| x.name.clone())),
+    )?;
 
     Ok(header)
 }
 
-pub(crate) fn enums(x: &Family<'_>) -> Result<(), Error> {
+pub(crate) fn enums(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
     let commands = commands(x, Detail::Names)?;
     let sets = sets(x, Detail::Names).collect::<Result<Vec<_>, Error>>()?;
 
-    unique(sets.iter().chain([&commands]).flat_map(Enum::names))
+    let names: Vec<_> = sets
+        .iter()
+        .chain([&commands])
+        .flat_map(Enum::names)
+        .collect();
+
+    unique(names.clone())?;
+
+    Ok(names)
 }
 
 pub(crate) fn names(x: &Family<'_>) -> Result<Vec<Ident>, Error> {
@@ -448,6 +465,10 @@ pub(crate) fn render(x: &Family<'_>, kernel_doc: bool) -> Result<String, Error> 
 
     Ok(x.file(
         &header.guard,
-        header.blocks.iter().map(|block| block.render(kernel_doc)),
+        header
+            .blocks
+            .iter()
+            .map(|block| block.render(kernel_doc))
+            .chain(header.enums.iter().map(|x| x.render(kernel_doc))),
     ))
 }
