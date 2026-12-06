@@ -112,7 +112,9 @@ Every operation with a `do` or `dump` gets an entry in `genl_ops`:
 - Handlers have fixed names: `<family>_nl_<op>_doit` and `<family>_nl_<op>_dumpit`.
 - A dump's `pre` and `post` hooks map to `.start` and `.done`. No prototypes
   are emitted for them, so declare them before including this header (putting a
-  header in `kernel-family.headers` is an easy way).
+  header in `kernel-family.headers` is an easy way). A dash in a `pre` or `post`
+  name becomes an underscore, as in each other spec name: `pre: tiny-dump-start`
+  gives `.start = tiny_dump_start`.
 - `flags` sets `.flags` (`GENL_ADMIN_PERM`, `GENL_UNS_ADMIN_PERM`), and
   `dont-validate` sets `.validate` (`GENL_DONT_VALIDATE_STRICT`,
   `GENL_DONT_VALIDATE_DUMP`, `GENL_DONT_VALIDATE_DUMP_STRICT`).

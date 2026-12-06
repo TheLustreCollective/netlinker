@@ -128,7 +128,7 @@ fn hook(
     key: &'static str,
     x: Option<&String>,
 ) -> Result<Option<Ident>, Error> {
-    x.map(|c| Ident::new(Place::Hook(key, op.name.clone()), c.clone()))
+    x.map(|c| Ident::new(Place::Hook(key, op.name.clone()), lower(c)))
         .transpose()
 }
 
