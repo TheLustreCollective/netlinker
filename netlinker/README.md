@@ -99,6 +99,10 @@ Error mapping:
 
 - A negative errno from the kernel becomes `Error::Kernel` (with the extended
   ack message if the kernel sent one).
+- A family lookup that the kernel answers with `ENOENT` becomes
+  `Error::NoFamily` with the family name; an `ENOENT` from an operation stays
+  `Error::Kernel`. The client does not keep a missing family, so the next
+  request looks it up again.
 - A dump flagged as interrupted returns `Error::Interrupted` on that message.
 - Transport I/O errors become `Error::Transport`.
 

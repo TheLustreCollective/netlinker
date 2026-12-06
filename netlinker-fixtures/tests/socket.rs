@@ -188,10 +188,7 @@ async fn a_request_to_a_family_that_the_kernel_lacks_fails_its_lookup() {
         BeaconClient::new(&mut genl)
             .flash(&FlashRequest { id: 1 })
             .await,
-        Err(Error::Kernel {
-            errno: ENOENT,
-            message: None,
-        })
+        Err(Error::NoFamily { name: "beacon" })
     );
 }
 
