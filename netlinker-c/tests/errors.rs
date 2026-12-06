@@ -294,7 +294,6 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("pre: walk_start", "post: tiny_walk_nl_policy", "the `dump` request of operation `walk` and the `dump.post` of operation `walk` give the same C name `tiny_walk_nl_policy`" ; "a post with the name of a policy")]
 #[test_case("pre: walk_start", "pre: TINY_CMD_WALK", "operation `walk` and the `dump.pre` of operation `walk` give the same C name `TINY_CMD_WALK`" ; "a pre with the name of a command")]
 #[test_case("pre: walk_start", "post: TINY_FAMILY_NAME", "the family `tiny` and the `dump.post` of operation `walk` give the same C name `TINY_FAMILY_NAME`" ; "a post with the name of a uapi macro")]
-#[test_case("operations:\n  list:", "operations:\n  enum-name: walk-start\n  list:", "the operations and the `dump.pre` of operation `walk` give the same C name `walk_start`" ; "a pre with the name of a uapi enum tag")]
 fn a_spec_that_the_family_header_refuses_names_the_place(from: &str, to: &str, message: &str) {
     assert_eq!(
         generate(&RELAY.replacen(from, to, 1), Output::Family).map_err(|e| e.to_string()),
@@ -490,7 +489,7 @@ fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
 #[test_case("pre: walk_start } }\n", "pre: walk_start } }\n    - { name: list, doc: List., dump: { pre: walk_start } }\n", "\t\t.start = walk_start," ; "a pre that two operations share")]
 #[test_case("pre: walk_start", "pre: walk_start, post: walk_start", "\t\t.done = walk_start," ; "one function as the pre and the post")]
 #[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]
-#[test_case("operations:\n  list:", "operations:\n  async-prefix: tiny-ntf-\n  enum-name: walk-start\n  list:", "\t\t.start = walk_start," ; "a hook with the name of a uapi enum tag when the uapi header refuses the spec")]
+#[test_case("operations:\n  list:", "operations:\n  enum-name: walk-start\n  list:", "\t\t.start = walk_start," ; "a hook with the name of a uapi enum tag")]
 #[test_case("pre: walk_start", "pre: tiny_cmd_walk", "\t\t.start = tiny_cmd_walk," ; "a hook that differs from a uapi name only in case")]
 fn a_hook_at_the_edge_is_written_as_it_is(from: &str, to: &str, line: &str) {
     assert_eq!(

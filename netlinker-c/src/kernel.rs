@@ -426,12 +426,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
 
     let handlers = entries.iter().flat_map(|e| &e.handlers);
 
-    let mut defined = BTreeSet::new();
-
-    let uapi = uapi::names(x)
-        .into_iter()
-        .flatten()
-        .filter(|x| defined.insert(x.to_string()));
+    let uapi = uapi::names(x).into_iter().flatten();
 
     let mut hooks = BTreeSet::new();
 
