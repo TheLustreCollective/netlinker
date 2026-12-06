@@ -43,7 +43,11 @@ struct Args {
         help = "Set `.netnsok` of the family header"
     )]
     netnsok: bool,
-    #[arg(long, help = "Add a kernel-doc comment to each named enum")]
+    #[arg(
+        long,
+        requires = "uapi",
+        help = "Add a kernel-doc comment to each named enum"
+    )]
     kernel_doc: bool,
     #[arg(
         long,

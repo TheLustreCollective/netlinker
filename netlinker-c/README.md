@@ -212,6 +212,7 @@ netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE
 error exits 2. `--kernel-doc`, `--licence <SPDX>` and the settings of the
 family header are the options above; `--check` uses them too. A setting of the
 family header needs `--family`; without it the tool stops with a usage error.
+`--kernel-doc` needs `--uapi` in the same way.
 
 ## Tests need a C compiler
 

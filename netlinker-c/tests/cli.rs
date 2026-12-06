@@ -175,3 +175,30 @@ fn a_setting_of_the_family_header_requires_the_family_header(setting: &[&str]) {
         )
     );
 }
+
+#[test]
+fn kernel_doc_requires_the_uapi_header() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--family")
+        .arg(dir("cli-kernel-doc").join("family.h"))
+        .arg("--kernel-doc")
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --uapi <UAPI>"
+                .to_owned()
+        )
+    );
+}
