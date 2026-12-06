@@ -379,7 +379,7 @@ fn a_nested_set_with_a_pad_and_another_attribute_is_written() {
 
 #[test_case("pre: walk_start", "pre: while_start", "\t\t.start = while_start," ; "a hook that holds a keyword")]
 #[test_case("pre: walk_start", "post: WHILE", "\t\t.done = WHILE," ; "a hook that is a keyword in upper case")]
-#[test_case("pre: walk_start", "pre: walk_start", "\t\t.start = walk_start," ; "a hook with an underscore inside")]
+#[test_case("pre: walk_start", "pre: walk_x_start", "\t\t.start = walk_x_start," ; "a hook with an underscore inside")]
 #[test_case("pre: walk_start } }\n", "pre: walk_start } }\n    - { name: list, doc: List., dump: { pre: walk_start } }\n", "\t\t.start = walk_start," ; "a pre that two operations share")]
 #[test_case("pre: walk_start", "pre: walk_start, post: walk_start", "\t\t.done = walk_start," ; "one function as the pre and the post")]
 #[test_case("pre: walk_start", "post: walk__done", "\t\t.done = walk__done," ; "a hook that holds two underscores")]

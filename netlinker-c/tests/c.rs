@@ -407,7 +407,9 @@ fn clang_refuses_each_keyword_as_an_enum_tag_under_one_standard_at_least() {
                 .map(|std| start("clang", &path, &[std]))
                 .collect();
 
-            children.into_iter().map(finish).all(|(ok, _)| ok)
+            let results: Vec<(bool, String)> = children.into_iter().map(finish).collect();
+
+            results.iter().all(|(ok, _)| *ok)
         })
         .collect();
 
