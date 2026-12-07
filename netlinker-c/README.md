@@ -290,6 +290,27 @@ a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
 value before the runtime header is included. A datagram of 0 bytes is removed
 and the read goes on.
 
+`NETLINKER_BUFFER` sets one size for each read of each operation. When only a
+few operations send a single record with no size bound at compile time (for
+example, a record with a list that grows with the machine), name them in the
+`sized_reads` setting instead:
+
+```rust
+let builder = netlinker_c::configure().sized_reads(["get-stats", "get-routes"]);
+# drop(builder);
+```
+
+Each reader of a named operation (`do` and `dump`) calls
+`netlinker_request_sized`. It turns the look-ahead read of libnl3 on for the
+call, so each read has the size of its datagram, and turns it off again when
+the call returns. The other operations keep the fixed buffer. Use
+`NETLINKER_BUFFER` when each reply of the family has a known bound, and
+`sized_reads` when one or two operations have no bound. A sized read of a
+datagram with no message, for example a datagram of 0 bytes, ends the call with
+`-EPROTO` and closes the socket. A name that is
+no operation, an operation with no reply, or a name given two times is an
+error.
+
 `netlinker_open` also asks the kernel for capped error messages
 (`NETLINK_CAP_ACK`): an error message then holds only the header of the failed
 request, not the whole request, so a large failed request does not overflow
@@ -374,6 +395,7 @@ netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_po
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
 netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
+netlinker-c specs/tiny.yaml --user tiny.h --sized-read get-stats --sized-read get-routes
 netlinker-c --runtime netlinker.h
 ```
 
@@ -381,8 +403,8 @@ netlinker-c --runtime netlinker.h
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags require `--family`, `--kernel-include-prefix` requires `--policy` or
-`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` requires
-`--user`, and `--runtime` takes no spec.
+`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
+`--sized-read` require `--user`, and `--runtime` takes no spec.
 
 ## Running the tests
 

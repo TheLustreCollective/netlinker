@@ -55,6 +55,7 @@ pub struct Builder {
     licence: Option<String>,
     kernel: kernel::Settings,
     runtime_header: Cow<'static, str>,
+    sized_reads: Vec<String>,
 }
 
 pub const fn configure() -> Builder {
@@ -63,6 +64,7 @@ pub const fn configure() -> Builder {
         licence: None,
         kernel: kernel::Settings::new(),
         runtime_header: Cow::Borrowed("netlinker.h"),
+        sized_reads: vec![],
     }
 }
 
@@ -130,6 +132,13 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub fn sized_reads<S: Into<String>>(mut self, operations: impl IntoIterator<Item = S>) -> Self {
+        self.sized_reads = operations.into_iter().map(Into::into).collect();
+
+        self
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 
@@ -140,6 +149,7 @@ impl Builder {
             Output::User => user::render(
                 &family,
                 &Include::setting("runtime_header", self.runtime_header.to_string())?,
+                &self.sized_reads,
             ),
         }
     }

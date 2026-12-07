@@ -28,7 +28,7 @@ fn headers(family: &str, spec: &str) -> [(String, String); 2] {
     ]
 }
 
-fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)]) -> String {
+fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)], args: &[&str]) -> String {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("linux-{name}"));
 
     let runtime = (
@@ -74,7 +74,10 @@ fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)]) -> Strin
         String::from_utf8_lossy(&build.stderr)
     );
 
-    let x = Command::new(&program).output().expect("the driver runs");
+    let x = Command::new(&program)
+        .args(args)
+        .output()
+        .expect("the driver runs");
 
     assert!(x.status.success(), "{}", String::from_utf8_lossy(&x.stderr));
 
@@ -297,6 +300,7 @@ fn the_generated_reader_reads_hand_made_messages_with_libnl3() {
             ("cases.h", c_cases()),
             ("main.c", include_str!("drivers/wire.c").to_owned()),
         ],
+        &[],
     );
 
     assert_snapshot!(output);
@@ -309,7 +313,84 @@ fn the_generated_reader_reads_the_control_family_of_the_kernel() {
         "nlctrl",
         &[("nlctrl", include_str!("nlctrl.yaml"))],
         &[("main.c", include_str!("drivers/nlctrl.c").to_owned())],
+        &[],
     );
 
     assert_snapshot!(output);
+}
+
+fn sized(case: &str) -> String {
+    let source =
+        Source::parse("specs/sized.yaml", include_str!("sized.yaml")).expect("a valid spec");
+    let header = |x| {
+        configure()
+            .sized_reads(["list"])
+            .generate(&source, x)
+            .expect("a header")
+    };
+
+    run(
+        &format!("sized-{case}"),
+        &[],
+        &[
+            ("linux/sized.h", header(Output::Uapi)),
+            ("sized.h", header(Output::User)),
+            ("main.c", include_str!("drivers/sized.c").to_owned()),
+        ],
+        &[case],
+    )
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_sized_dump_reads_a_record_above_the_buffer_whole() {
+    assert_eq!(
+        sized("sized-large"),
+        "dump: 0, records: 1, data: 1000 bytes, socket open\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_of_a_record_above_the_buffer_is_eio() {
+    assert_eq!(
+        sized("fixed-large"),
+        "dump: -5, records: 0, data: 0 bytes, socket closed\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_sized_call_that_ends_with_a_kernel_error_turns_the_look_ahead_off_again() {
+    assert_eq!(
+        sized("after-an-error"),
+        "sized do: -1, records: 0, data: 0 bytes, socket open\nfixed dump: -5, records: 0, data: 0 bytes, socket closed\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_sized_dump_of_a_datagram_with_no_message_is_eproto() {
+    assert_eq!(
+        sized("sized-empty"),
+        "dump: -71, records: 0, data: 0 bytes, socket closed\nerror: 0\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_reads_on_after_a_datagram_with_no_message() {
+    assert_eq!(
+        sized("fixed-empty"),
+        "dump: 0, records: 1, data: 8 bytes, socket open\nerror: 0\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_sock_opens_a_new_socket_after_a_sized_read_with_no_message() {
+    assert_eq!(
+        sized("after-empty"),
+        "dump: -71, records: 0, data: 0 bytes, socket closed\nerror: 0\nfamily: 16, socket open\n"
+    );
 }

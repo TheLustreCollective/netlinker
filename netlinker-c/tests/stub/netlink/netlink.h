@@ -60,6 +60,9 @@ typedef int (*nl_recvmsg_err_cb_t)(struct sockaddr_nl *nla, struct nlmsgerr *nle
 struct nl_sock *nl_socket_alloc(void);
 void nl_socket_free(struct nl_sock *sk);
 int nl_socket_get_fd(const struct nl_sock *sk);
+int nl_connect(struct nl_sock *sk, int protocol);
+uint32_t nl_socket_get_local_port(const struct nl_sock *sk);
+void nl_socket_set_peer_port(struct nl_sock *sk, uint32_t port);
 
 struct nl_cb *nl_cb_alloc(enum nl_cb_kind kind);
 void nl_cb_put(struct nl_cb *cb);
@@ -68,11 +71,13 @@ int nl_cb_set(struct nl_cb *cb, enum nl_cb_type type, enum nl_cb_kind kind,
 int nl_cb_err(struct nl_cb *cb, enum nl_cb_kind kind, nl_recvmsg_err_cb_t func, void *arg);
 
 int nl_send_auto(struct nl_sock *sk, struct nl_msg *msg);
-int nl_recvmsgs(struct nl_sock *sk, struct nl_cb *cb);
+int nl_recvmsgs_report(struct nl_sock *sk, struct nl_cb *cb);
 
 struct nl_msg *nlmsg_alloc(void);
 void nlmsg_free(struct nl_msg *msg);
 struct nlmsghdr *nlmsg_hdr(struct nl_msg *n);
+struct nlmsghdr *nlmsg_put(struct nl_msg *n, uint32_t pid, uint32_t seq, int type, int payload,
+			   int flags);
 void *nlmsg_data(const struct nlmsghdr *nlh);
 int nlmsg_datalen(const struct nlmsghdr *nlh);
 int nlmsg_ok(const struct nlmsghdr *nlh, int remaining);
@@ -86,6 +91,7 @@ int nla_type(const struct nlattr *nla);
 int nla_len(const struct nlattr *nla);
 void *nla_data(const struct nlattr *nla);
 int nla_put(struct nl_msg *msg, int attrtype, int datalen, const void *data);
+int nla_put_u32(struct nl_msg *msg, int attrtype, uint32_t value);
 int nla_put_flag(struct nl_msg *msg, int attrtype);
 int nla_put_string(struct nl_msg *msg, int attrtype, const char *str);
 struct nlattr *nla_nest_start(struct nl_msg *msg, int attrtype);

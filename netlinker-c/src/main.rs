@@ -60,6 +60,13 @@ struct Args {
     )]
     runtime_header: Option<String>,
     #[arg(
+        long = "sized-read",
+        value_name = "OPERATION",
+        requires = "user",
+        help = "Read each datagram of this operation of the user header at its size; repeat it for more operations"
+    )]
+    sized_reads: Vec<String>,
+    #[arg(
         long,
         value_name = "PREFIX",
         requires = "kernel",
@@ -119,7 +126,8 @@ fn run(args: &Args) -> Result<bool, Error> {
         })
         .kernel_doc(args.kernel_doc)
         .parallel_ops(args.parallel_ops)
-        .netnsok(args.netnsok);
+        .netnsok(args.netnsok)
+        .sized_reads(&args.sized_reads);
 
     let outputs = source.iter().flat_map(|source| {
         [

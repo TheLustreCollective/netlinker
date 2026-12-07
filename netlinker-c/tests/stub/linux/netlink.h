@@ -27,6 +27,12 @@ struct nlattr {
 	uint16_t nla_type;
 };
 
+#define NETLINK_USERSOCK 2
+
+#define NLMSG_ERROR 2
+#define NLMSG_DONE 3
+
+#define NLM_F_MULTI 0x2
 #define NLM_F_DUMP_INTR 0x10
 #define NLM_F_ROOT 0x100
 #define NLM_F_MATCH 0x200

@@ -323,8 +323,8 @@ static inline int netlinker_bind(struct nl_cb *cb, struct netlinker_state *st)
 	return 0;
 }
 
-static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg,
-				    netlinker_fn *fn, void *arg, struct netlinker_error *e)
+static inline int netlinker_call(struct netlinker_sock *s, struct nl_msg *msg, netlinker_fn *fn,
+				 void *arg, struct netlinker_error *e, bool sized)
 {
 	struct netlinker_state st = { fn, arg, e, 0, false, false, false };
 	int err;
@@ -342,6 +342,9 @@ static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg
 		return err;
 	}
 
+	if (sized)
+		nl_socket_enable_msg_peek(s->sk);
+
 	if (netlinker_bind(s->cb, &st) < 0) {
 		nlmsg_free(msg);
 		netlinker_close(s);
@@ -353,11 +356,20 @@ static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg
 
 	nlmsg_free(msg);
 
-	while (err >= 0 && !st.done)
-		err = nl_recvmsgs(s->sk, s->cb);
+	while (err >= 0 && !st.done) {
+		err = nl_recvmsgs_report(s->sk, s->cb);
+
+		if (sized && err == 0) {
+			st.stopped = true;
+
+			netlinker_stop(&st, -EPROTO);
+		}
+	}
 
 	if (!st.done || st.stopped)
 		netlinker_close(s);
+	else
+		nl_socket_disable_msg_peek(s->sk);
 
 	if (!st.done)
 		return netlinker_errno(err);
@@ -366,6 +378,18 @@ static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg
 		return st.result;
 
 	return st.interrupted ? -EINTR : 0;
+}
+
+static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg,
+				    netlinker_fn *fn, void *arg, struct netlinker_error *e)
+{
+	return netlinker_call(s, msg, fn, arg, e, false);
+}
+
+static inline int netlinker_request_sized(struct netlinker_sock *s, struct nl_msg *msg,
+					  netlinker_fn *fn, void *arg, struct netlinker_error *e)
+{
+	return netlinker_call(s, msg, fn, arg, e, true);
 }
 
 static inline int netlinker_drop(struct nl_msg *msg, struct netlinker_error *e)

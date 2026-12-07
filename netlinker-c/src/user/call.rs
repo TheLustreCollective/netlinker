@@ -23,8 +23,15 @@ struct Invoke {
     reads: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Read {
+    Fixed,
+    Sized,
+}
+
 pub(super) struct Call {
     event: Option<Ident>,
+    read: Read,
     command: Ident,
     version: Ident,
     reader: Option<Reader>,
@@ -36,6 +43,7 @@ impl Call {
         x: &Family<'_>,
         op: &Operation<Strict>,
         event: Option<&Ident>,
+        read: Read,
         request: impl Fn(Mode) -> Option<&'r Request>,
     ) -> Result<Self, Error> {
         let place = || Place::Operation(op.name.clone());
@@ -71,6 +79,7 @@ impl Call {
 
         Ok(Self {
             event: event.cloned(),
+            read,
             command: x.commands().name(place(), &op.name)?,
             version: Ident::new(place(), format!("{}_FAMILY_VERSION", x.upper()))?,
             reader,
@@ -91,6 +100,11 @@ impl Call {
             (None, _, _) => quote!(NULL, NULL),
         };
 
+        let request = match (reader, self.read) {
+            (Some(_), Read::Sized) => "netlinker_request_sized",
+            _ => "netlinker_request",
+        };
+
         let flags = match x.mode {
             Mode::Do => "0",
             Mode::Dump => "NLM_F_DUMP",
@@ -109,7 +123,7 @@ impl Call {
                         return netlinker_drop(m, e);
                     $['\n']
                 })
-                return netlinker_request(s, m, $target, e);
+                return $request(s, m, $target, e);
             }
         }
     }

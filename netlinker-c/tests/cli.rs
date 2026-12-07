@@ -268,6 +268,34 @@ fn the_user_header_includes_the_runtime_header_of_the_setting() {
     );
 }
 
+const SIZED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sized.yaml");
+
+#[test]
+fn the_user_header_reads_each_operation_of_the_sized_read_flags_at_its_size() {
+    let path = dir("cli-sized-read").join("sized.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(SIZED)
+        .arg("--user")
+        .arg(&path)
+        .args(["--sized-read", "list", "--sized-read", "scan"])
+        .output()
+        .expect("the tool runs");
+
+    let expected = netlinker_c::configure()
+        .sized_reads(["list", "scan"])
+        .generate(
+            &netlinker_c::Source::read(SIZED).expect("a valid spec"),
+            netlinker_c::Output::User,
+        )
+        .map_err(|e| e.to_string());
+
+    assert_eq!(
+        fs::read_to_string(path).map_err(|e| e.to_string()),
+        expected
+    );
+}
+
 #[test]
 fn the_runtime_header_setting_requires_the_user_header() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+name: sized
+doc: A family whose records have no size bound.
+protocol: genetlink
+attribute-sets:
+  - name: record
+    doc: One record.
+    attributes:
+      - { name: id, type: u32 }
+      - { name: data, type: binary }
+operations:
+  list:
+    - name: list
+      doc: Get the first record, or dump each record.
+      attribute-set: record
+      do:
+        reply:
+          attributes: [ id, data ]
+      dump:
+        reply:
+          attributes: [ id, data ]
+    - name: scan
+      doc: Dump each record.
+      attribute-set: record
+      dump:
+        reply:
+          attributes: [ id, data ]
+    - name: reset
+      doc: Remove each record.
+      do: {}

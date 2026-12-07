@@ -1,4 +1,4 @@
-use netlinker_c::{Output, Source, configure};
+use netlinker_c::{Builder, Output, Source, configure};
 use std::{fs, path::PathBuf, process::Command};
 use test_case::test_matrix;
 
@@ -92,11 +92,11 @@ fn compile_user_header(
     compiler: &str,
     std: &str,
     label: &str,
-    name: &str,
-    spec: &str,
+    (name, spec): (&str, &str),
+    builder: &Builder,
 ) -> (bool, String) {
     let source = Source::parse(format!("specs/{name}.yaml"), spec).expect("a valid spec");
-    let header = |x| configure().generate(&source, x).expect("a header");
+    let header = |x| builder.generate(&source, x).expect("a header");
 
     let files = [
         (
@@ -114,7 +114,13 @@ fn compile_user_header(
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
     assert_eq!(
-        compile_user_header(compiler, std, "user", "reader", include_str!("reader.yaml")),
+        compile_user_header(
+            compiler,
+            std,
+            "user",
+            ("reader", include_str!("reader.yaml")),
+            &configure()
+        ),
         (true, String::new())
     );
 }
@@ -122,7 +128,59 @@ fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_user_header_of_a_family_with_an_event_is_valid_c(compiler: &str, std: &str) {
     assert_eq!(
-        compile_user_header(compiler, std, "event", "watch", include_str!("event.yaml")),
+        compile_user_header(
+            compiler,
+            std,
+            "event",
+            ("watch", include_str!("event.yaml")),
+            &configure()
+        ),
+        (true, String::new())
+    );
+}
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
+fn the_user_header_with_sized_reads_is_valid_c(compiler: &str, std: &str) {
+    assert_eq!(
+        compile_user_header(
+            compiler,
+            std,
+            "sized",
+            ("sized", include_str!("sized.yaml")),
+            &configure().sized_reads(["list"])
+        ),
+        (true, String::new())
+    );
+}
+
+#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_sized_reads_driver_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/sized.yaml", include_str!("sized.yaml")).expect("a valid spec");
+    let header = |x| {
+        configure()
+            .sized_reads(["list"])
+            .generate(&source, x)
+            .expect("a header")
+    };
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/sized.h", header(Output::Uapi)),
+        ("sized.h", header(Output::User)),
+        ("main.c", include_str!("drivers/sized.c").to_owned()),
+    ];
+
+    assert_eq!(
+        compile(
+            compiler,
+            std,
+            &format!("sized-driver-{compiler}{std}"),
+            &files
+        ),
         (true, String::new())
     );
 }
