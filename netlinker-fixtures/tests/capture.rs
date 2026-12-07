@@ -232,7 +232,7 @@ async fn a_capture_cut_at_each_byte_replays_its_whole_entries_then_runs_out() {
 #[cfg(target_os = "linux")]
 mod record {
     use super::{ENOENT, Seen, kernel, session, set, tapped};
-    use netlinker::{Client, Error, Record, Replay, Transport};
+    use netlinker::{Client, Error, Place, Record, Replay, Transport};
     use netlinker_fixtures::{
         capture::{HEAD, capture},
         datagram::{ACK, CTRL, REQUEST, generic},
@@ -253,6 +253,7 @@ mod record {
             refused: Err(Error::Kernel {
                 errno: ENOENT,
                 message: Some("no such zone".into()),
+                place: Place::ErrorMessage,
             }),
             interrupted: Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)]),
             after_left_dump: Ok(()),

@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, Replies};
+use netlinker::{Client, Error, Place, Replies};
 use netlinker_fixtures::{
     beacon::FlashRequest,
     datagram::{
@@ -304,6 +304,7 @@ async fn a_kernel_error_carries_its_errno_and_its_text_when_it_came(
         Err(Error::Kernel {
             errno: EINVAL,
             message: message.map(str::to_owned),
+            place: Place::ErrorMessage,
         })
     );
 }
@@ -342,6 +343,7 @@ async fn a_dump_that_ends_with_a_negative_status_is_a_kernel_error() {
         Err(Error::Kernel {
             errno: EINVAL,
             message: Some("bad filter".to_owned()),
+            place: Place::DumpEnd,
         })
     );
 }
@@ -355,6 +357,7 @@ async fn an_error_message_ends_a_dump() {
         Err(Error::Kernel {
             errno: EINVAL,
             message: None,
+            place: Place::ErrorMessage,
         })
     );
 }

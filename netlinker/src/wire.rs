@@ -1,4 +1,4 @@
-use crate::{Attrs, Decode, Encode, Error, Slot, attrs::align, put_str};
+use crate::{Attrs, Decode, Encode, Error, Place, Slot, attrs::align, put_str};
 use std::ops::Range;
 
 pub(crate) const HEADER: usize = 16;
@@ -199,7 +199,16 @@ impl Frame<'_> {
             _ => text(self.extended_ack()?)?,
         };
 
-        Err(Error::Kernel { errno, message })
+        let place = match self.kind {
+            DONE => Place::DumpEnd,
+            _ => Place::ErrorMessage,
+        };
+
+        Err(Error::Kernel {
+            errno,
+            message,
+            place,
+        })
     }
 
     fn extended_ack(&self) -> Result<&[u8], Error> {

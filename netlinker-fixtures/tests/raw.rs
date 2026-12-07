@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, RawReplies, RawReply, RawRequest, Transport};
+use netlinker::{Client, Error, Place, RawReplies, RawReply, RawRequest, Transport};
 use netlinker_fixtures::{
     datagram::{
         ACK, ACK_TLVS, CTRL, DONE, DUMP, DUMP_INTR, ERROR, Io, Ordered, REQUEST, Wire, message,
@@ -156,12 +156,16 @@ async fn a_raw_dump_gives_its_records_then_the_end() {
     );
 }
 
-#[test_case(ERROR, None ; "an error message with no text")]
-#[test_case(ERROR, Some("bad peer") ; "an error message with a text")]
-#[test_case(DONE, None ; "the end of a dump with no text")]
-#[test_case(DONE, Some("bad filter") ; "the end of a dump with a text")]
+#[test_case(ERROR, None, Place::ErrorMessage ; "an error message with no text")]
+#[test_case(ERROR, Some("bad peer"), Place::ErrorMessage ; "an error message with a text")]
+#[test_case(DONE, None, Place::DumpEnd ; "the end of a dump with no text")]
+#[test_case(DONE, Some("bad filter"), Place::DumpEnd ; "the end of a dump with a text")]
 #[tokio::test]
-async fn a_kernel_error_ends_the_raw_answer(kind: u16, text: Option<&str>) {
+async fn a_kernel_error_ends_the_raw_answer_with_its_place(
+    kind: u16,
+    text: Option<&str>,
+    place: Place,
+) {
     let mut client = kernel([[record(2, "a"), status(kind, 2, EINVAL, text)].concat()]);
 
     assert_eq!(
@@ -171,6 +175,7 @@ async fn a_kernel_error_ends_the_raw_answer(kind: u16, text: Option<&str>) {
             Err(Error::Kernel {
                 errno: EINVAL,
                 message: text.map(str::to_owned),
+                place,
             }),
             Ok(None)
         ])

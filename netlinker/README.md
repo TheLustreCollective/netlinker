@@ -99,7 +99,10 @@ error, that error is returned from the next request (which is never sent).
 Error mapping:
 
 - A negative errno from the kernel becomes `Error::Kernel` (with the extended
-  ack message if the kernel sent one).
+  ack message if the kernel sent one). Its `place` is `Place::ErrorMessage`
+  when an error message held the errno (the kernel refused the request, or a
+  `do` failed), and `Place::DumpEnd` when the end of a dump held it (the dump
+  started, gave zero or more records, then failed).
 - A family lookup that the kernel answers with `ENOENT` becomes
   `Error::NoFamily` with the family name; an `ENOENT` from an operation stays
   `Error::Kernel`. The client does not keep a missing family, so the next

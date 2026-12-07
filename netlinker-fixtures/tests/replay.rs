@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, Replay, Sent, Transport as _};
+use netlinker::{Client, Error, Place, Replay, Sent, Transport as _};
 use netlinker_fixtures::{
     datagram::{ACK, CTRL, DUMP, REQUEST},
     device, encoded, peers, raw, step, steps,
@@ -97,6 +97,7 @@ async fn an_error_carries_its_errno_and_its_text(text: Option<&str>) {
         Err(Error::Kernel {
             errno: ENOENT,
             message: text.map(str::to_owned),
+            place: Place::ErrorMessage,
         })
     );
 }

@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, Replay, Sent};
+use netlinker::{Client, Error, Place, Replay, Sent};
 use netlinker_fixtures::{
     device, encoded,
     strict::{GadgetClient, Get, GetDoRequest, GetDumpRequest, PeerDump, SetRequest},
@@ -93,6 +93,7 @@ async fn a_kernel_error_reaches_the_caller() {
         Err(Error::Kernel {
             errno: ENODEV,
             message: Some("no such device".to_owned()),
+            place: Place::ErrorMessage,
         })
     );
 }
@@ -141,6 +142,7 @@ async fn an_operation_that_the_kernel_answers_with_enoent_is_a_kernel_error() {
         Err(Error::Kernel {
             errno: ENOENT,
             message: None,
+            place: Place::ErrorMessage,
         })
     );
 }
@@ -156,6 +158,7 @@ async fn a_lookup_that_the_kernel_refuses_for_another_reason_is_a_kernel_error()
         Err(Error::Kernel {
             errno: EPERM,
             message: None,
+            place: Place::ErrorMessage,
         })
     );
 }
