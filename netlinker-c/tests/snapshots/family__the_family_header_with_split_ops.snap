@@ -1,0 +1,313 @@
+---
+source: netlinker-c/tests/family.rs
+expression: split(&configure().split_ops(true))
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/ledger.yaml by netlinker-c. Do not edit. */
+
+#ifndef _LEDGER_NL_FAMILY_H
+#define _LEDGER_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/ledger.h>
+
+#include <ledger/hooks.h>
+
+static const struct nla_policy ledger_entry_nl_policy[LEDGER_A_ENTRY_MAX + 1] = {
+	[LEDGER_A_ENTRY_OFFSET] = { .type = NLA_U64, },
+	[LEDGER_A_ENTRY_TAG] = { .type = NLA_NUL_STRING, },
+};
+
+/* LEDGER_CMD_GET - do */
+static const struct nla_policy ledger_get_do_nl_policy[LEDGER_A_KEY + 1] = {
+	[LEDGER_A_ID] = NLA_POLICY_MIN(NLA_U32, 1),
+	[LEDGER_A_KEY] = NLA_POLICY_EXACT_LEN(6),
+};
+
+/* LEDGER_CMD_GET - dump */
+static const struct nla_policy ledger_get_dump_nl_policy[LEDGER_A_NAME + 1] = {
+	[LEDGER_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
+};
+
+/* LEDGER_CMD_PUT - do */
+static const struct nla_policy ledger_put_nl_policy[LEDGER_A_ENTRY + 1] = {
+	[LEDGER_A_ID] = NLA_POLICY_MIN(NLA_U32, 1),
+	[LEDGER_A_DATA] = NLA_POLICY_RANGE(NLA_BINARY, 1, 64),
+	[LEDGER_A_ENTRY] = NLA_POLICY_NESTED(ledger_entry_nl_policy),
+};
+
+/* LEDGER_CMD_SCAN - dump */
+static const struct nla_policy ledger_scan_nl_policy[LEDGER_A_NAME + 1] = {
+	[LEDGER_A_ID] = NLA_POLICY_MIN(NLA_U32, 1),
+	[LEDGER_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
+};
+
+struct ledger_nl_bytes {
+	const void *data;
+	u16 len;
+};
+
+struct ledger_nl_cursor {
+	const struct nlattr *pos;
+	int rem;
+};
+
+static inline const struct nlattr *ledger_nl_cursor_next(struct ledger_nl_cursor *c, int type)
+{
+	while (nla_ok(c->pos, c->rem)) {
+		const struct nlattr *a = c->pos;
+
+		c->pos = nla_next(a, &c->rem);
+
+		if (nla_type(a) == type)
+			return a;
+	}
+
+	return NULL;
+}
+
+struct ledger_nl_entry_req {
+	struct {
+		unsigned int offset : 1;
+		unsigned int tag : 1;
+	} present;
+	u64 offset;
+	const char *tag;
+};
+
+static inline int ledger_nl_entry_req_parse_nest(const struct nlattr *nest, struct ledger_nl_entry_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[LEDGER_A_ENTRY_MAX + 1];
+	int err;
+
+	err = nla_parse_nested(tb, LEDGER_A_ENTRY_MAX, nest, ledger_entry_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[LEDGER_A_ENTRY_OFFSET]) {
+		x->present.offset = 1;
+		x->offset = nla_get_u64(tb[LEDGER_A_ENTRY_OFFSET]);
+	}
+
+	if (tb[LEDGER_A_ENTRY_TAG]) {
+		x->present.tag = 1;
+		x->tag = nla_data(tb[LEDGER_A_ENTRY_TAG]);
+	}
+
+	return 0;
+}
+
+struct ledger_nl_get_do_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int key : 1;
+	} present;
+	u32 id;
+	struct ledger_nl_bytes key;
+};
+
+static inline int ledger_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct ledger_nl_get_do_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[LEDGER_A_KEY + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_KEY, ledger_get_do_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[LEDGER_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[LEDGER_A_ID]);
+	}
+
+	if (tb[LEDGER_A_KEY]) {
+		x->present.key = 1;
+		x->key = (struct ledger_nl_bytes){ nla_data(tb[LEDGER_A_KEY]), nla_len(tb[LEDGER_A_KEY]) };
+	}
+
+	return 0;
+}
+
+struct ledger_nl_get_dump_req {
+	struct {
+		unsigned int name : 1;
+	} present;
+	const char *name;
+};
+
+static inline int ledger_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struct ledger_nl_get_dump_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[LEDGER_A_NAME + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_NAME, ledger_get_dump_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[LEDGER_A_NAME]) {
+		x->present.name = 1;
+		x->name = nla_data(tb[LEDGER_A_NAME]);
+	}
+
+	return 0;
+}
+
+struct ledger_nl_put_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int data : 1;
+		unsigned int entry : 1;
+	} present;
+	u32 id;
+	struct ledger_nl_bytes data;
+	struct ledger_nl_cursor entry;
+};
+
+static inline int ledger_nl_put_req_parse(const struct nlmsghdr *nlh, struct ledger_nl_put_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[LEDGER_A_ENTRY + 1];
+	struct ledger_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_ENTRY, ledger_put_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[LEDGER_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[LEDGER_A_ID]);
+	}
+
+	if (tb[LEDGER_A_DATA]) {
+		x->present.data = 1;
+		x->data = (struct ledger_nl_bytes){ nla_data(tb[LEDGER_A_DATA]), nla_len(tb[LEDGER_A_DATA]) };
+	}
+
+	if (tb[LEDGER_A_ENTRY]) {
+		x->present.entry = 1;
+		x->entry = all;
+	}
+
+	return 0;
+}
+
+static inline int ledger_nl_put_req_entry_next(struct ledger_nl_cursor *c, const struct nlattr **x)
+{
+	const struct nlattr *a = ledger_nl_cursor_next(c, LEDGER_A_ENTRY);
+
+	if (!a)
+		return 0;
+
+	*x = a;
+
+	return 1;
+}
+
+struct ledger_nl_scan_req {
+	struct {
+		unsigned int name : 1;
+		unsigned int id : 1;
+	} present;
+	const char *name;
+	u32 id;
+};
+
+static inline int ledger_nl_scan_req_parse(const struct nlmsghdr *nlh, struct ledger_nl_scan_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[LEDGER_A_NAME + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_NAME, ledger_scan_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[LEDGER_A_NAME]) {
+		x->present.name = 1;
+		x->name = nla_data(tb[LEDGER_A_NAME]);
+	}
+
+	if (tb[LEDGER_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[LEDGER_A_ID]);
+	}
+
+	return 0;
+}
+
+static struct genl_family ledger_nl_family;
+
+static int ledger_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int ledger_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int ledger_nl_put_doit(struct sk_buff *skb, struct genl_info *info);
+static int ledger_nl_scan_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int ledger_nl_flush_doit(struct sk_buff *skb, struct genl_info *info);
+
+static const struct genl_split_ops ledger_nl_ops[] = {
+	{
+		.cmd = LEDGER_CMD_GET,
+		.validate = GENL_DONT_VALIDATE_STRICT,
+		.pre_doit = ledger_lock,
+		.doit = ledger_nl_get_doit,
+		.post_doit = ledger_unlock,
+		.policy = ledger_get_do_nl_policy,
+		.maxattr = LEDGER_A_KEY,
+		.flags = GENL_ADMIN_PERM | GENL_CMD_CAP_DO,
+	},
+	{
+		.cmd = LEDGER_CMD_GET,
+		.validate = GENL_DONT_VALIDATE_DUMP_STRICT,
+		.start = ledger_walk_start,
+		.dumpit = ledger_nl_get_dumpit,
+		.done = ledger_walk_done,
+		.policy = ledger_get_dump_nl_policy,
+		.maxattr = LEDGER_A_NAME,
+		.flags = GENL_ADMIN_PERM | GENL_CMD_CAP_DUMP,
+	},
+	{
+		.cmd = LEDGER_CMD_PUT,
+		.doit = ledger_nl_put_doit,
+		.policy = ledger_put_nl_policy,
+		.maxattr = LEDGER_A_ENTRY,
+		.flags = GENL_CMD_CAP_DO,
+	},
+	{
+		.cmd = LEDGER_CMD_SCAN,
+		.dumpit = ledger_nl_scan_dumpit,
+		.policy = ledger_scan_nl_policy,
+		.maxattr = LEDGER_A_NAME,
+		.flags = GENL_CMD_CAP_DUMP,
+	},
+	{
+		.cmd = LEDGER_CMD_FLUSH,
+		.doit = ledger_nl_flush_doit,
+		.flags = GENL_UNS_ADMIN_PERM | GENL_CMD_CAP_DO,
+	},
+};
+
+static struct genl_family ledger_nl_family = {
+	.name = LEDGER_FAMILY_NAME,
+	.version = LEDGER_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.split_ops = ledger_nl_ops,
+	.n_split_ops = ARRAY_SIZE(ledger_nl_ops),
+	.resv_start_op = __LEDGER_CMD_MAX,
+};
+
+#endif /* _LEDGER_NL_FAMILY_H */

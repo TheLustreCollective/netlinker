@@ -9,6 +9,10 @@ use crate::{
 };
 use std::{borrow::Cow, path::Path};
 
+mod file;
+
+pub(crate) use file::{against, save};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Uapi,
@@ -79,13 +83,6 @@ pub const fn configure() -> Builder {
     }
 }
 
-fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error {
-    move |e| Error::Io {
-        path: path.display().to_string(),
-        message: e.to_string(),
-    }
-}
-
 impl Builder {
     #[must_use]
     pub const fn kernel_doc(mut self, x: bool) -> Self {
@@ -111,6 +108,23 @@ impl Builder {
     #[must_use]
     pub fn resv_start_op_guard(mut self, name: impl Into<String>) -> Self {
         self.kernel.resv_start_op_guard = Some(name.into());
+
+        self
+    }
+
+    #[must_use]
+    pub fn split_ops(mut self, x: bool) -> Self {
+        self.kernel.split = match x {
+            true => kernel::Split::On,
+            false => kernel::Split::Off,
+        };
+
+        self
+    }
+
+    #[must_use]
+    pub fn split_ops_guard(mut self, name: impl Into<String>) -> Self {
+        self.kernel.split = kernel::Split::Guarded(name.into());
 
         self
     }
@@ -233,14 +247,4 @@ impl Builder {
     pub fn check_runtime(&self, path: impl AsRef<Path>) -> Result<Option<Difference>, Error> {
         against(path.as_ref(), &self.runtime()?)
     }
-}
-
-pub(crate) fn save(path: &Path, text: &str) -> Result<(), Error> {
-    std::fs::write(path, text).map_err(io(path))
-}
-
-pub(crate) fn against(path: &Path, generated: &str) -> Result<Option<Difference>, Error> {
-    let committed = std::fs::read_to_string(path).map_err(io(path))?;
-
-    Ok(compare(&committed, generated))
 }

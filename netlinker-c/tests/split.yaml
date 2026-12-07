@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+name: ledger
+doc: A family for the split operation table.
+protocol: genetlink
+kernel-family:
+  headers: [ ledger/hooks.h ]
+attribute-sets:
+  - name: ledger
+    attributes:
+      - { name: id, type: u32, checks: { min: 1 } }
+      - { name: name, type: string, checks: { max-len: 15 } }
+      - { name: key, type: binary, checks: { exact-len: 6 } }
+      - { name: data, type: binary, checks: { min-len: 1, max-len: 64 } }
+      - { name: entry, type: nest, nested-attributes: entry, multi-attr: true }
+      - { name: pad, type: pad }
+      - { name: size, type: u64 }
+  - name: entry
+    attributes:
+      - { name: offset, type: u64 }
+      - { name: tag, type: string }
+operations:
+  list:
+    - name: get
+      doc: Get one ledger, or walk each ledger with a name.
+      attribute-set: ledger
+      flags: [ admin-perm ]
+      dont-validate: [ strict, dump-strict ]
+      do:
+        pre: ledger-lock
+        post: ledger-unlock
+        request:
+          attributes: [ id, key ]
+        reply:
+          attributes: [ id, size ]
+      dump:
+        pre: ledger-walk-start
+        post: ledger-walk-done
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id, size ]
+    - name: changed
+      doc: Sent when a ledger changes.
+      attribute-set: ledger
+      event:
+        attributes: [ id ]
+    - name: put
+      doc: Write entries to a ledger.
+      attribute-set: ledger
+      do:
+        request:
+          attributes: [ id, data, entry ]
+    - name: scan
+      doc: Walk each ledger.
+      attribute-set: ledger
+      dump:
+        request:
+          attributes: [ name, id ]
+        reply:
+          attributes: [ id ]
+    - name: flush
+      doc: Flush each ledger.
+      flags: [ uns-admin-perm ]
+      do: {}

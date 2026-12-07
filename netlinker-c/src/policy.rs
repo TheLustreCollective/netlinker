@@ -163,6 +163,12 @@ impl Rule {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Size {
+    Set,
+    Request,
+}
+
 pub(crate) struct Policy {
     pub(crate) name: Ident,
     comment: Option<(Ident, Mode)>,
@@ -177,6 +183,10 @@ impl Names for Policy {
 }
 
 impl Policy {
+    pub(crate) const fn max(&self) -> &Ident {
+        &self.max
+    }
+
     pub(crate) fn render(&self) -> c::Tokens {
         quote! {
             $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(mode.key()) $CLOSE)
@@ -196,6 +206,7 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
 
 fn policy<'s>(
     x: &Family<'s>,
+    size: Size,
     set: &Set<'s, Strict>,
     name: Ident,
     comment: Option<(Ident, Mode)>,
@@ -216,10 +227,15 @@ fn policy<'s>(
         }
     }
 
+    let max = match (size, &comment, entries.last()) {
+        (Size::Request, Some(_), Some((last, _))) => last.clone(),
+        _ => prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
+    };
+
     Ok(Policy {
         name,
         comment,
-        max: prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
+        max,
         entries,
     })
 }
@@ -377,6 +393,14 @@ impl Policies {
             .collect()
     }
 
+    pub(crate) fn request(&self, command: &Ident, mode: Mode) -> Option<&Policy> {
+        self.policies.iter().find(|x| {
+            x.comment
+                .as_ref()
+                .is_some_and(|(c, m)| *m == mode && c.to_string() == command.to_string())
+        })
+    }
+
     pub(crate) fn render(&self) -> impl Iterator<Item = c::Tokens> {
         self.records()
             .into_iter()
@@ -406,7 +430,7 @@ impl Names for Policies {
     }
 }
 
-pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
+pub(crate) fn policies(x: &Family<'_>, size: Size) -> Result<Policies, Error> {
     let requests = requests(x)?;
     let shared = Shared::new(x)?;
 
@@ -420,7 +444,14 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
             format!("{}_req", reply::stem(x, name)),
         )?;
 
-        let policy = policy(x, nest.set, nested_name(x, name)?, None, attributes.clone())?;
+        let policy = policy(
+            x,
+            size,
+            nest.set,
+            nested_name(x, name)?,
+            None,
+            attributes.clone(),
+        )?;
 
         readers.push(Reader::new(
             x,
@@ -436,6 +467,7 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
     for r in &requests.operations {
         let policy = policy(
             x,
+            size,
             r.set,
             r.name.clone(),
             Some((r.command.clone(), r.mode)),
@@ -500,7 +532,7 @@ impl family::Header for Header<'_> {
 }
 
 pub(crate) fn render(x: &Family<'_>, include: &Include) -> Result<String, Error> {
-    let policies = policies(x)?;
+    let policies = policies(x, Size::Set)?;
 
     x.file(&Header {
         include,

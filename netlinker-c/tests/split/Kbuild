@@ -1,0 +1,2 @@
+obj-m := ledger.o
+ccflags-y := -I$(src)/include -Werror

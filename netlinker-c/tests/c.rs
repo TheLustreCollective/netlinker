@@ -223,6 +223,22 @@ struct module;
 #define GENL_DONT_VALIDATE_STRICT 1
 #define GENL_DONT_VALIDATE_DUMP 2
 #define GENL_DONT_VALIDATE_DUMP_STRICT 4
+#define GENL_CMD_CAP_DO 2
+#define GENL_CMD_CAP_DUMP 4
+
+struct genl_split_ops {
+\tint (*pre_doit)(const struct genl_split_ops *ops, struct sk_buff *skb, struct genl_info *info);
+\tint (*doit)(struct sk_buff *skb, struct genl_info *info);
+\tvoid (*post_doit)(const struct genl_split_ops *ops, struct sk_buff *skb, struct genl_info *info);
+\tint (*start)(struct netlink_callback *cb);
+\tint (*dumpit)(struct sk_buff *skb, struct netlink_callback *cb);
+\tint (*done)(struct netlink_callback *cb);
+\tconst struct nla_policy *policy;
+\tunsigned int maxattr;
+\tunsigned char cmd;
+\tunsigned char flags;
+\tunsigned char validate;
+};
 
 struct genl_ops {
 \tint (*doit)(struct sk_buff *skb, struct genl_info *info);
@@ -244,13 +260,19 @@ struct genl_family {
 \tbool parallel_ops;
 \tconst struct genl_ops *ops;
 \tunsigned char n_ops;
+\tconst struct genl_split_ops *split_ops;
+\tunsigned char n_split_ops;
 #ifdef HAVE_GENL_RESV_START_OP
 \tunsigned char resv_start_op;
 #endif
 };
 ";
 
-const DEFINES: [&str; 2] = ["-DHAVE_GENL_VALIDATE", "-DHAVE_GENL_RESV_START_OP"];
+const DEFINES: [&str; 3] = [
+    "-DHAVE_GENL_VALIDATE",
+    "-DHAVE_GENL_RESV_START_OP",
+    "-DHAVE_GENL_SPLIT_OPS",
+];
 
 fn stubs() -> Vec<(String, String)> {
     vec![
@@ -296,6 +318,9 @@ type Prefix = fn(Builder) -> Builder;
 #[test_case("with-guards", &DEFINES, |b| b, "linux/relay.h" ; "with the guard macros defined")]
 #[test_case("without-guards", &[], |b| b, "linux/relay.h" ; "without the guard macros")]
 #[test_case("with-prefix", &DEFINES, |b| b.kernel_include_prefix("uapi/"), "uapi/linux/relay.h" ; "with the uapi header below a kernel include prefix")]
+#[test_case("with-split-ops", &DEFINES, |b| b.split_ops(true), "linux/relay.h" ; "with split ops")]
+#[test_case("with-split-guard", &DEFINES, |b| b.split_ops_guard("HAVE_GENL_SPLIT_OPS"), "linux/relay.h" ; "with the split ops guard defined")]
+#[test_case("without-split-guard", &[], |b| b.split_ops_guard("HAVE_GENL_SPLIT_OPS"), "linux/relay.h" ; "with the split ops guard not defined")]
 fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, uapi: &str) {
     let text = include_str!("kernel.yaml");
     let source = Source::parse("tests/kernel.yaml", text).expect("a valid spec");
@@ -339,6 +364,62 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, ua
     let args: Vec<&str> = ["-std=c99", include.as_str()]
         .into_iter()
         .chain(defines.iter().copied())
+        .collect();
+
+    assert_eq!(
+        compile("cc", &dir.join("module.c"), &args),
+        (true, String::new())
+    );
+}
+
+const SPLIT_HOOKS: &str = "#pragma once
+
+struct genl_split_ops;
+struct sk_buff;
+struct genl_info;
+struct netlink_callback;
+
+int ledger_lock(const struct genl_split_ops *ops, struct sk_buff *skb, struct genl_info *info);
+void ledger_unlock(const struct genl_split_ops *ops, struct sk_buff *skb, struct genl_info *info);
+int ledger_walk_start(struct netlink_callback *cb);
+int ledger_walk_done(struct netlink_callback *cb);
+";
+
+#[test]
+fn the_split_table_with_hooks_on_a_do_is_valid_c() {
+    let source =
+        Source::parse("tests/split.yaml", include_str!("split.yaml")).expect("a valid spec");
+
+    let builder = configure().split_ops(true);
+
+    let family = builder
+        .generate(&source, Output::Family)
+        .expect("a family header");
+
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("split");
+
+    let files: Vec<_> = stubs()
+        .into_iter()
+        .chain([
+            ("ledger/hooks.h".to_owned(), SPLIT_HOOKS.to_owned()),
+            (
+                "linux/ledger.h".to_owned(),
+                builder
+                    .generate(&source, Output::Uapi)
+                    .expect("a uapi header"),
+            ),
+            ("module.c".to_owned(), module(&family)),
+            ("family.h".to_owned(), family),
+        ])
+        .collect();
+
+    write(&dir, &files);
+
+    let include = format!("-I{}", dir.display());
+
+    let args: Vec<&str> = ["-std=c99", include.as_str()]
+        .into_iter()
+        .chain(DEFINES)
         .collect();
 
     assert_eq!(
@@ -958,6 +1039,7 @@ struct Spec {
     guards: (Option<&'static str>, Option<&'static str>),
     parallel_ops: bool,
     netnsok: bool,
+    split: u8,
 }
 
 fn spec() -> impl Strategy<Value = Spec> {
@@ -972,7 +1054,7 @@ fn spec() -> impl Strategy<Value = Spec> {
         operations(),
         vec(name(), 0..2),
         (option::of(name()), option::of(name())),
-        (any::<bool>(), any::<bool>()),
+        (any::<bool>(), any::<bool>(), 0..3_u8),
     )
         .prop_map(
             |(
@@ -986,7 +1068,7 @@ fn spec() -> impl Strategy<Value = Spec> {
                 operations,
                 headers,
                 guards,
-                (parallel_ops, netnsok),
+                (parallel_ops, netnsok, split),
             )| Spec {
                 name,
                 doc,
@@ -1000,6 +1082,7 @@ fn spec() -> impl Strategy<Value = Spec> {
                 guards,
                 parallel_ops,
                 netnsok,
+                split,
             },
         )
 }
@@ -1209,9 +1292,15 @@ impl Spec {
             None => builder,
         };
 
-        match self.guards.1 {
+        let builder = match self.guards.1 {
             Some(x) => builder.resv_start_op_guard(x),
             None => builder,
+        };
+
+        match self.split {
+            0 => builder,
+            1 => builder.split_ops(true),
+            _ => builder.split_ops_guard("HAVE_GENL_SPLIT_OPS"),
         }
     }
 }

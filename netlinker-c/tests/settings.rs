@@ -42,6 +42,7 @@ fn every() -> Builder {
         .license("MIT")
         .validate_guard("HAVE_VALIDATE")
         .resv_start_op_guard("HAVE_RESV_START_OP")
+        .split_ops_guard("HAVE_GENL_SPLIT_OPS")
         .runtime_header("lib/netlinker.h")
         .kernel_include_prefix("uapi/")
         .kernel_doc(true)
@@ -131,6 +132,47 @@ fn an_unknown_key_is_an_error_of_the_settings_file() {
     assert!(matches!(
         from_settings(&x),
         Err(Error::Spec(netlinker_build::Error::Settings { file, .. })) if file == x.display().to_string()
+    ));
+}
+
+#[test]
+fn split_ops_gives_the_family_header_of_the_builder_call() {
+    let x = settings(
+        "settings-c-split-ops",
+        "spec: stock.yaml\nc:\n  split-ops: true\n  outputs:\n    family: stock_nl_family.h\n",
+    );
+
+    from_settings(&x)
+        .expect("a valid settings file")
+        .write(x.parent().expect("a directory"))
+        .expect("a written family header");
+
+    let source = Source::parse(
+        "stock.yaml",
+        &fs::read_to_string(STOCK).expect("the stock spec"),
+    )
+    .expect("a valid stock spec");
+
+    assert_eq!(
+        fs::read_to_string(x.with_file_name("stock_nl_family.h")).expect("the family header"),
+        configure()
+            .split_ops(true)
+            .generate(&source, Output::Family)
+            .expect("a family header")
+    );
+}
+
+#[test]
+fn split_ops_and_its_guard_in_one_settings_file_are_an_error() {
+    let x = settings(
+        "settings-c-split-both",
+        "spec: stock.yaml\nc:\n  split-ops: true\n  split-ops-guard: HAVE_GENL_SPLIT_OPS\n",
+    );
+
+    assert!(matches!(
+        from_settings(&x),
+        Err(Error::Settings { file, source })
+            if file == x.display().to_string() && matches!(*source, Error::SplitOps)
     ));
 }
 

@@ -926,6 +926,8 @@ directory.
 | `c.license`                | `netlinker-c`     | SPDX expression                       | none           | `license` / `--license`                             |
 | `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
 | `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
+| `c.split-ops`              | `netlinker-c`     | `true` or `false`                     | `false`        | `split_ops` / `--split-ops`                         |
+| `c.split-ops-guard`        | `netlinker-c`     | macro; not with `c.split-ops: true`   | none           | `split_ops_guard` / `--split-ops-guard`             |
 | `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |
 | `c.netnsok`                | `netlinker-c`     | `true` or `false`                     | `false`        | `netnsok` / `--netnsok`                             |
 | `c.reply-header`           | `netlinker-c`     | include path                          | none           | `reply_header` / `--reply-header`                   |

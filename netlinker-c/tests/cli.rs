@@ -143,6 +143,8 @@ fn check_of_the_family_header_uses_the_settings() {
 #[test_case(&["--resv-start-op-guard", "HAVE_GENL_RESV_START_OP"] ; "the resv_start_op guard")]
 #[test_case(&["--parallel-ops"] ; "parallel ops")]
 #[test_case(&["--netnsok"] ; "netnsok")]
+#[test_case(&["--split-ops"] ; "split ops")]
+#[test_case(&["--split-ops-guard", "HAVE_GENL_SPLIT_OPS"] ; "the split ops guard")]
 fn a_setting_of_the_family_header_requires_the_family_header(setting: &[&str]) {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(KERNEL)
@@ -449,6 +451,55 @@ fn the_push_values_flag_requires_the_reply_header() {
             Some(2),
             "error: the following required arguments were not provided:\n  --reply <REPLY>"
                 .to_owned()
+        )
+    );
+}
+
+#[test_case("cli-split", &["--split-ops"], netlinker_c::configure().split_ops(true) ; "split ops")]
+#[test_case("cli-split-guard", &["--split-ops-guard", "HAVE_GENL_SPLIT_OPS"], netlinker_c::configure().split_ops_guard("HAVE_GENL_SPLIT_OPS") ; "the split ops guard")]
+fn the_family_header_follows_the_split_setting(
+    name: &str,
+    args: &[&str],
+    builder: netlinker_c::Builder,
+) {
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), name).join("relay_nl_family.h");
+
+    family(&path, args);
+
+    let expected = builder
+        .generate(
+            &netlinker_c::Source::read(KERNEL).expect("a valid spec"),
+            netlinker_c::Output::Family,
+        )
+        .expect("a header");
+
+    assert_eq!(
+        fs::read_to_string(path).expect("the written header"),
+        expected
+    );
+}
+
+#[test]
+fn split_ops_and_its_guard_are_one_choice() {
+    let out = family(
+        &scratch(env!("CARGO_TARGET_TMPDIR"), "cli-split-both").join("relay_nl_family.h"),
+        &["--split-ops", "--split-ops-guard", "HAVE_GENL_SPLIT_OPS"],
+    );
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .next()
+                .map(str::to_owned)
+        ),
+        (
+            Some(2),
+            Some(
+                "error: the argument '--split-ops' cannot be used with '--split-ops-guard <MACRO>'"
+                    .to_owned()
+            )
         )
     );
 }

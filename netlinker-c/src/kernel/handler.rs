@@ -15,6 +15,13 @@ impl Mode {
             Self::Dump => "dumpit",
         }
     }
+
+    const fn hooks(self) -> [&'static str; 2] {
+        match self {
+            Self::Do => ["pre_doit", "post_doit"],
+            Self::Dump => ["start", "done"],
+        }
+    }
 }
 
 pub(super) struct Handler {
@@ -47,7 +54,7 @@ impl Handler {
         }
     }
 
-    pub(super) fn field(&self) -> Field {
+    fn field(&self) -> Field {
         Field::plain(self.mode.handler(), Value::Name(self.name.clone()))
     }
 }
@@ -58,51 +65,50 @@ impl Names for Handler {
     }
 }
 
-pub(super) struct Dump {
+pub(super) struct Call {
     pub(super) handler: Handler,
-    pub(super) start: Option<Ident>,
-    pub(super) done: Option<Ident>,
+    pub(super) pre: Option<Ident>,
+    pub(super) post: Option<Ident>,
 }
 
-impl Dump {
+impl Call {
+    pub(super) const fn mode(&self) -> Mode {
+        self.handler.mode
+    }
+
     pub(super) fn hooks(&self) -> impl Iterator<Item = &Ident> {
-        self.start.iter().chain(&self.done)
+        self.pre.iter().chain(&self.post)
+    }
+
+    pub(super) fn fields(&self) -> impl Iterator<Item = Field> {
+        let [pre, post] = self.mode().hooks();
+        let named = |x: &Option<Ident>, name| x.clone().map(|x| Field::plain(name, Value::Name(x)));
+
+        [
+            named(&self.pre, pre),
+            Some(self.handler.field()),
+            named(&self.post, post),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
-pub(super) enum Handlers {
-    Do(Handler),
-    Dump(Dump),
-    Both(Handler, Dump),
+pub(super) struct Handlers {
+    doit: Option<Call>,
+    dump: Option<Call>,
 }
 
 impl Handlers {
-    pub(super) fn new(doit: Option<Handler>, dump: Option<Dump>) -> Option<Self> {
-        match (doit, dump) {
-            (Some(doit), Some(dump)) => Some(Self::Both(doit, dump)),
-            (Some(doit), None) => Some(Self::Do(doit)),
-            (None, Some(dump)) => Some(Self::Dump(dump)),
-            (None, None) => None,
-        }
+    pub(super) fn new(doit: Option<Call>, dump: Option<Call>) -> Option<Self> {
+        (doit.is_some() || dump.is_some()).then_some(Self { doit, dump })
     }
 
-    pub(super) const fn doit(&self) -> Option<&Handler> {
-        match self {
-            Self::Do(x) | Self::Both(x, _) => Some(x),
-            Self::Dump(_) => None,
-        }
-    }
-
-    pub(super) const fn dump(&self) -> Option<&Dump> {
-        match self {
-            Self::Dump(x) | Self::Both(_, x) => Some(x),
-            Self::Do(_) => None,
-        }
+    pub(super) fn calls(&self) -> impl Iterator<Item = &Call> {
+        self.doit.iter().chain(&self.dump)
     }
 
     pub(super) fn handlers(&self) -> impl Iterator<Item = &Handler> {
-        self.doit()
-            .into_iter()
-            .chain(self.dump().map(|x| &x.handler))
+        self.calls().map(|x| &x.handler)
     }
 }
