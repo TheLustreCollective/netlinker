@@ -1,10 +1,10 @@
-use netlinker::{Client, Error, RawReplies, RawReply, RawRequest};
+use netlinker::{Client, Error, RawReplies, RawReply, RawRequest, Transport};
 use netlinker_fixtures::{
     datagram::{
         ACK, ACK_TLVS, CTRL, DONE, DUMP, DUMP_INTR, ERROR, Io, Ordered, REQUEST, Wire, message,
     },
     device, raw,
-    strict::SetRequest,
+    strict::{PeerDo, PeerDoRequest, SetRequest},
 };
 use test_case::test_case;
 
@@ -363,6 +363,96 @@ async fn an_absent_family_is_looked_up_again() {
     _ = client.family_id("gadget").await;
 
     assert_eq!(client.family_id("gadget").await, Ok(GADGET));
+}
+
+async fn end_after_one_step<T: Transport>(client: &mut Client<T>) {
+    client.family_id("gadget").await.unwrap();
+
+    let mut replies = client.raw(&request(REQUEST, &[])).await.unwrap();
+
+    replies.next().await.unwrap();
+    replies.end();
+}
+
+fn linked(seq: u32, peer: &str) -> Vec<u8> {
+    let attrs = [raw(1, &name(peer)), raw(2, &10_u32.to_ne_bytes())].concat();
+
+    generic(GADGET, 0, seq, PEER, &attrs)
+}
+
+#[tokio::test]
+async fn the_request_after_an_ended_raw_answer_is_sent_with_no_receive_before_it() {
+    let wire = kernel([record(2, "a"), status(ERROR, 3, 0, None)]).into_transport();
+    let mut client = Client::new(Ordered::from(wire));
+
+    end_after_one_step(&mut client).await;
+
+    _ = client.call(&SetRequest::from(&device())).await;
+
+    assert_eq!(
+        client.transport().order,
+        [Io::Send, Io::Recv, Io::Send, Io::Recv, Io::Send, Io::Recv]
+    );
+}
+
+#[test_case(record(2, "late") ; "a family message")]
+#[test_case(status(ERROR, 2, EINVAL, None) ; "an error message")]
+#[test_case(status(DONE, 2, 0, None) ; "a done message")]
+#[tokio::test]
+async fn a_typed_call_skips_a_late_message_of_an_ended_raw_answer(late: Vec<u8>) {
+    let mut client = kernel([
+        record(2, "a"),
+        late,
+        [linked(3, "b"), status(ERROR, 3, 0, None)].concat(),
+    ]);
+
+    end_after_one_step(&mut client).await;
+
+    assert_eq!(
+        client.call(&PeerDoRequest { peer: "b" }).await,
+        Ok(PeerDo {
+            peer: "b",
+            speed: 10
+        })
+    );
+}
+
+#[test_case(record(2, "late") ; "a family message")]
+#[test_case(status(ERROR, 2, EINVAL, None) ; "an error message")]
+#[test_case(status(DONE, 2, 0, None) ; "a done message")]
+#[tokio::test]
+async fn a_raw_request_skips_a_late_message_of_an_ended_raw_answer(late: Vec<u8>) {
+    let mut client = kernel([
+        record(2, "a"),
+        late,
+        [record(3, "b"), status(ERROR, 3, 0, None)].concat(),
+    ]);
+
+    end_after_one_step(&mut client).await;
+
+    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await.unwrap();
+
+    assert_eq!(
+        read(&mut replies, 2).await,
+        [peer("b"), Ok(Some(Seen::Ack))]
+    );
+}
+
+#[tokio::test]
+async fn ending_a_raw_answer_after_its_last_step_is_harmless() {
+    let mut client = kernel([
+        [record(2, "a"), status(ERROR, 2, 0, None)].concat(),
+        status(ERROR, 3, 0, None),
+    ]);
+
+    client.family_id("gadget").await.unwrap();
+
+    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await.unwrap();
+
+    read(&mut replies, 2).await;
+    replies.end();
+
+    assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
 }
 
 fn send<X: Send>(_: X) {}
