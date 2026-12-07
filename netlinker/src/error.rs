@@ -86,6 +86,9 @@ pub enum Error {
         set: &'static str,
         attr: &'static str,
     },
+    /// A record of a `one_of` set has `present` of its attributes, not exactly 1.
+    #[error("{set}: {present} attributes present, need exactly 1")]
+    OneOf { set: &'static str, present: usize },
     /// The kernel answered with a negative errno, and with a text when it gave one.
     #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
     Kernel { errno: i32, message: Option<String> },
@@ -207,6 +210,16 @@ mod tests {
             .to_string(),
             "import: unknown attribute 7"
         );
+    }
+
+    #[test]
+    fn a_one_of_error_names_its_set_and_the_count() {
+        let x = Error::OneOf {
+            set: "route",
+            present: 2,
+        };
+
+        assert_eq!(x.to_string(), "route: 2 attributes present, need exactly 1");
     }
 
     #[test]

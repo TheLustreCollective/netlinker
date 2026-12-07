@@ -139,6 +139,11 @@ impl Builder {
     }
 
     #[must_use]
+    pub fn one_of(self, path: impl Into<String>) -> Self {
+        self.rule(path, Setting::OneOf)
+    }
+
+    #[must_use]
     pub fn type_attribute(self, path: impl Into<String>, attr: impl Into<String>) -> Self {
         self.rule(path, Setting::TypeAttribute(attr.into()))
     }
