@@ -2,7 +2,7 @@ use crate::{
     Error,
     family::{Family, first_present, lower, unsupported},
     place::Place,
-    policy::{Record, Rule, entry, nla::Nla},
+    policy::{Rule, entry, nla::Nla},
     text::{Ident, unique},
 };
 use genco::{lang::c, prelude::*};
@@ -139,8 +139,11 @@ impl Attribute {
             Rule::Range(Nla::Binary, min, max) => {
                 quote!(netlinker_uwithin($length, $(min.user()), $(max.user())))
             }
-            Rule::Range(_, min, max) | Rule::Full(Record { min, max, .. }) => {
-                within(signed, value, min.user(), max.user())
+            Rule::Range(_, min, max) => within(signed, value, min.user(), max.user()),
+            Rule::Full(record) => {
+                let [min, max] = record.user();
+
+                within(signed, value, min, max)
             }
             Rule::MinLen(min) => quote!(netlinker_uwithin($length, $(min.user()), UINT64_MAX)),
             Rule::ExactLen(len) => {

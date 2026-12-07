@@ -14,27 +14,27 @@ expression: "span(Output::Policy)"
 
 static const struct netlink_range_validation span_a_big_range = {
 	.min = 0,
-	.max = 100000,
+	.max = 100000ULL,
 };
 
 static const struct netlink_range_validation_signed span_a_low_range = {
-	.min = -100000,
+	.min = -100000LL,
 	.max = S32_MAX,
 };
 
 static const struct netlink_range_validation_signed span_a_both_range = {
-	.min = -5,
-	.max = 5000000000,
+	.min = -5LL,
+	.max = 5000000000LL,
 };
 
 static const struct netlink_range_validation span_a_floor_range = {
-	.min = 100000,
+	.min = 100000ULL,
 	.max = U32_MAX,
 };
 
 static const struct netlink_range_validation_signed span_a_ceiling_range = {
 	.min = S32_MIN,
-	.max = 40000,
+	.max = 40000LL,
 };
 
 static const struct netlink_range_validation span_a_wide_range = {
@@ -54,12 +54,17 @@ static const struct netlink_range_validation_signed span_a_shadow_range = {
 
 static const struct netlink_range_validation_signed span_a_deep_range = {
 	.min = S64_MIN,
-	.max = -40000,
+	.max = -40000LL,
 };
 
 static const struct netlink_range_validation span_a_port_range = {
-	.min = 40000,
+	.min = 40000ULL,
 	.max = U16_MAX,
+};
+
+static const struct netlink_range_validation span_a_half_range = {
+	.min = 0,
+	.max = 3000000000ULL,
 };
 
 /* SPAN_CMD_GET - do */
@@ -75,6 +80,7 @@ static const struct nla_policy span_get_nl_policy[SPAN_A_MAX + 1] = {
 	[SPAN_A_SHADOW] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_S32, &span_a_shadow_range),
 	[SPAN_A_DEEP] = NLA_POLICY_FULL_RANGE_SIGNED(NLA_SINT, &span_a_deep_range),
 	[SPAN_A_PORT] = NLA_POLICY_FULL_RANGE(NLA_BE16, &span_a_port_range),
+	[SPAN_A_HALF] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_half_range),
 };
 
 /* SPAN_CMD_SET - do */

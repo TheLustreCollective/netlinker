@@ -55,11 +55,29 @@ impl FormatInto<C> for &Bound {
 pub(crate) struct Record {
     nla: Nla,
     name: Ident,
-    pub(crate) min: Bound,
-    pub(crate) max: Bound,
+    min: Bound,
+    max: Bound,
 }
 
 impl Record {
+    const fn suffix(&self) -> &'static str {
+        match self.nla.signed() {
+            true => "LL",
+            false => "ULL",
+        }
+    }
+
+    fn text(&self, bound: &Bound, limit: fn(Limit) -> String) -> String {
+        match bound {
+            Bound::Int(x) => format!("{x}{}", self.suffix()),
+            _ => bound.text(limit),
+        }
+    }
+
+    pub(crate) fn user(&self) -> [String; 2] {
+        [&self.min, &self.max].map(|x| self.text(x, Limit::user))
+    }
+
     const fn kind(&self) -> &'static str {
         match self.nla.signed() {
             true => "netlink_range_validation_signed",
@@ -87,8 +105,8 @@ impl Record {
     fn render(&self) -> c::Tokens {
         quote! {
             static const struct $(self.kind()) $(&self.name) = {
-                .min = $(&self.min),
-                .max = $(&self.max),
+                .min = $(self.text(&self.min, Limit::kernel)),
+                .max = $(self.text(&self.max, Limit::kernel)),
             };
         }
     }

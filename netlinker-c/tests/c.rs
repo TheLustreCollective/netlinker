@@ -287,10 +287,7 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, ua
     );
 }
 
-#[test_case(Output::Policy, "policy.c", &[] ; "the policy header")]
-#[test_case(Output::Family, "module.c", &DEFINES ; "the family header")]
-#[test_case(Output::User, "user.c", &LIBNL ; "the user header")]
-fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&str]) {
+fn span(x: Output, main: &str, name: &str) -> PathBuf {
     let source = Source::parse("tests/span.yaml", include_str!("span.yaml")).expect("a valid spec");
 
     let header = configure().generate(&source, x).expect("a header");
@@ -305,7 +302,7 @@ fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&
         _ => "header.h",
     };
 
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("span-{main}"));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
 
     let files: Vec<_> = stubs()
         .into_iter()
@@ -327,6 +324,15 @@ fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&
 
     write(&dir, &files);
 
+    dir
+}
+
+#[test_case(Output::Policy, "policy.c", &[] ; "the policy header")]
+#[test_case(Output::Family, "module.c", &DEFINES ; "the family header")]
+#[test_case(Output::User, "user.c", &LIBNL ; "the user header")]
+fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&str]) {
+    let dir = span(x, main, &format!("span-{main}"));
+
     let include = format!("-I{}", dir.display());
 
     let args: Vec<&str> = ["-std=c99", include.as_str()]
@@ -335,6 +341,30 @@ fn a_header_with_both_range_records_is_valid_c(x: Output, main: &str, flags: &[&
         .collect();
 
     assert_eq!(compile("cc", &dir.join(main), &args), (true, String::new()));
+}
+
+const OLD_KERNEL_ON_32_BITS: [&str; 4] = [
+    "--target=i386-unknown-linux-gnu",
+    "-ffreestanding",
+    "-std=gnu89",
+    "-Wno-pedantic",
+];
+
+#[test]
+fn the_range_records_are_valid_gnu89_with_a_32_bit_long() {
+    let dir = span(Output::Policy, "policy.c", "span-gnu89");
+
+    let include = format!("-I{}", dir.display());
+
+    let args: Vec<&str> = OLD_KERNEL_ON_32_BITS
+        .into_iter()
+        .chain([include.as_str()])
+        .collect();
+
+    assert_eq!(
+        compile("clang", &dir.join("policy.c"), &args),
+        (true, String::new())
+    );
 }
 
 fn hooks(names: &[&str]) -> String {

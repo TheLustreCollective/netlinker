@@ -17,6 +17,7 @@ attribute-sets:
       - { name: shadow, type: s32, checks: { max: s16-max } }
       - { name: deep, type: sint, checks: { min: s64-min, max: -40000 } }
       - { name: port, type: u16, byte-order: big-endian, checks: { min: 40000 } }
+      - { name: half, type: u32, checks: { max: 3000000000 } }
 operations:
   list:
     - name: get
@@ -24,7 +25,7 @@ operations:
       attribute-set: span
       do:
         request:
-          attributes: [ big, low, both, floor, ceiling, byte, wide, huge, shadow, deep, port ]
+          attributes: [ big, low, both, floor, ceiling, byte, wide, huge, shadow, deep, port, half ]
         reply:
           attributes: [ big, low ]
     - { name: set, doc: Set., attribute-set: span, do: { request: { attributes: [ big ] } } }
