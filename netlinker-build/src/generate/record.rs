@@ -1,7 +1,10 @@
+mod one_of;
+
 use crate::{
     Error, Unknown,
     generate::{
         encode::encode,
+        record::one_of::OneOf,
         rules::{Rules, Side},
         shape::{Field, Kind, shape, unsupported},
     },
@@ -18,6 +21,7 @@ pub(crate) struct Record {
     fields: Vec<Field>,
     pads: OrderSet<u16>,
     attrs: Vec<TokenStream>,
+    one_of: Option<OneOf>,
 }
 
 pub(crate) struct Records<'r> {
@@ -78,7 +82,7 @@ impl<'r> Records<'r> {
         let fields = self.fields(family, set, attrs, Some((op, Side::Reply)), &mut vec![])?;
         let attrs = self.rules.item(op, false).attrs;
 
-        self.insert(name, set, fields, attrs)
+        self.insert(name, set, fields, attrs, None)
     }
 
     pub(crate) fn fields<X: Extension>(
@@ -168,7 +172,13 @@ impl<'r> Records<'r> {
         let fields = self.fields(family, inner, &attrs, None, stack)?;
         let attrs = self.rules.item(nested, false).attrs;
 
-        self.insert(record, inner, fields, attrs)
+        let one_of = self
+            .rules
+            .one_of(nested)
+            .then(|| OneOf::new(&record, nested, &fields))
+            .transpose()?;
+
+        self.insert(record, inner, fields, attrs, one_of)
     }
 
     fn insert<X: Extension>(
@@ -177,6 +187,7 @@ impl<'r> Records<'r> {
         set: &Set<'_, X>,
         fields: Vec<Field>,
         attrs: Vec<TokenStream>,
+        one_of: Option<OneOf>,
     ) -> Result<(), Error> {
         let set_name = set.spec.name.as_str();
         let key = name.to_string();
@@ -209,6 +220,7 @@ impl<'r> Records<'r> {
                 fields,
                 pads,
                 attrs,
+                one_of,
             },
         );
 
@@ -252,7 +264,9 @@ impl<'r> Records<'r> {
     }
 
     pub(crate) fn names(&self) -> impl Iterator<Item = &Ident> {
-        self.records.values().map(|x| &x.name)
+        self.records
+            .values()
+            .flat_map(|x| core::iter::once(&x.name).chain(x.one_of.as_ref().map(OneOf::name)))
     }
 
     pub(crate) fn emit(&self, unknown: Unknown, vis: &TokenStream) -> TokenStream {
@@ -262,8 +276,8 @@ impl<'r> Records<'r> {
             .collect()
     }
 
-    pub(crate) fn field_type(&self, x: &Field) -> TokenStream {
-        let one = match &x.kind {
+    fn payload_type(&self, x: &Field) -> TokenStream {
+        match &x.kind {
             Kind::Scalar {
                 target: Some(ty), ..
             } => ty.clone(),
@@ -276,7 +290,11 @@ impl<'r> Records<'r> {
 
                 quote!(#record #lifetime)
             }
-        };
+        }
+    }
+
+    pub(crate) fn field_type(&self, x: &Field) -> TokenStream {
+        let one = self.payload_type(x);
 
         match (x.multi, x.optional) {
             (true, _) => quote!(::std::vec::Vec<#one>),
@@ -295,10 +313,16 @@ impl<'r> Records<'r> {
             .contains(&x.name.to_string())
             .then(|| encode(&lifetime_of(&x.name, &lifetime), &x.set, &x.fields));
 
+        let one_of = x
+            .one_of
+            .as_ref()
+            .map(|one_of| self.one_of(x, one_of, &lifetime, vis));
+
         quote! {
             #declaration
             #decode
             #encode
+            #one_of
         }
     }
 

@@ -22,6 +22,7 @@ pub(crate) enum Setting {
     TypeAttribute(String),
     FieldAttribute(String),
     ExternPath(String),
+    OneOf,
 }
 
 enum Path {
@@ -37,6 +38,7 @@ enum Rule {
     TypeAttribute(TokenStream),
     FieldAttribute(TokenStream),
     ExternPath(syn::Path),
+    OneOf,
 }
 
 struct Entry {
@@ -118,6 +120,7 @@ fn rule(text: &str, path: &Path, setting: &Setting) -> Result<Rule, Error> {
         Setting::ExternPath(x) if item => Rule::ExternPath(
             syn::parse_str(x).map_err(|_| problem(text, "the value is not a Rust path"))?,
         ),
+        Setting::OneOf if item => Rule::OneOf,
         Setting::FieldType(_) | Setting::Optional(_) | Setting::FieldAttribute(_) => {
             return Err(problem(
                 text,
@@ -129,6 +132,12 @@ fn rule(text: &str, path: &Path, setting: &Setting) -> Result<Rule, Error> {
         }
         Setting::ExternPath(_) => {
             return Err(problem(text, "this setting needs the path of a definition"));
+        }
+        Setting::OneOf => {
+            return Err(problem(
+                text,
+                "this setting needs the path of an attribute set",
+            ));
         }
     })
 }
@@ -192,6 +201,14 @@ impl Rules {
         out
     }
 
+    pub(crate) fn one_of(&self, set: &str) -> bool {
+        self.matching(|x| matches!(x, Path::Item(x) if x == set))
+            .filter(|x| matches!(x.rule, Rule::OneOf))
+            .inspect(|x| x.used.set(true))
+            .count()
+            > 0
+    }
+
     pub(crate) fn field(
         &self,
         op: Option<(&str, Side)>,
@@ -223,7 +240,7 @@ impl Rules {
                 (Rule::FieldType(ty), _) => out.ty = Some((x.text.clone(), ty.as_ref().clone())),
                 (Rule::Optional(_), _) => out.optional = Some(x.text.clone()),
                 (Rule::FieldAttribute(attrs), _) => out.attrs.push(attrs.clone()),
-                (Rule::TypeAttribute(_) | Rule::ExternPath(_), _) => continue,
+                (Rule::TypeAttribute(_) | Rule::ExternPath(_) | Rule::OneOf, _) => continue,
             }
 
             x.used.set(true);
@@ -246,6 +263,7 @@ impl Rules {
                 Rule::Optional(Sides::One(Side::Reply)) => {
                     "the attribute is in no reply of the operation in the output"
                 }
+                Rule::OneOf => "the path names no nested attribute set in the output",
                 _ => "the path matches nothing in the output",
             },
         ))
