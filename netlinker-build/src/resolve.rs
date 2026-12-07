@@ -35,6 +35,28 @@ pub struct Op<'s, X: Extension> {
     pub reply: Option<u16>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Call,
+    Event,
+    Asynchronous(&'static str),
+}
+
+impl<X: Extension> Op<'_, X> {
+    pub fn kind(&self) -> Kind {
+        let x = self.spec;
+
+        match (&x.notify, &x.event) {
+            (Some(_), _) => Kind::Asynchronous("notification"),
+            (None, Some(_)) if x.r#do.is_none() && x.dump.is_none() && x.mcgrp.is_none() => {
+                Kind::Event
+            }
+            (None, Some(_)) => Kind::Asynchronous("event"),
+            (None, None) => Kind::Call,
+        }
+    }
+}
+
 fn reference(place: String, kind: &'static str, name: &str) -> Error {
     Error::Reference {
         place,
@@ -326,6 +348,8 @@ impl<'s, X: Extension> Resolved<'s, X> {
         }
 
         for op in self.operations.values() {
+            event(op)?;
+
             self.check_operation(op.spec)?;
         }
 
@@ -392,6 +416,18 @@ impl<'s, X: Extension> Resolved<'s, X> {
             Some(name) => Err(reference(place, "attribute", name)),
             None => Ok(()),
         }
+    }
+}
+
+fn event<X: Extension>(op: &Op<'_, X>) -> Result<(), Error> {
+    let attributes = op.spec.event.as_ref().and_then(|x| x.attributes.as_deref());
+
+    match (op.kind(), attributes) {
+        (Kind::Event, Some([_, ..])) => Err(Error::Unsupported {
+            construct: "an event with attributes",
+            place: format!("operation `{}`", op.spec.name),
+        }),
+        _ => Ok(()),
     }
 }
 
@@ -632,6 +668,24 @@ operations:
                         .map(|x| (x.spec.name.as_str(), x.value))
                         .collect::<Vec<_>>()
                 )
+            ),
+            outcome
+        );
+    }
+
+    #[test_case("{ name: e, doc: E., event: {} }", "Event" ; "an event")]
+    #[test_case("{ name: e, doc: E., event: { attributes: [] } }", "Event" ; "an event with an empty list")]
+    #[test_case("{ name: e, doc: E., attribute-set: health, event: { attributes: [ healthy ] } }", "operation `e`: an event with attributes is not supported" ; "an event with attributes")]
+    #[test_case("{ name: e, doc: E., event: {}, mcgrp: watch }", "Asynchronous(\"event\")" ; "an event with a multicast group")]
+    #[test_case("{ name: e, doc: E., event: {}, notify: a }", "Asynchronous(\"notification\")" ; "an event with a notification")]
+    #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", "Asynchronous(\"event\")" ; "an event with a do")]
+    fn only_an_event_with_no_other_mode_is_an_event_operation(op: &str, outcome: &str) {
+        let x = spec(&SETS.replacen("    - { name: c, doc: C. }\n", &format!("    - {op}\n"), 1));
+
+        assert_eq!(
+            Resolved::new(&x).map_or_else(
+                |e| e.to_string(),
+                |x| format!("{:?}", x.operation("e").unwrap().kind())
             ),
             outcome
         );

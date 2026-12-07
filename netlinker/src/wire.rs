@@ -146,6 +146,10 @@ fn parse(rest: &[u8]) -> Result<(Header, &[u8]), Error> {
 }
 
 impl Frame<'_> {
+    pub(crate) fn command(&self) -> Option<u8> {
+        self.body.first().copied()
+    }
+
     pub(crate) fn attributes(&self) -> Result<Range<usize>, Error> {
         match self.body.len() {
             x if x < GENL_HEADER => Err(Error::Truncated {

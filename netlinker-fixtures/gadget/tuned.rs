@@ -2,6 +2,7 @@ pub enum Widget {}
 impl ::netlinker::Family for Widget {
     const NAME: &'static str = "gadget";
     const VERSION: u8 = 2;
+    const EVENTS: &'static [u8] = &[5];
 }
 #[derive(Clone, Debug, PartialEq)]
 #[derive(Eq)]

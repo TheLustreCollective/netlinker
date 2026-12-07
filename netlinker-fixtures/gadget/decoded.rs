@@ -2,6 +2,7 @@ pub enum Gadget {}
 impl ::netlinker::Family for Gadget {
     const NAME: &'static str = "gadget";
     const VERSION: u8 = 2;
+    const EVENTS: &'static [u8] = &[5];
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {

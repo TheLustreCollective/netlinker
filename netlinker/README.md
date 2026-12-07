@@ -87,7 +87,8 @@ while let Some(x) = devices.next().await? {
 
 `call` sets the ACK flag and returns the reply. `dump` returns a cursor whose
 items borrow from the client's receive buffer, so each item stays valid until
-the next call to `next`.
+the next call to `next`. A dump skips each message whose command is in
+`Family::EVENTS` of the family; a `call` does not look at the command.
 
 If you drop a dump early, the remaining messages are
 drained before the next request goes out; if draining hits a transport or parse
@@ -104,6 +105,8 @@ Error mapping:
   `Error::Kernel`. The client does not keep a missing family, so the next
   request looks it up again.
 - A dump flagged as interrupted returns `Error::Interrupted` on that message.
+  An event message of the family (a command in `Family::EVENTS`) also gives
+  `Error::Interrupted` when it has the flag.
 - Transport I/O errors become `Error::Transport`.
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of

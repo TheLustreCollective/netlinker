@@ -17,7 +17,7 @@ use crate::{
         rules::Rules,
         shape::unsupported,
     },
-    resolve::{Op, Resolved},
+    resolve::{Kind, Op, Resolved},
     spec::{Extension, Message, Operation, Spec},
 };
 use proc_macro2::{Ident, Literal, TokenStream};
@@ -75,14 +75,6 @@ fn suffixed(base: &Ident, mode: Option<Mode>, tail: &str) -> Ident {
     format_ident!("{base}{mode}{tail}")
 }
 
-fn asynchronous<X: Extension>(x: &Operation<X>) -> Option<&'static str> {
-    match (&x.notify, &x.event) {
-        (Some(_), _) => Some("notification"),
-        (None, Some(_)) => Some("event"),
-        (None, None) => None,
-    }
-}
-
 fn chosen<'r, 's, X: Extension>(
     family: &'r Resolved<'s, X>,
     operations: Option<&[String]>,
@@ -90,7 +82,7 @@ fn chosen<'r, 's, X: Extension>(
     match operations {
         None => Ok(family
             .operations()
-            .filter(|x| asynchronous(x.spec).is_none())
+            .filter(|x| !matches!(x.kind(), Kind::Asynchronous(_)))
             .collect()),
         Some(xs) => xs
             .iter()
@@ -109,20 +101,27 @@ fn place<X: Extension>(x: &Operation<X>) -> String {
     format!("operation `{}`", x.name)
 }
 
+fn byte<X: Extension>(spec: &Operation<X>, x: Option<u16>) -> Result<u8, Error> {
+    x.and_then(|x| u8::try_from(x).ok())
+        .ok_or_else(|| unsupported("command outside 0 to 255", place(spec)))
+}
+
 fn command<X: Extension>(family: &Resolved<'_, X>, op: &Op<'_, X>) -> Result<u8, Error> {
     let spec = op.spec;
-
-    if let Some(construct) = asynchronous(spec) {
-        return Err(unsupported(construct, place(spec)));
-    }
 
     if spec.fixed_header.is_some() || family.spec.operations.fixed_header.is_some() {
         return Err(unsupported("fixed-header", place(spec)));
     }
 
-    op.request
-        .and_then(|x| u8::try_from(x).ok())
-        .ok_or_else(|| unsupported("command outside 0 to 255", place(spec)))
+    byte(spec, op.request)
+}
+
+fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
+    family
+        .operations()
+        .filter(|x| x.kind() == Kind::Event)
+        .map(|x| byte(x.spec, x.reply))
+        .collect()
 }
 
 fn operation<X: Extension>(
@@ -133,6 +132,13 @@ fn operation<X: Extension>(
     server: bool,
 ) -> Result<(), Error> {
     let spec = op.spec;
+
+    match op.kind() {
+        Kind::Call => {}
+        Kind::Event => return Ok(()),
+        Kind::Asynchronous(construct) => return Err(unsupported(construct, place(spec))),
+    }
+
     let command = command(family, op)?;
     let parts = parts(spec);
     let item = records.rules.item(&spec.name, false);
@@ -243,6 +249,13 @@ pub(crate) fn generate<X: Extension>(
     let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
     let name = &spec.name;
     let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
+    let events = events(&family)?;
+
+    let events = (!events.is_empty()).then(|| {
+        let events = events.iter().copied().map(Literal::u8_unsuffixed);
+
+        quote!(const EVENTS: &'static [u8] = &[#(#events),*];)
+    });
     let client = settings.client.then(|| format_ident!("{marker}Client"));
 
     let methods = client
@@ -271,6 +284,7 @@ pub(crate) fn generate<X: Extension>(
         impl ::netlinker::Family for #marker {
             const NAME: &'static str = #name;
             const VERSION: u8 = #version;
+            #events
         }
 
         #(#enums)*
@@ -569,6 +583,30 @@ operations:
     #[test_case(configure().optional("get.id").rename("get", "Fetch").rename("inner.x", "y").type_attribute(".", "#[derive(Eq)]"), "ok" ; "settings that match")]
     fn a_setting_is_checked_against_the_output(builder: Builder, message: &str) {
         assert_eq!(tuned(builder), message);
+    }
+
+    const GONE: &str = "      event:\n        attributes: [id]\n      mcgrp: watch\n";
+
+    #[test_case("      event: {}\n", &["get", "gone"], "ok" ; "a named event")]
+    #[test_case("      event: {}\n      mcgrp: watch\n", &["gone"], "operation `gone`: event is not supported" ; "a named event with a multicast group")]
+    #[test_case("      event: {}\n      notify: get\n", &["gone"], "operation `gone`: notification is not supported" ; "a named event with a notification")]
+    #[test_case("      event:\n        attributes: [id]\n", &[], "operation `gone`: an event with attributes is not supported" ; "an event with attributes")]
+    fn an_event_operation_is_accepted_and_each_other_event_is_refused(
+        to: &str,
+        operations: &[&str],
+        outcome: &str,
+    ) {
+        assert_eq!(
+            generate(GONE, to, operations).map_or_else(|e| e.to_string(), |_| "ok".to_owned()),
+            outcome
+        );
+    }
+
+    #[test]
+    fn the_family_gives_the_commands_of_its_event_operations() {
+        let x = generate(GONE, "      event: {}\n", &["get"]).unwrap();
+
+        assert!(x.contains("const EVENTS: &'static [u8] = &[4];"));
     }
 
     #[test]

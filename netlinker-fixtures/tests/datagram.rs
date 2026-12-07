@@ -4,7 +4,9 @@ use netlinker_fixtures::{
     datagram::{
         ACK, ACK_TLVS, CAPPED, CTRL, DONE, DUMP, DUMP_INTR, ERROR, REQUEST, Wire, generic, message,
     },
-    device, flash, peers, raw, step, steps,
+    device, flash,
+    nlctrl::GetfamilyDumpRequest,
+    peers, raw, step, steps,
     strict::{PeerDo, PeerDoRequest, PeerDumpRequest, SetRequest, StatRequest},
 };
 use test_case::test_case;
@@ -386,6 +388,83 @@ async fn the_interrupted_flag_is_an_error_at_its_message() {
             Err(Error::Interrupted),
             Ok(None)
         ])
+    );
+}
+
+const BEGIN: u8 = 5;
+
+fn event(seq: u32, flags: u16) -> Vec<u8> {
+    message(GADGET, flags, seq, &[BEGIN, 2, 0, 0])
+}
+
+#[test_case(vec![event(2, 0), [record(2, "a"), record(2, "b"), done(2, 0, 0, None)].concat()] ; "first in its own datagram")]
+#[test_case(vec![[record(2, "a"), event(2, 0), record(2, "b"), done(2, 0, 0, None)].concat()] ; "in the middle")]
+#[test_case(vec![[record(2, "a"), record(2, "b"), event(2, 0), done(2, 0, 0, None)].concat()] ; "before the end")]
+#[tokio::test]
+async fn a_dump_skips_an_event_message(datagrams: Vec<Vec<u8>>) {
+    let mut client = kernel(datagrams);
+
+    assert_eq!(
+        peers(&mut client).await,
+        Ok(vec!["a".to_owned(), "b".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn a_dump_of_only_an_event_gives_no_record_and_no_error() {
+    let mut client = kernel([event(2, 0), done(2, 0, 0, None)]);
+
+    assert_eq!(peers(&mut client).await, Ok(vec![]));
+}
+
+#[tokio::test]
+async fn the_interrupted_flag_on_an_event_message_is_an_error_at_its_message() {
+    let mut client = kernel([[
+        record(2, "a"),
+        event(2, DUMP_INTR),
+        record(2, "b"),
+        done(2, 0, 0, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        steps(&mut client, 4).await,
+        Ok(vec![
+            step("a"),
+            Err(Error::Interrupted),
+            step("b"),
+            Ok(None)
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_family_with_no_event_decodes_each_command_as_a_record() {
+    let attrs = [
+        raw(1, &GADGET.to_ne_bytes()),
+        raw(2, &name("gadget")),
+        raw(3, &2_u32.to_ne_bytes()),
+    ]
+    .concat();
+
+    let mut client = Client::new(Wire {
+        incoming: [
+            lookup(1, "nlctrl", CTRL),
+            [
+                message(CTRL, 0, 2, &[[BEGIN, 2, 0, 0].as_slice(), &attrs].concat()),
+                done(2, 0, 0, None),
+            ]
+            .concat(),
+        ]
+        .into(),
+        sent: vec![],
+    });
+
+    let mut xs = client.dump(&GetfamilyDumpRequest).await.unwrap();
+
+    assert_eq!(
+        xs.next().await.map(|x| x.map(|x| x.family_id)),
+        Ok(Some(GADGET))
     );
 }
 
