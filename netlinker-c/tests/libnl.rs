@@ -56,6 +56,26 @@ fn the_runtime_header_is_valid_c(compiler: &str, std: &str) {
 }
 
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
+fn the_runtime_header_with_its_settings_changed_is_valid_c(compiler: &str, std: &str) {
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        (
+            "main.c",
+            "#define NETLINKER_BUFFER 65536\n#define NETLINKER_CAP_ACK 0\n#include <netlinker.h>\n"
+                .to_owned(),
+        ),
+    ];
+
+    assert_eq!(
+        compile(compiler, std, &format!("settings-{compiler}{std}"), &files),
+        (true, String::new())
+    );
+}
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
     let source =
         Source::parse("specs/reader.yaml", include_str!("reader.yaml")).expect("a valid spec");

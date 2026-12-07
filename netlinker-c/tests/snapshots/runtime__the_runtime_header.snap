@@ -36,7 +36,13 @@ expression: configure().runtime().unwrap()
 
 #define NETLINKER_TEXT 256
 
+#ifndef NETLINKER_BUFFER
 #define NETLINKER_BUFFER 32768
+#endif
+
+#ifndef NETLINKER_CAP_ACK
+#define NETLINKER_CAP_ACK 1
+#endif
 
 /*
  * A parsed string or binary value points into the reply message. It is valid
@@ -150,6 +156,17 @@ static inline int netlinker_open(struct netlinker_sock *s)
 
 		return err;
 	}
+
+#if NETLINKER_CAP_ACK
+	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, NETLINK_CAP_ACK, &on, sizeof(on)) < 0 &&
+	    errno != ENOPROTOOPT) {
+		err = -errno;
+
+		netlinker_close(s);
+
+		return err;
+	}
+#endif
 
 	return 0;
 }

@@ -265,12 +265,22 @@ APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
 
 The reader reads each datagram one time. `netlinker_open` turns off the
 look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
-receive buffer of `NETLINKER_BUFFER` (32768 bytes) with
-`nl_socket_set_msg_buf_size`. The kernel sizes each datagram of a dump from the
-largest buffer that the reader gave, up to 32 KiB, so a larger buffer gains
-nothing. A single (`do`) reply that is larger than the buffer is an error
-(`-EIO`), not a silent cut. A datagram of 0 bytes is removed and the read goes
-on.
+receive buffer of `NETLINKER_BUFFER` bytes with `nl_socket_set_msg_buf_size`.
+The default is 32768: the kernel sizes each datagram of a dump from the largest
+buffer that the reader gave, up to 32 KiB, so a larger buffer gains nothing for
+a dump. A single (`do`) reply has the size that its kernel handler chose, and a
+reply that is larger than the buffer is an error (`-EIO`), not a silent cut. If
+a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
+value before the runtime header is included. A datagram of 0 bytes is removed
+and the read goes on.
+
+`netlinker_open` also asks the kernel for capped error messages
+(`NETLINK_CAP_ACK`): an error message then holds only the header of the failed
+request, not the whole request, so a large failed request does not overflow
+the buffer and hide its error. Define `NETLINKER_CAP_ACK` to `0` before the
+runtime header is included to turn this off; then each error message holds a
+copy of the whole request, and an error to a request larger than the buffer is
+`-EIO`.
 
 ## Spec validation and limits
 
