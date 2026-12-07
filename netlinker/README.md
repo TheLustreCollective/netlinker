@@ -115,6 +115,37 @@ that also records every request it saw.
 
 Scripting typed replies requires reply encoders, which you can enable with `build_server(true)` in `netlinker-build`.
 
+## Raw requests
+
+`Client::raw` sends one request with the family id, command, version, flags,
+and attribute bytes you give, unchanged, so you can send a request that the
+generated types cannot express, such as a malformed one. The client only sets
+the length, the sequence number, and the port. `Client::family_id` gives the id
+of a family by name, from the same cache as the typed calls.
+
+```rust,ignore
+use netlinker::{RawReply, RawRequest};
+
+let family = genl.family_id("gadget").await?;
+let request = RawRequest { family, command: 4, version: 2, flags: REQUEST | ACK, attributes: &bytes };
+let mut replies = genl.raw(&request).await?;
+
+while let Some(x) = replies.next().await? {
+    match x {
+        RawReply::Message { command, version, attributes } => println!("{command} {version} {attributes:?}"),
+        RawReply::Ack | RawReply::Done => {}
+    }
+}
+```
+
+`next` gives each message of the family with no decoding (an event command
+too), then `RawReply::Ack` or `RawReply::Done`, then `None`. Kernel errors and
+interrupted dumps are the same errors as for `dump`, and a raw answer you drop
+early is drained before the next request. Each step that needs a datagram
+awaits one receive, so you can put a time limit on each step. A request with
+neither `ACK` nor `DUMP` gets no message that marks the end: `next` then waits
+for a datagram that never comes.
+
 ## Socket transport
 
 On Linux with the `transport` feature, `Client::connect()` opens a generic
