@@ -206,6 +206,10 @@ the location:
   `mcast-groups` are parsed into the spec model only
 - Command values above 255, or `value-start` given by name
 
+An event operation is different: a command above 255 fails also when the
+operation is not selected, and `fixed-header` on it is not an error, because
+the event gives no type.
+
 The parser reads the three generic netlink levels (`genetlink`, `genetlink-c`,
 `genetlink-legacy`); the generator targets plain `genetlink` and refuses the
 constructs above. A `netlink-raw` spec (such as `rtnetlink`) does not parse.

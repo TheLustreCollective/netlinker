@@ -163,7 +163,8 @@ Your hand-written kernel `.c` file still handles:
 - Implementing each handler plus any `pre`/`post` hooks
 - Registering and unregistering `<family>_nl_family`
 
-The family header rejects specs that use `pre`/`post` on `do`, `config-cond`,
+The family header rejects specs that use `pre`/`post` on `do`, `config-cond`
+(not on an event operation, which has no entry),
 `kernel-family.sock-priv`, `notify`, `event` together with `do` or `dump`,
 `mcgrp` on an operation that is not an event operation, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
 also rejects `pre`/`post` names that collide with symbols generated in the
