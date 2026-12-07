@@ -188,7 +188,22 @@ static void after_an_error(void)
 	pair_close(&p);
 }
 
-static void empty(dump_fn *dump)
+static void no_message(struct pair *p, dump_fn *dump)
+{
+	struct count c = { 0, 0 };
+	struct netlinker_error e;
+	int err;
+
+	send_bytes(p, "\0\0\0", 4);
+	send_record(p, 3, 8);
+	send_done(p);
+
+	err = dump(&p->s, FAMILY, each, &c, &e);
+	result("dump", err, &c, p);
+	printf("error: %d\n", e.code);
+}
+
+static void bounded(void (*run)(struct pair *p))
 {
 	pid_t child;
 	int status;
@@ -198,19 +213,11 @@ static void empty(dump_fn *dump)
 
 	if (child == 0) {
 		struct pair p;
-		struct count c = { 0, 0 };
-		struct netlinker_error e;
-		int err;
 
+		dup2(STDOUT_FILENO, STDERR_FILENO);
 		alarm(2);
 		pair_open(&p);
-		send_bytes(&p, "", 0);
-		send_record(&p, 3, 8);
-		send_done(&p);
-
-		err = dump(&p.s, FAMILY, each, &c, &e);
-		result("dump", err, &c, &p);
-
+		run(&p);
 		pair_close(&p);
 		exit(0);
 	}
@@ -222,25 +229,52 @@ static void empty(dump_fn *dump)
 
 	if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM)
 		printf("dump: no end after 2 seconds\n");
+	else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		printf("child status: %d\n", status);
+}
+
+static void sized_no_message(struct pair *p)
+{
+	no_message(p, sized_nl_list_dump);
+}
+
+static void fixed_no_message(struct pair *p)
+{
+	no_message(p, sized_nl_scan_dump);
+}
+
+static void reopen(struct pair *p)
+{
+	int family;
+
+	no_message(p, sized_nl_list_dump);
+
+	family = netlinker_family(&p->s, "nlctrl");
+	printf("family: %d, socket %s\n", family, p->s.sk ? "open" : "closed");
 }
 
 static void sized_empty(void)
 {
-	empty(sized_nl_list_dump);
+	bounded(sized_no_message);
 }
 
 static void fixed_empty(void)
 {
-	empty(sized_nl_scan_dump);
+	bounded(fixed_no_message);
+}
+
+static void after_empty(void)
+{
+	bounded(reopen);
 }
 
 static const struct {
 	const char *name;
 	void (*run)(void);
 } cases[] = {
-	{ "sized-large", sized_large },	  { "fixed-large", fixed_large },
+	{ "sized-large", sized_large },	      { "fixed-large", fixed_large },
 	{ "after-an-error", after_an_error }, { "sized-empty", sized_empty },
-	{ "fixed-empty", fixed_empty },
+	{ "fixed-empty", fixed_empty },	      { "after-empty", after_empty },
 };
 
 int main(int argc, char **argv)

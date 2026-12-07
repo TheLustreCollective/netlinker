@@ -370,15 +370,27 @@ fn a_sized_call_that_ends_with_a_kernel_error_turns_the_look_ahead_off_again() {
 
 #[test]
 #[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
-fn a_sized_dump_does_not_end_after_a_datagram_of_0_bytes() {
-    assert_eq!(sized("sized-empty"), "dump: no end after 2 seconds\n");
+fn a_sized_dump_of_a_datagram_with_no_message_is_eproto() {
+    assert_eq!(
+        sized("sized-empty"),
+        "dump: -71, records: 0, data: 0 bytes, socket closed\nerror: 0\n"
+    );
 }
 
 #[test]
 #[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
-fn a_fixed_dump_reads_on_after_a_datagram_of_0_bytes() {
+fn a_fixed_dump_reads_on_after_a_datagram_with_no_message() {
     assert_eq!(
         sized("fixed-empty"),
-        "dump: 0, records: 1, data: 8 bytes, socket open\n"
+        "dump: 0, records: 1, data: 8 bytes, socket open\nerror: 0\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_sock_opens_a_new_socket_after_a_sized_read_with_no_message() {
+    assert_eq!(
+        sized("after-empty"),
+        "dump: -71, records: 0, data: 0 bytes, socket closed\nerror: 0\nfamily: 16, socket open\n"
     );
 }

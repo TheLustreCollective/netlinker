@@ -305,9 +305,9 @@ Each reader of a named operation (`do` and `dump`) calls
 call, so each read has the size of its datagram, and turns it off again when
 the call returns. The other operations keep the fixed buffer. Use
 `NETLINKER_BUFFER` when each reply of the family has a known bound, and
-`sized_reads` when one or two operations have no bound. Name only an operation
-whose kernel side never sends a datagram of 0 bytes: with the look-ahead on,
-such a datagram stays on the socket and the read does not end. A name that is
+`sized_reads` when one or two operations have no bound. A sized read of a
+datagram with no message, for example a datagram of 0 bytes, ends the call with
+`-EPROTO` and closes the socket. A name that is
 no operation, an operation with no reply, or a name given two times is an
 error.
 

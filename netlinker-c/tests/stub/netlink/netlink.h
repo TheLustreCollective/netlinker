@@ -71,7 +71,7 @@ int nl_cb_set(struct nl_cb *cb, enum nl_cb_type type, enum nl_cb_kind kind,
 int nl_cb_err(struct nl_cb *cb, enum nl_cb_kind kind, nl_recvmsg_err_cb_t func, void *arg);
 
 int nl_send_auto(struct nl_sock *sk, struct nl_msg *msg);
-int nl_recvmsgs(struct nl_sock *sk, struct nl_cb *cb);
+int nl_recvmsgs_report(struct nl_sock *sk, struct nl_cb *cb);
 
 struct nl_msg *nlmsg_alloc(void);
 void nlmsg_free(struct nl_msg *msg);
