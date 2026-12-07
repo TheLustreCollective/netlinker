@@ -60,3 +60,7 @@ pub async fn flash<T: Transport>(client: &mut Client<T>, id: u32) -> Result<(), 
 pub mod nlctrl {
     include!("../nlctrl/nlctrl.rs");
 }
+
+pub mod relay {
+    include!("../relay/relay.rs");
+}

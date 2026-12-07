@@ -24,6 +24,7 @@ fn tuned() -> Builder {
 #[test_case(configure(), "beacon/beacon.yaml", "beacon/beacon.rs" ; "beacon")]
 #[test_case(configure().visibility(Visibility::Crate), "beacon/beacon.yaml", "beacon/hidden.rs" ; "hidden")]
 #[test_case(configure().unknown_attributes(Unknown::Ignore), "nlctrl/nlctrl.yaml", "nlctrl/nlctrl.rs" ; "nlctrl")]
+#[test_case(configure().optional("via.wire").optional("via.radio").one_of("via"), "relay/relay.yaml", "relay/relay.rs" ; "relay")]
 fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 
