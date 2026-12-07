@@ -13,15 +13,16 @@ use crate::{
     text::{Ident, Include, Names, unique},
     uapi,
 };
-use call::Call;
+use call::{Call, Read};
 use event::Event;
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
     resolve::{Kind, Op},
-    spec::{Strict, SubOperation},
+    spec::{Operation, Strict, SubOperation},
 };
 use reply::Reply;
 use request::Request;
+use std::collections::BTreeSet;
 
 pub(crate) struct Header<'x> {
     uapi: &'x Include,
@@ -99,6 +100,44 @@ fn replied(x: &SubOperation) -> bool {
         .is_some_and(|names| !names.is_empty())
 }
 
+fn reads(x: &Operation<Strict>) -> bool {
+    [&x.r#do, &x.dump]
+        .into_iter()
+        .any(|sub| sub.as_ref().is_some_and(replied))
+}
+
+fn sized<'n>(x: &Family<'_>, names: &'n [String]) -> Result<BTreeSet<&'n str>, Error> {
+    const SETTING: &str = "the `sized_reads` setting";
+
+    let mut out = BTreeSet::new();
+
+    for name in names {
+        let op = x.resolved.operation(name).ok_or_else(|| Error::Reference {
+            place: SETTING.to_owned(),
+            kind: "operation",
+            name: name.clone(),
+        })?;
+
+        if !reads(op.spec) {
+            return Err(unsupported(
+                Place::Operation(name.clone()),
+                "the `sized_reads` setting on an operation with no reply",
+            ));
+        }
+
+        if !out.insert(name.as_str()) {
+            return Err(netlinker_build::Error::Repeated {
+                place: SETTING.to_owned(),
+                kind: "operation",
+                name: name.clone(),
+            }
+            .into());
+        }
+    }
+
+    Ok(out)
+}
+
 fn stem(x: &Family<'_>, set: &str) -> String {
     format!("{}_nl_{}", lower(&x.spec().name), lower(set))
 }
@@ -129,7 +168,11 @@ fn roots<'s>(x: &'s Family<'s>) -> Result<Vec<(String, &'s String)>, Error> {
     Ok(out)
 }
 
-pub(crate) fn render(x: &Family<'_>, runtime: &Include) -> Result<String, Error> {
+pub(crate) fn render(
+    x: &Family<'_>,
+    runtime: &Include,
+    sized_reads: &[String],
+) -> Result<String, Error> {
     first_present(
         &[(
             "`mcast-groups` in the user header",
@@ -163,12 +206,18 @@ pub(crate) fn render(x: &Family<'_>, runtime: &Include) -> Result<String, Error>
         .collect::<Result<Vec<_>, Error>>()?;
 
     let event = Event::new(x)?;
+    let sized = sized(x, sized_reads)?;
 
     let calls = x
         .resolved
         .operations()
         .map(|op| {
-            Call::new(x, op.spec, event.as_ref().map(Event::name), |mode| {
+            let read = match sized.contains(&op.spec.name.as_str()) {
+                true => Read::Sized,
+                false => Read::Fixed,
+            };
+
+            Call::new(x, op.spec, event.as_ref().map(Event::name), read, |mode| {
                 operations
                     .iter()
                     .find(|(key, _)| *key == (op.spec.name.as_str(), mode))

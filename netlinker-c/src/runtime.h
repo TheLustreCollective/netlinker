@@ -368,6 +368,33 @@ static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg
 	return st.interrupted ? -EINTR : 0;
 }
 
+static inline int netlinker_request_sized(struct netlinker_sock *s, struct nl_msg *msg,
+					  netlinker_fn *fn, void *arg, struct netlinker_error *e)
+{
+	int err;
+
+	if (!msg)
+		return netlinker_request(s, msg, fn, arg, e);
+
+	err = netlinker_open(s);
+
+	if (err < 0) {
+		memset(e, 0, sizeof(*e));
+		nlmsg_free(msg);
+
+		return err;
+	}
+
+	nl_socket_enable_msg_peek(s->sk);
+
+	err = netlinker_request(s, msg, fn, arg, e);
+
+	if (s->sk)
+		nl_socket_disable_msg_peek(s->sk);
+
+	return err;
+}
+
 static inline int netlinker_drop(struct nl_msg *msg, struct netlinker_error *e)
 {
 	memset(e, 0, sizeof(*e));
