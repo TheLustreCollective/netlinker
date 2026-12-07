@@ -395,6 +395,7 @@ netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_po
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
 netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
+netlinker-c specs/tiny.yaml --user tiny.h --sized-read get-stats --sized-read get-routes
 netlinker-c --runtime netlinker.h
 ```
 
@@ -402,8 +403,8 @@ netlinker-c --runtime netlinker.h
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags require `--family`, `--kernel-include-prefix` requires `--policy` or
-`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` requires
-`--user`, and `--runtime` takes no spec.
+`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
+`--sized-read` require `--user`, and `--runtime` takes no spec.
 
 ## Running the tests
 
