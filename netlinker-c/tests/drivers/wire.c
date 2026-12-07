@@ -313,14 +313,19 @@ static void events(void)
 	for (size_t i = 0; i < sizeof(get_cases) / sizeof(get_cases[0]); i++) {
 		unsigned int count = 0;
 		struct watch_nl_get_call call = { record, &count };
+		int err;
 
 		printf("%s:\n", get_cases[i].name);
-		end(walk(&get_cases[i], watch_nl_get_each, &call), count);
+		err = walk(&get_cases[i], watch_nl_get_each, &call);
+		end(err, count);
 	}
 
 	for (size_t i = 0; i < sizeof(scan_cases) / sizeof(scan_cases[0]); i++) {
+		int err;
+
 		printf("%s:\n", scan_cases[i].name);
-		end(walk(&scan_cases[i], watch_nl_event, NULL), 0);
+		err = walk(&scan_cases[i], watch_nl_event, NULL);
+		end(err, 0);
 	}
 }
 
