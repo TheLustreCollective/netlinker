@@ -2,7 +2,7 @@ use crate::{
     Decode, Do, Dump, Encode, Error, Family, Request,
     wire::{
         ACK, CTRL, CTRL_GET_FAMILY, CTRL_VERSION, Command, DONE, DUMP, DUMP_INTR, ERROR, FamilyId,
-        Lookup, Part, REQUEST, frame, request,
+        Lookup, Message, Part, REQUEST, frame, request,
     },
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
@@ -23,7 +23,7 @@ pub trait Transport {
 
 enum Stream {
     Idle,
-    Dump {
+    Open {
         seq: u32,
         family: u16,
         events: &'static [u8],
@@ -88,16 +88,8 @@ impl<T: Transport> Client<T> {
     /// timeout on a dump must drop the client after the timeout.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
-        let seq = self.send(x, request).await?;
 
-        self.recv.clear();
-
-        self.stream = Stream::Dump {
-            seq,
-            family: x.family,
-            events: <R::Family as Family>::EVENTS,
-            at: 0,
-        };
+        self.open(x, request, <R::Family as Family>::EVENTS).await?;
 
         Ok(Replies {
             client: self,
@@ -105,16 +97,110 @@ impl<T: Transport> Client<T> {
         })
     }
 
+    /// Sends one request exactly as `request` gives it and gives a cursor over
+    /// each message that answers it, with no decoding.
+    ///
+    /// The flags of the request are sent as they are: set `REQUEST` (`0x1`),
+    /// and `ACK` (`0x4`) or `DUMP` (`0x300`), yourself. The client sets the
+    /// length, the sequence number and the port. The attribute bytes go out
+    /// unchanged, also when they are not valid attributes.
+    ///
+    /// The cursor gives each message of the family, also one with an event
+    /// command, then [`RawReply::Ack`] or [`RawReply::Done`] at the end, as
+    /// [`RawReplies::next`] says. A request with neither `ACK` nor `DUMP` that
+    /// the kernel accepts gets no message that marks the end: after its
+    /// replies, `next` waits for a datagram that does not come, and so does a
+    /// drain before the next request. Put a time limit on such a request and
+    /// drop the client after it.
+    ///
+    /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
+    ///
+    /// ```no_run
+    /// use netlinker::{Client, Error, RawReply, RawRequest, Transport};
+    ///
+    /// async fn probe<T: Transport>(client: &mut Client<T>) -> Result<(), Error> {
+    ///     let family = client.family_id("gadget").await?;
+    ///
+    ///     let request = RawRequest {
+    ///         family,
+    ///         command: 4,
+    ///         version: 2,
+    ///         flags: 0x1 | 0x4,
+    ///         attributes: &[5, 0, 1, 0, 7, 0, 0, 0],
+    ///     };
+    ///
+    ///     let mut replies = client.raw(&request).await?;
+    ///
+    ///     while let Some(x) = replies.next().await? {
+    ///         if let RawReply::Message {
+    ///             command,
+    ///             attributes,
+    ///             ..
+    ///         } = x
+    ///         {
+    ///             println!("{command}: {attributes:?}");
+    ///         }
+    ///     }
+    ///
+    ///     Ok(())
+    /// }
+    /// ```
+    pub async fn raw(&mut self, request: &RawRequest<'_>) -> Result<RawReplies<'_, T>, Error> {
+        let x = Command {
+            family: request.family,
+            command: request.command,
+            version: request.version,
+            flags: request.flags,
+        };
+
+        self.open(x, &Verbatim(request.attributes), &[]).await?;
+
+        Ok(RawReplies { client: self })
+    }
+
+    async fn open(
+        &mut self,
+        x: Command,
+        payload: &impl Encode,
+        events: &'static [u8],
+    ) -> Result<(), Error> {
+        let seq = self.send(x, payload).await?;
+
+        self.recv.clear();
+
+        self.stream = Stream::Open {
+            seq,
+            family: x.family,
+            events,
+            at: 0,
+        };
+
+        Ok(())
+    }
+
     async fn command<R: Request>(&mut self, flags: u16) -> Result<Command, Error> {
         Ok(Command {
-            family: self.family(<R::Family as Family>::NAME).await?,
+            family: self.family_id(<R::Family as Family>::NAME).await?,
             command: R::COMMAND,
             version: <R::Family as Family>::VERSION,
             flags,
         })
     }
 
-    async fn family(&mut self, name: &'static str) -> Result<u16, Error> {
+    /// The id of the family `name`, looked up one time and then kept.
+    ///
+    /// A family that the kernel does not have gives [`Error::NoFamily`]; the
+    /// client does not keep that answer, so a later request looks the family
+    /// up again.
+    ///
+    /// ```no_run
+    /// use netlinker::{Client, Error, Transport};
+    ///
+    /// async fn id<T: Transport>(client: &mut Client<T>) -> Result<u16, Error> {
+    ///     client.family_id("nlctrl").await
+    /// }
+    /// ```
+    pub async fn family_id(&mut self, name: &'static str) -> Result<u16, Error> {
         if let Some(x) = self.families.get(name) {
             return Ok(*x);
         }
@@ -179,8 +265,8 @@ impl<T: Transport> Client<T> {
     }
 
     async fn drain(&mut self) -> Result<(), Error> {
-        while let Stream::Dump { .. } = self.stream {
-            match self.record().await {
+        while let Stream::Open { .. } = self.stream {
+            match self.step().await {
                 Ok(_) | Err(Error::Interrupted | Error::Kernel { .. }) => {}
                 Err(e) => return Err(e),
             }
@@ -189,9 +275,9 @@ impl<T: Transport> Client<T> {
         Ok(())
     }
 
-    async fn record(&mut self) -> Result<Option<Range<usize>>, Error> {
+    async fn step(&mut self) -> Result<Option<Step>, Error> {
         loop {
-            let Stream::Dump {
+            let Stream::Open {
                 seq,
                 family,
                 events,
@@ -204,7 +290,7 @@ impl<T: Transport> Client<T> {
             let Some(x) = frame(&self.recv, at) else {
                 self.transport.recv(&mut self.recv).await?;
 
-                self.stream = Stream::Dump {
+                self.stream = Stream::Open {
                     seq,
                     family,
                     events,
@@ -216,7 +302,7 @@ impl<T: Transport> Client<T> {
 
             let next = x.as_ref().map_or(self.recv.len(), |x| x.next);
 
-            self.stream = Stream::Dump {
+            self.stream = Stream::Open {
                 seq,
                 family,
                 events,
@@ -232,14 +318,15 @@ impl<T: Transport> Client<T> {
             let interrupted = x.flags & DUMP_INTR != 0;
 
             let part = match x.kind {
-                DONE | ERROR => {
+                kind @ (DONE | ERROR) => {
                     self.stream = Stream::Idle;
 
                     x.status()?;
 
-                    return match interrupted {
-                        true => Err(Error::Interrupted),
-                        false => Ok(None),
+                    return match (interrupted, kind) {
+                        (true, _) => Err(Error::Interrupted),
+                        (false, DONE) => Ok(Some(Step::Done)),
+                        (false, _) => Ok(Some(Step::Ack)),
                     };
                 }
                 kind if kind != family => return Err(Error::Unexpected { kind }),
@@ -248,7 +335,7 @@ impl<T: Transport> Client<T> {
             };
 
             match part {
-                Part::Record(x) => return Ok(Some(x)),
+                Part::Record(x) => return Ok(Some(Step::Message(x))),
                 Part::Event => {}
             }
         }
@@ -284,7 +371,7 @@ fn acked(
 
         match x.kind {
             ERROR => return x.status().map(|()| true),
-            kind if kind == family && reply.is_none() => *reply = Some(x.attributes()?),
+            kind if kind == family && reply.is_none() => *reply = Some(x.message()?.attributes),
             kind => return Err(Error::Unexpected { kind }),
         }
     }
@@ -302,9 +389,120 @@ pub struct Replies<'c, T, R> {
 impl<T: Transport, R: Dump> Replies<'_, T, R> {
     /// The next reply, or `None` at the end of the dump.
     pub async fn next(&mut self) -> Result<Option<R::Reply<'_>>, Error> {
-        match self.client.record().await? {
-            None => Ok(None),
-            Some(x) => R::Reply::decode(self.client.slice(x)?).map(Some),
+        match self.client.step().await? {
+            None | Some(Step::Ack | Step::Done) => Ok(None),
+            Some(Step::Message(x)) => R::Reply::decode(self.client.slice(x.attributes)?).map(Some),
         }
+    }
+}
+
+enum Step {
+    Message(Message),
+    Ack,
+    Done,
+}
+
+struct Verbatim<'a>(&'a [u8]);
+
+impl Encode for Verbatim<'_> {
+    fn encode(&self, buf: &mut Vec<u8>) -> Result<(), Error> {
+        buf.extend_from_slice(self.0);
+
+        Ok(())
+    }
+}
+
+/// One generic netlink request that [`Client::raw`] sends as it is.
+///
+/// ```no_run
+/// use netlinker::RawRequest;
+///
+/// let dump = RawRequest {
+///     family: 0x10,
+///     command: 3,
+///     version: 2,
+///     flags: 0x1 | 0x300,
+///     attributes: &[],
+/// };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawRequest<'a> {
+    /// The family id, for example from [`Client::family_id`].
+    pub family: u16,
+    /// The generic netlink command.
+    pub command: u8,
+    /// The generic netlink version.
+    pub version: u8,
+    /// The netlink flags, sent as they are.
+    pub flags: u16,
+    /// The attribute bytes after the generic netlink header, sent as they are.
+    pub attributes: &'a [u8],
+}
+
+/// One step of the answer to a [`RawRequest`].
+///
+/// ```no_run
+/// use netlinker::RawReply;
+///
+/// fn ended(x: &RawReply<'_>) -> bool {
+///     matches!(x, RawReply::Ack | RawReply::Done)
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawReply<'a> {
+    /// A message of the family, not decoded. `attributes` borrows from the
+    /// receive buffer of the client until the next step.
+    Message {
+        command: u8,
+        version: u8,
+        attributes: &'a [u8],
+    },
+    /// An error message with status 0: the kernel acknowledged the request.
+    /// It is the last step.
+    Ack,
+    /// The end of a dump with status 0. It is the last step.
+    Done,
+}
+
+/// The answer to a [`RawRequest`], one message at a time. An answer that the
+/// caller leaves is read to its end before the next request.
+pub struct RawReplies<'c, T> {
+    client: &'c mut Client<T>,
+}
+
+impl<T: Transport> RawReplies<'_, T> {
+    /// The next step of the answer, or `None` after its end.
+    ///
+    /// A step that needs a new datagram awaits one receive of the transport, so
+    /// a time limit on one call to `next` limits the wait for one datagram.
+    /// A kernel error, in an error message or at the end of a dump, is
+    /// [`Error::Kernel`] and ends the answer. A message with the interrupted flag
+    /// is [`Error::Interrupted`] at that step, as in [`Replies::next`]. A message
+    /// with another sequence number is skipped.
+    ///
+    /// ```no_run
+    /// use netlinker::{Error, RawReplies, RawReply, Transport};
+    ///
+    /// async fn count<T: Transport>(replies: &mut RawReplies<'_, T>) -> Result<usize, Error> {
+    ///     let mut n = 0;
+    ///
+    ///     while let Some(RawReply::Message { .. }) = replies.next().await? {
+    ///         n += 1;
+    ///     }
+    ///
+    ///     Ok(n)
+    /// }
+    /// ```
+    pub async fn next(&mut self) -> Result<Option<RawReply<'_>>, Error> {
+        Ok(match self.client.step().await? {
+            None => None,
+            Some(Step::Ack) => Some(RawReply::Ack),
+            Some(Step::Done) => Some(RawReply::Done),
+            Some(Step::Message(x)) => Some(RawReply::Message {
+                command: x.command,
+                version: x.version,
+                attributes: self.client.slice(x.attributes)?,
+            }),
+        })
     }
 }
