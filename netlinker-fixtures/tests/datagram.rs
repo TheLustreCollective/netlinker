@@ -397,9 +397,19 @@ fn event(seq: u32, flags: u16) -> Vec<u8> {
     message(GADGET, flags, seq, &[BEGIN, 2, 0, 0])
 }
 
+fn event_with(seq: u32, attrs: &[u8]) -> Vec<u8> {
+    message(
+        GADGET,
+        0,
+        seq,
+        &[[BEGIN, 2, 0, 0].as_slice(), attrs].concat(),
+    )
+}
+
 #[test_case(vec![event(2, 0), [record(2, "a"), record(2, "b"), done(2, 0, 0, None)].concat()] ; "first in its own datagram")]
 #[test_case(vec![[record(2, "a"), event(2, 0), record(2, "b"), done(2, 0, 0, None)].concat()] ; "in the middle")]
 #[test_case(vec![[record(2, "a"), record(2, "b"), event(2, 0), done(2, 0, 0, None)].concat()] ; "before the end")]
+#[test_case(vec![[event_with(2, &raw(9, &name("z"))), record(2, "a"), record(2, "b"), done(2, 0, 0, None)].concat()] ; "with attributes")]
 #[tokio::test]
 async fn a_dump_skips_an_event_message(datagrams: Vec<Vec<u8>>) {
     let mut client = kernel(datagrams);

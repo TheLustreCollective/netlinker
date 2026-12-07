@@ -2,7 +2,7 @@ use crate::{
     Decode, Do, Dump, Encode, Error, Family, Request,
     wire::{
         ACK, CTRL, CTRL_GET_FAMILY, CTRL_VERSION, Command, DONE, DUMP, DUMP_INTR, ERROR, FamilyId,
-        Lookup, REQUEST, frame, request,
+        Lookup, Part, REQUEST, frame, request,
     },
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
@@ -231,27 +231,26 @@ impl<T: Transport> Client<T> {
 
             let interrupted = x.flags & DUMP_INTR != 0;
 
-            let event = x.command().is_some_and(|x| events.contains(&x));
-
-            if x.kind == family && event && !interrupted {
-                continue;
-            }
-
-            return match x.kind {
+            let part = match x.kind {
                 DONE | ERROR => {
                     self.stream = Stream::Idle;
 
                     x.status()?;
 
-                    match interrupted {
+                    return match interrupted {
                         true => Err(Error::Interrupted),
                         false => Ok(None),
-                    }
+                    };
                 }
-                kind if kind != family => Err(Error::Unexpected { kind }),
-                _ if interrupted => Err(Error::Interrupted),
-                _ => x.attributes().map(Some),
+                kind if kind != family => return Err(Error::Unexpected { kind }),
+                _ if interrupted => return Err(Error::Interrupted),
+                _ => x.part(events)?,
             };
+
+            match part {
+                Part::Record(x) => return Ok(Some(x)),
+                Part::Event => {}
+            }
         }
     }
 

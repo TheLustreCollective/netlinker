@@ -145,9 +145,17 @@ fn parse(rest: &[u8]) -> Result<(Header, &[u8]), Error> {
     Ok((x, body))
 }
 
+pub(crate) enum Part {
+    Record(Range<usize>),
+    Event,
+}
+
 impl Frame<'_> {
-    pub(crate) fn command(&self) -> Option<u8> {
-        self.body.first().copied()
+    pub(crate) fn part(&self, events: &[u8]) -> Result<Part, Error> {
+        match self.body.first() {
+            Some(x) if events.contains(x) => Ok(Part::Event),
+            _ => self.attributes().map(Part::Record),
+        }
     }
 
     pub(crate) fn attributes(&self) -> Result<Range<usize>, Error> {

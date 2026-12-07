@@ -348,8 +348,6 @@ impl<'s, X: Extension> Resolved<'s, X> {
         }
 
         for op in self.operations.values() {
-            event(op)?;
-
             self.check_operation(op.spec)?;
         }
 
@@ -416,18 +414,6 @@ impl<'s, X: Extension> Resolved<'s, X> {
             Some(name) => Err(reference(place, "attribute", name)),
             None => Ok(()),
         }
-    }
-}
-
-fn event<X: Extension>(op: &Op<'_, X>) -> Result<(), Error> {
-    let attributes = op.spec.event.as_ref().and_then(|x| x.attributes.as_deref());
-
-    match (op.kind(), attributes) {
-        (Kind::Event, Some([_, ..])) => Err(Error::Unsupported {
-            construct: "an event with attributes",
-            place: format!("operation `{}`", op.spec.name),
-        }),
-        _ => Ok(()),
     }
 }
 
@@ -675,7 +661,7 @@ operations:
 
     #[test_case("{ name: e, doc: E., event: {} }", "Event" ; "an event")]
     #[test_case("{ name: e, doc: E., event: { attributes: [] } }", "Event" ; "an event with an empty list")]
-    #[test_case("{ name: e, doc: E., attribute-set: health, event: { attributes: [ healthy ] } }", "operation `e`: an event with attributes is not supported" ; "an event with attributes")]
+    #[test_case("{ name: e, doc: E., attribute-set: health, event: { attributes: [ healthy ] } }", "Event" ; "an event with attributes")]
     #[test_case("{ name: e, doc: E., event: {}, mcgrp: watch }", "Asynchronous(\"event\")" ; "an event with a multicast group")]
     #[test_case("{ name: e, doc: E., event: {}, notify: a }", "Asynchronous(\"notification\")" ; "an event with a notification")]
     #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", "Asynchronous(\"event\")" ; "an event with a do")]

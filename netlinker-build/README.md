@@ -202,22 +202,21 @@ the location:
 - `bitfield32`, `indexed-array`, and `nest-type-value`
 - `byte-order: little-endian`, and `byte-order` on `uint` or `sint`
 - `multi-attr` flags and recursive nests
-- Notifications (`notify`), events with attributes or with `do`, `dump` or
-  `mcgrp`; `mcast-groups` are parsed into the spec model only
+- Notifications (`notify`), and events with `do`, `dump` or `mcgrp`;
+  `mcast-groups` are parsed into the spec model only
 - Command values above 255, or `value-start` given by name
 
 The parser reads the three generic netlink levels (`genetlink`, `genetlink-c`,
 `genetlink-legacy`); the generator targets plain `genetlink` and refuses the
 constructs above. A `netlink-raw` spec (such as `rtnetlink`) does not parse.
 
-An event operation has `event` with no attributes, and no `do`, `dump`,
-`notify` or `mcgrp`. It is a message that the kernel sends on its own, with its
+An event operation has `event`, and no `do`, `dump`, `notify` or `mcgrp`. It is a message that the kernel sends on its own, with its
 own command number. A dump that can wait sends one as its first message, so
 that the first read returns at once. The generated family lists the command of
 each event operation in `Family::EVENTS`, and a dump skips a message with one
 of these commands. An event operation gives no request or reply type, and
-naming it in `operations(...)` is not an error. An event with attributes is an
-error, because no reader gives them to a caller yet.
+naming it in `operations(...)` is not an error. An event is skipped by the
+readers today; its attributes are not given to a caller yet.
 
 Notifications, other events, and multicast groups aren't supported. When you
 don't pass `operations(...)`, operations with `notify`, and events with `do`,

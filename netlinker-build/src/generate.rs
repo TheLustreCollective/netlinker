@@ -590,7 +590,7 @@ operations:
     #[test_case("      event: {}\n", &["get", "gone"], "ok" ; "a named event")]
     #[test_case("      event: {}\n      mcgrp: watch\n", &["gone"], "operation `gone`: event is not supported" ; "a named event with a multicast group")]
     #[test_case("      event: {}\n      notify: get\n", &["gone"], "operation `gone`: notification is not supported" ; "a named event with a notification")]
-    #[test_case("      event:\n        attributes: [id]\n", &[], "operation `gone`: an event with attributes is not supported" ; "an event with attributes")]
+    #[test_case("      event:\n        attributes: [id]\n", &["get", "gone"], "ok" ; "a named event with attributes")]
     fn an_event_operation_is_accepted_and_each_other_event_is_refused(
         to: &str,
         operations: &[&str],
@@ -602,9 +602,10 @@ operations:
         );
     }
 
-    #[test]
-    fn the_family_gives_the_commands_of_its_event_operations() {
-        let x = generate(GONE, "      event: {}\n", &["get"]).unwrap();
+    #[test_case("      event: {}\n" ; "with no attributes")]
+    #[test_case("      event:\n        attributes: [id]\n" ; "with attributes")]
+    fn the_family_gives_the_command_of_an_event_operation(to: &str) {
+        let x = generate(GONE, to, &["get"]).unwrap();
 
         assert!(x.contains("const EVENTS: &'static [u8] = &[4];"));
     }
