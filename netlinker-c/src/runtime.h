@@ -29,6 +29,14 @@
 
 #define NETLINKER_TEXT 256
 
+#ifndef NETLINKER_BUFFER
+#define NETLINKER_BUFFER 32768
+#endif
+
+#ifndef NETLINKER_CAP_ACK
+#define NETLINKER_CAP_ACK 1
+#endif
+
 /*
  * A parsed string or binary value points into the reply message. It is valid
  * until the function that got the reply returns.
@@ -123,6 +131,16 @@ static inline int netlinker_open(struct netlinker_sock *s)
 		return netlinker_errno(err);
 	}
 
+	nl_socket_disable_msg_peek(s->sk);
+
+	err = nl_socket_set_msg_buf_size(s->sk, NETLINKER_BUFFER);
+
+	if (err < 0) {
+		netlinker_close(s);
+
+		return netlinker_errno(err);
+	}
+
 	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, NETLINK_EXT_ACK, &on, sizeof(on)) < 0 &&
 	    errno != ENOPROTOOPT) {
 		err = -errno;
@@ -131,6 +149,17 @@ static inline int netlinker_open(struct netlinker_sock *s)
 
 		return err;
 	}
+
+#if NETLINKER_CAP_ACK
+	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, NETLINK_CAP_ACK, &on, sizeof(on)) < 0 &&
+	    errno != ENOPROTOOPT) {
+		err = -errno;
+
+		netlinker_close(s);
+
+		return err;
+	}
+#endif
 
 	return 0;
 }

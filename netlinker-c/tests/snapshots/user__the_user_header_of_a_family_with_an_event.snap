@@ -1,0 +1,145 @@
+---
+source: netlinker-c/tests/user.rs
+expression: "configure().generate(&source, Output::User).unwrap()"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/watch.yaml by netlinker-c. Do not edit. */
+
+#ifndef _WATCH_NL_USER_H
+#define _WATCH_NL_USER_H
+
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <linux/netlink.h>
+#include <netlink/attr.h>
+#include <netlink/msg.h>
+
+#include <linux/watch.h>
+#include <netlinker.h>
+
+struct watch_nl_get_do_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	uint32_t id;
+};
+
+static inline int watch_nl_get_do_put(struct nl_msg *m, const struct watch_nl_get_do_req *req)
+{
+	if (req->present.id && netlinker_put(m, WATCH_A_ITEM_ID, &req->id, sizeof(req->id)) < 0)
+		return -EMSGSIZE;
+
+	return 0;
+}
+
+struct watch_nl_item {
+	struct {
+		unsigned int id : 1;
+		unsigned int name : 1;
+	} present;
+	uint32_t id;
+	const char *name;
+};
+
+static inline int watch_nl_item_attr(const struct nlattr *a, int rest, void *arg)
+{
+	struct watch_nl_item *x = arg;
+
+	(void)rest;
+
+	switch (nla_type(a)) {
+	case WATCH_A_ITEM_ID:
+		x->present.id = 1;
+
+		return netlinker_fixed(a, &x->id, sizeof(x->id)) < 0 ? -EPROTO : 0;
+	case WATCH_A_ITEM_NAME:
+		x->present.name = 1;
+
+		return netlinker_string(a, &x->name) < 0 ? -EPROTO : 0;
+	default:
+		return -EPROTO;
+	}
+}
+
+static inline int watch_nl_item_parse(const struct nlmsghdr *h, struct watch_nl_item *x)
+{
+	memset(x, 0, sizeof(*x));
+
+	return netlinker_parse(h, watch_nl_item_attr, x);
+}
+
+static inline int watch_nl_item_parse_nest(const struct nlattr *nest, struct watch_nl_item *x)
+{
+	memset(x, 0, sizeof(*x));
+
+	return netlinker_parse_nest(nest, watch_nl_item_attr, x);
+}
+
+static inline int watch_nl_event(struct nlmsghdr *h, void *arg)
+{
+	const struct genlmsghdr *g = nlmsg_data(h);
+
+	(void)arg;
+
+	if (nlmsg_datalen(h) < (int)GENL_HDRLEN)
+		return -EPROTO;
+
+	switch (g->cmd) {
+	case WATCH_CMD_BEGIN:
+		return 0;
+	default:
+		return -EPROTO;
+	}
+}
+
+typedef int watch_nl_get_fn(const struct watch_nl_item *x, void *arg);
+
+struct watch_nl_get_call {
+	watch_nl_get_fn *fn;
+	void *arg;
+};
+
+static inline int watch_nl_get_each(struct nlmsghdr *h, void *arg)
+{
+	const struct watch_nl_get_call *call = arg;
+	struct watch_nl_item x;
+
+	if (watch_nl_event(h, NULL) == 0)
+		return 0;
+
+	if (watch_nl_item_parse(h, &x) < 0)
+		return -EPROTO;
+
+	return call->fn(&x, call->arg);
+}
+
+static inline int watch_nl_get_do(struct netlinker_sock *s, int family, const struct watch_nl_get_do_req *req, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
+{
+	struct watch_nl_get_call call = { fn, arg };
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, 0);
+
+	if (m && watch_nl_get_do_put(m, req) < 0)
+		return netlinker_drop(m, e);
+
+	return netlinker_request(s, m, watch_nl_get_each, &call, e);
+}
+
+static inline int watch_nl_get_dump(struct netlinker_sock *s, int family, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
+{
+	struct watch_nl_get_call call = { fn, arg };
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_DUMP);
+
+	return netlinker_request(s, m, watch_nl_get_each, &call, e);
+}
+
+static inline int watch_nl_scan_dump(struct netlinker_sock *s, int family, struct netlinker_error *e)
+{
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_SCAN, WATCH_FAMILY_VERSION, NLM_F_DUMP);
+
+	return netlinker_request(s, m, watch_nl_event, NULL, e);
+}
+
+#endif /* _WATCH_NL_USER_H */

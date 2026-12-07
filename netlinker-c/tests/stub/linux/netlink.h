@@ -40,6 +40,7 @@ struct nlattr {
 
 #define NLA_F_NESTED (1 << 15)
 
+#define NETLINK_CAP_ACK 10
 #define NETLINK_EXT_ACK 11
 
 enum {

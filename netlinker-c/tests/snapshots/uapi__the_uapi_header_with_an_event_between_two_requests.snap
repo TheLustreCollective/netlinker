@@ -1,0 +1,31 @@
+---
+source: netlinker-c/tests/uapi.rs
+expression: x
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/sample.yaml by netlinker-c. Do not edit. */
+
+#ifndef _UAPI_LINUX_WATCH_H
+#define _UAPI_LINUX_WATCH_H
+
+#define WATCH_FAMILY_NAME	"watch"
+#define WATCH_FAMILY_VERSION	1
+
+enum {
+	WATCH_A_ITEM_ID = 1,
+	WATCH_A_ITEM_NAME,
+
+	__WATCH_A_ITEM_MAX,
+	WATCH_A_ITEM_MAX = (__WATCH_A_ITEM_MAX - 1)
+};
+
+enum {
+	WATCH_CMD_GET = 1,
+	WATCH_CMD_BEGIN,
+	WATCH_CMD_SCAN,
+
+	__WATCH_CMD_MAX,
+	WATCH_CMD_MAX = (__WATCH_CMD_MAX - 1)
+};
+
+#endif /* _UAPI_LINUX_WATCH_H */

@@ -78,3 +78,6 @@ operations:
       do:
         request:
           attributes: [id, mode, online, port, size, delta, addr, alias, link]
+    - name: begin
+      doc: Opens a dump that waits for its first record.
+      event: {}

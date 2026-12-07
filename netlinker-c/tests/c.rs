@@ -789,6 +789,7 @@ struct Operation {
     reply: Vec<Index>,
     admin: bool,
     repeat: bool,
+    event: Option<Vec<Index>>,
 }
 
 fn operations() -> impl Strategy<Value = Vec<Operation>> {
@@ -814,9 +815,10 @@ fn operations() -> impl Strategy<Value = Vec<Operation>> {
         vec(any::<Index>(), 0..3),
         any::<bool>(),
         prop::bool::weighted(0.05),
+        option::weighted(0.2, vec(any::<Index>(), 0..3)),
     )
         .prop_map(
-            |(name, doc, set, r#do, dump, reply, admin, repeat)| Operation {
+            |(name, doc, set, r#do, dump, reply, admin, repeat, event)| Operation {
                 name,
                 doc,
                 set,
@@ -825,6 +827,7 @@ fn operations() -> impl Strategy<Value = Vec<Operation>> {
                 reply,
                 admin,
                 repeat,
+                event,
             },
         );
 
@@ -907,6 +910,7 @@ impl Spec {
     fn hooks(&self) -> Vec<&'static str> {
         self.operations
             .iter()
+            .filter(|x| x.event.is_none())
             .filter_map(|x| x.dump.as_ref())
             .flat_map(|x| [x.pre, x.post])
             .flatten()
@@ -980,6 +984,14 @@ impl Spec {
             "reply: {{ attributes: [ {} ] }}",
             attributes(set, &x.reply, x.repeat)
         );
+
+        if let Some(event) = &x.event {
+            return text
+                + &format!(
+                    "      event: {{ attributes: [ {} ] }}\n",
+                    attributes(set, event, x.repeat)
+                );
+        }
 
         if let Some(request) = &x.r#do {
             text += &format!(

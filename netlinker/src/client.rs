@@ -2,7 +2,7 @@ use crate::{
     Decode, Do, Dump, Encode, Error, Family, Request,
     wire::{
         ACK, CTRL, CTRL_GET_FAMILY, CTRL_VERSION, Command, DONE, DUMP, DUMP_INTR, ERROR, FamilyId,
-        Lookup, REQUEST, frame, request,
+        Lookup, Part, REQUEST, frame, request,
     },
 };
 use std::{collections::BTreeMap, marker::PhantomData, ops::Range};
@@ -23,7 +23,12 @@ pub trait Transport {
 
 enum Stream {
     Idle,
-    Dump { seq: u32, family: u16, at: usize },
+    Dump {
+        seq: u32,
+        family: u16,
+        events: &'static [u8],
+        at: usize,
+    },
 }
 
 /// A generic netlink client over a [`Transport`]. It looks up each family id once
@@ -90,6 +95,7 @@ impl<T: Transport> Client<T> {
         self.stream = Stream::Dump {
             seq,
             family: x.family,
+            events: <R::Family as Family>::EVENTS,
             at: 0,
         };
 
@@ -185,14 +191,25 @@ impl<T: Transport> Client<T> {
 
     async fn record(&mut self) -> Result<Option<Range<usize>>, Error> {
         loop {
-            let Stream::Dump { seq, family, at } = self.stream else {
+            let Stream::Dump {
+                seq,
+                family,
+                events,
+                at,
+            } = self.stream
+            else {
                 return Ok(None);
             };
 
             let Some(x) = frame(&self.recv, at) else {
                 self.transport.recv(&mut self.recv).await?;
 
-                self.stream = Stream::Dump { seq, family, at: 0 };
+                self.stream = Stream::Dump {
+                    seq,
+                    family,
+                    events,
+                    at: 0,
+                };
 
                 continue;
             };
@@ -202,6 +219,7 @@ impl<T: Transport> Client<T> {
             self.stream = Stream::Dump {
                 seq,
                 family,
+                events,
                 at: next,
             };
 
@@ -213,21 +231,26 @@ impl<T: Transport> Client<T> {
 
             let interrupted = x.flags & DUMP_INTR != 0;
 
-            return match x.kind {
+            let part = match x.kind {
                 DONE | ERROR => {
                     self.stream = Stream::Idle;
 
                     x.status()?;
 
-                    match interrupted {
+                    return match interrupted {
                         true => Err(Error::Interrupted),
                         false => Ok(None),
-                    }
+                    };
                 }
-                kind if kind != family => Err(Error::Unexpected { kind }),
-                _ if interrupted => Err(Error::Interrupted),
-                _ => x.attributes().map(Some),
+                kind if kind != family => return Err(Error::Unexpected { kind }),
+                _ if interrupted => return Err(Error::Interrupted),
+                _ => x.part(events)?,
             };
+
+            match part {
+                Part::Record(x) => return Ok(Some(x)),
+                Part::Event => {}
+            }
         }
     }
 

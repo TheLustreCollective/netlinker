@@ -3,6 +3,10 @@ use crate::{Attrs, Error};
 pub trait Family {
     const NAME: &'static str;
     const VERSION: u8;
+
+    /// The commands of the event operations of the family. A dump skips a
+    /// message with one of these commands.
+    const EVENTS: &'static [u8] = &[];
 }
 
 pub trait Decode<'a>: Sized {

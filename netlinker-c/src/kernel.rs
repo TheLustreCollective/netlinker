@@ -10,7 +10,10 @@ use crate::{
 };
 use genco::{lang::c, prelude::*};
 use handler::{Dump, Handler, Handlers};
-use netlinker_build::spec::{DontValidate, OpFlag, Operation, Strict};
+use netlinker_build::{
+    resolve::Kind,
+    spec::{DontValidate, OpFlag, Operation, Strict},
+};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
@@ -288,11 +291,10 @@ fn macros(x: &Family<'_>) -> Result<[Ident; 2], Error> {
 
 fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
     let entries = x
-        .spec()
-        .operations
-        .list
-        .iter()
-        .filter_map(|op| entry(x, guards, op).transpose())
+        .resolved
+        .operations()
+        .filter(|op| op.kind() != Kind::Event)
+        .filter_map(|op| entry(x, guards, op.spec).transpose())
         .collect::<Result<Vec<_>, Error>>()?;
 
     match entries.is_empty() {

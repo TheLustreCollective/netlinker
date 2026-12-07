@@ -61,3 +61,29 @@ fn the_kernel_include_prefix_does_not_change_the_uapi_guard() {
 
     assert!(text.lines().any(|l| l == "#ifndef _UAPI_LINUX_RELAY_H"));
 }
+
+#[test]
+fn the_family_header_has_no_entry_for_an_event() {
+    let source =
+        Source::parse("specs/watch.yaml", include_str!("event.yaml")).expect("a valid spec");
+
+    assert_snapshot!(configure().generate(&source, Output::Family).unwrap());
+}
+
+#[test]
+fn the_family_header_of_an_event_with_a_multicast_group_is_the_header_of_the_event() {
+    let header = |text: &str| {
+        configure()
+            .generate(
+                &Source::parse("specs/watch.yaml", text).expect("a valid spec"),
+                Output::Family,
+            )
+            .unwrap()
+    };
+
+    let event = include_str!("event.yaml");
+
+    let grouped = event.replacen("      event:\n", "      mcgrp: watch\n      event:\n", 1);
+
+    assert_eq!(header(&grouped), header(event));
+}

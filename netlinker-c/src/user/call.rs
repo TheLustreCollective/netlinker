@@ -24,6 +24,7 @@ struct Invoke {
 }
 
 pub(super) struct Call {
+    event: Option<Ident>,
     command: Ident,
     version: Ident,
     reader: Option<Reader>,
@@ -34,6 +35,7 @@ impl Call {
     pub(super) fn new<'r>(
         x: &Family<'_>,
         op: &Operation<Strict>,
+        event: Option<&Ident>,
         request: impl Fn(Mode) -> Option<&'r Request>,
     ) -> Result<Self, Error> {
         let place = || Place::Operation(op.name.clone());
@@ -68,6 +70,7 @@ impl Call {
         };
 
         Ok(Self {
+            event: event.cloned(),
             command: x.commands().name(place(), &op.name)?,
             version: Ident::new(place(), format!("{}_FAMILY_VERSION", x.upper()))?,
             reader,
@@ -82,9 +85,10 @@ impl Call {
     fn invoke(&self, x: &Invoke) -> c::Tokens {
         let reader = self.reader.as_ref().filter(|_| x.reads);
 
-        let target = match reader {
-            Some(r) => quote!($(&r.each), &call),
-            None => quote!(NULL, NULL),
+        let target = match (reader, x.mode, &self.event) {
+            (Some(r), _, _) => quote!($(&r.each), &call),
+            (None, Mode::Dump, Some(event)) => quote!($event, NULL),
+            (None, _, _) => quote!(NULL, NULL),
         };
 
         let flags = match x.mode {
@@ -124,6 +128,11 @@ impl Call {
                 {
                     const struct $(&r.tag) *call = arg;
                     struct $(&r.reply) x;
+                    $(if let Some(event) = &self.event {
+                        $['\n']
+                        if ($event(h, NULL) == 0)
+                            return 0;
+                    })
 
                     if ($(&r.parse)(h, &x) < 0)
                         return -EPROTO;

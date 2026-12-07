@@ -2,7 +2,8 @@ use insta::assert_snapshot;
 use netlinker_c::{Output, Source, configure};
 use std::{fs, path::PathBuf, process::Command};
 
-const GENL_HEADER: [u8; 4] = [1, 1, 0, 0];
+const GET: u8 = 1;
+const BEGIN: u8 = 2;
 
 fn libnl() -> Vec<String> {
     let x = Command::new("pkg-config")
@@ -17,25 +18,37 @@ fn libnl() -> Vec<String> {
         .collect()
 }
 
-fn run(family: &str, spec: &str, files: &[(&str, String)]) -> String {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("linux-{family}"));
+fn headers(family: &str, spec: &str) -> [(String, String); 2] {
     let source = Source::parse(format!("specs/{family}.yaml"), spec).expect("a valid spec");
     let header = |x| configure().generate(&source, x).expect("a header");
 
-    let generated = [
-        (
-            "netlinker.h".to_owned(),
-            configure().runtime().expect("a runtime header"),
-        ),
+    [
         (format!("linux/{family}.h"), header(Output::Uapi)),
         (format!("{family}.h"), header(Output::User)),
-    ];
+    ]
+}
 
-    for (name, text) in generated.into_iter().chain(
-        files
-            .iter()
-            .map(|(name, text)| ((*name).to_owned(), text.clone())),
-    ) {
+fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)]) -> String {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("linux-{name}"));
+
+    let runtime = (
+        "netlinker.h".to_owned(),
+        configure().runtime().expect("a runtime header"),
+    );
+
+    for (name, text) in [runtime]
+        .into_iter()
+        .chain(
+            families
+                .iter()
+                .flat_map(|(family, spec)| headers(family, spec)),
+        )
+        .chain(
+            files
+                .iter()
+                .map(|(name, text)| ((*name).to_owned(), text.clone())),
+        )
+    {
         let path = dir.join(name);
 
         fs::create_dir_all(path.parent().expect("a file in the scratch directory"))
@@ -95,8 +108,20 @@ fn message(body: &[u8]) -> Vec<u8> {
     .concat()
 }
 
+fn command(command: u8, attributes: &[Vec<u8>]) -> Vec<u8> {
+    message(&[vec![command, 1, 0, 0], attributes.concat()].concat())
+}
+
 fn reply(attributes: &[Vec<u8>]) -> Vec<u8> {
-    message(&[GENL_HEADER.to_vec(), attributes.concat()].concat())
+    command(GET, attributes)
+}
+
+fn item(id: u32) -> Vec<u8> {
+    command(GET, &[attribute(1, &id.to_ne_bytes())])
+}
+
+fn begin() -> Vec<u8> {
+    command(BEGIN, &[attribute(1, &7_u32.to_ne_bytes())])
 }
 
 fn cases() -> Vec<(&'static str, Vec<u8>)> {
@@ -197,11 +222,39 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-fn c_cases() -> String {
-    let (arrays, rows): (Vec<_>, Vec<_>) = cases()
+fn gets() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("a reply reader gets an event message", begin()),
+        (
+            "a record, an event, a record",
+            [item(1), begin(), item(2)].concat(),
+        ),
+        (
+            "a short generic header with the command of an event",
+            message(&[BEGIN, 1]),
+        ),
+        ("the body of an event with the command of a record", item(7)),
+    ]
+}
+
+fn scans() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        (
+            "a dump with no reply attributes gets an event message",
+            command(BEGIN, &[]),
+        ),
+        (
+            "a dump with no reply attributes gets a short generic header",
+            message(&[BEGIN, 1]),
+        ),
+    ]
+}
+
+fn table(name: &str, cases: Vec<(&str, Vec<u8>)>) -> String {
+    let (arrays, rows): (Vec<_>, Vec<_>) = cases
         .into_iter()
         .enumerate()
-        .map(|(i, (name, bytes))| {
+        .map(|(i, (case, bytes))| {
             let bytes = bytes
                 .iter()
                 .map(|x| format!("{x:#04x}"))
@@ -209,17 +262,25 @@ fn c_cases() -> String {
                 .join(", ");
 
             (
-                format!("static const unsigned char case_{i}[] = {{ {bytes} }};\n"),
-                format!("\t{{ \"{name}\", case_{i}, sizeof(case_{i}) }},\n"),
+                format!("static const unsigned char {name}_{i}[] = {{ {bytes} }};\n"),
+                format!("\t{{ \"{case}\", {name}_{i}, sizeof({name}_{i}) }},\n"),
             )
         })
         .unzip();
 
     format!(
-        "struct wire {{\n\tconst char *name;\n\tconst unsigned char *data;\n\tsize_t len;\n}};\n\n\
-         {}\nstatic const struct wire cases[] = {{\n{}}};\n",
+        "{}\nstatic const struct wire {name}[] = {{\n{}}};\n\n",
         arrays.concat(),
         rows.concat()
+    )
+}
+
+fn c_cases() -> String {
+    format!(
+        "struct wire {{\n\tconst char *name;\n\tconst unsigned char *data;\n\tsize_t len;\n}};\n\n{}{}{}",
+        table("cases", cases()),
+        table("get_cases", gets()),
+        table("scan_cases", scans())
     )
 }
 
@@ -228,7 +289,10 @@ fn c_cases() -> String {
 fn the_generated_reader_reads_hand_made_messages_with_libnl3() {
     let output = run(
         "reader",
-        include_str!("reader.yaml"),
+        &[
+            ("reader", include_str!("reader.yaml")),
+            ("watch", include_str!("event.yaml")),
+        ],
         &[
             ("cases.h", c_cases()),
             ("main.c", include_str!("drivers/wire.c").to_owned()),
@@ -243,7 +307,7 @@ fn the_generated_reader_reads_hand_made_messages_with_libnl3() {
 fn the_generated_reader_reads_the_control_family_of_the_kernel() {
     let output = run(
         "nlctrl",
-        include_str!("nlctrl.yaml"),
+        &[("nlctrl", include_str!("nlctrl.yaml"))],
         &[("main.c", include_str!("drivers/nlctrl.c").to_owned())],
     );
 

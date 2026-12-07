@@ -87,3 +87,18 @@ round trip:
   tags: 8
   tags: 9
 a value larger than the message: EMSGSIZE
+a reply reader gets an event message:
+  records: 0
+a record, an event, a record:
+  record id: 1
+  record id: 2
+  records: 2
+a short generic header with the command of an event:
+  EPROTO
+the body of an event with the command of a record:
+  record id: 7
+  records: 1
+a dump with no reply attributes gets an event message:
+  records: 0
+a dump with no reply attributes gets a short generic header:
+  EPROTO

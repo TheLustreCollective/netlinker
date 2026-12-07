@@ -149,6 +149,13 @@ generation fails.
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
 
+An event operation has `event`, and no `do`, `dump` or `notify`. It
+has its entry in the command enum of the uAPI header, but no policy, no handler
+prototype and no entry in the operation table. Kernel code sends it by hand
+with the generated command name, for example as the first message of a dump
+that can wait, so that the first read of the reader returns at once. The
+family header does not use the `mcgrp` of an event operation.
+
 Your hand-written kernel `.c` file still handles:
 
 - Filling replies
@@ -156,9 +163,10 @@ Your hand-written kernel `.c` file still handles:
 - Implementing each handler plus any `pre`/`post` hooks
 - Registering and unregistering `<family>_nl_family`
 
-The family header rejects specs that use `pre`/`post` on `do`, `config-cond`,
-`kernel-family.sock-priv`, `notify`/`event`, `mcgrp`, `mcast-groups`, or have
-no `do`/`dump` operations at all (other outputs still allow those keys). It
+The family header rejects specs that use `pre`/`post` on `do`, `config-cond`
+(not on an event operation, which has no entry),
+`kernel-family.sock-priv`, `notify`, `event` together with `do` or `dump`,
+`mcgrp` on an operation that is not an event operation, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
 also rejects `pre`/`post` names that collide with symbols generated in the
 family or uAPI header (include guards, policies, handlers, family/ops records,
 uAPI macros, and enum constants). Multiple operations can share the same `pre`
@@ -220,7 +228,7 @@ return `0` or a negative errno:
 - Parsing is strict: unknown attributes, wrong lengths, non-NUL-terminated
   strings, or out-of-range values return `-EPROTO`. `pad` and `unused` are
   skipped. Duplicate non-`multi-attr` attributes keep the last value. The
-  reply's command byte is not checked.
+  reply's command byte is not checked, apart from the event skip below.
 - On kernel errors, `e->code` holds the errno, `e->text` holds the extack
   message (with `e->cut` set if truncated), and `e->offset` holds the offending
   attribute offset when `e->has_offset` is set.
@@ -244,7 +252,15 @@ int err = family < 0 ? family : tiny_nl_get_dump(&s, family, show, NULL, &e);
 netlinker_close(&s);
 ```
 
-The user header rejects `mcast-groups`, operations with `notify`/`event`/`mcgrp`,
+When the family has event operations, the user header has
+`<family>_nl_event`, and each reader of a reply skips a message whose command is
+an event operation: `fn` is not called for it and the read goes on. A dump
+with no reply attributes also skips it. An event is skipped by the readers
+today; its attributes are not given to a caller yet. A family with no event
+operation gets no such code.
+
+The user header rejects `mcast-groups`, operations with `notify` or `mcgrp`,
+events with `do` or `dump`,
 `sub-type` attributes, `multi-attr` flags, request nests without
 `nested-attributes`, reply sets containing only `pad`/`unused`, and attribute
 names that turn into a C keyword or `present` (after replacing `-` with `_`).
@@ -262,6 +278,25 @@ resolving family IDs by name, the request loop, and attribute helpers. Extended
 acks are enabled, libnl3's sequence and port checks stay on, and it only uses
 APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
 (`pkg-config --libs libnl-genl-3.0`).
+
+The reader reads each datagram one time. `netlinker_open` turns off the
+look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
+receive buffer of `NETLINKER_BUFFER` bytes with `nl_socket_set_msg_buf_size`.
+The default is 32768: the kernel sizes each datagram of a dump from the largest
+buffer that the reader gave, up to 32 KiB, so a larger buffer gains nothing for
+a dump. A single (`do`) reply has the size that its kernel handler chose, and a
+reply that is larger than the buffer is an error (`-EIO`), not a silent cut. If
+a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
+value before the runtime header is included. A datagram of 0 bytes is removed
+and the read goes on.
+
+`netlinker_open` also asks the kernel for capped error messages
+(`NETLINK_CAP_ACK`): an error message then holds only the header of the failed
+request, not the whole request, so a large failed request does not overflow
+the buffer and hide its error. Define `NETLINKER_CAP_ACK` to `0` before the
+runtime header is included to turn this off; then each error message holds a
+copy of the whole request, and an error to a request larger than the buffer is
+`-EIO`.
 
 ## Spec validation and limits
 

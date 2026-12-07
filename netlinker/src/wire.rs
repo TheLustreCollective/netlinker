@@ -145,7 +145,21 @@ fn parse(rest: &[u8]) -> Result<(Header, &[u8]), Error> {
     Ok((x, body))
 }
 
+pub(crate) enum Part {
+    Record(Range<usize>),
+    Event,
+}
+
 impl Frame<'_> {
+    pub(crate) fn part(&self, events: &[u8]) -> Result<Part, Error> {
+        let attributes = self.attributes()?;
+
+        Ok(match self.body.first() {
+            Some(x) if events.contains(x) => Part::Event,
+            _ => Part::Record(attributes),
+        })
+    }
+
     pub(crate) fn attributes(&self) -> Result<Range<usize>, Error> {
         match self.body.len() {
             x if x < GENL_HEADER => Err(Error::Truncated {

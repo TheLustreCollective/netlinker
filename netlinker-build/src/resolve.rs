@@ -35,6 +35,25 @@ pub struct Op<'s, X: Extension> {
     pub reply: Option<u16>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Call,
+    Event,
+    Notification,
+}
+
+impl<X: Extension> Op<'_, X> {
+    pub const fn kind(&self) -> Kind {
+        let request = self.spec.r#do.is_some() || self.spec.dump.is_some();
+
+        match (&self.spec.notify, request, &self.spec.event) {
+            (Some(_), _, _) => Kind::Notification,
+            (None, true, _) | (None, false, None) => Kind::Call,
+            (None, false, Some(_)) => Kind::Event,
+        }
+    }
+}
+
 fn reference(place: String, kind: &'static str, name: &str) -> Error {
     Error::Reference {
         place,
@@ -512,7 +531,11 @@ fn directional<X: Extension>(list: &[Operation<X>]) -> Result<OrderMap<&str, Op<
 
 #[cfg(test)]
 mod tests {
-    use crate::{Error, resolve::Resolved, spec::Spec};
+    use crate::{
+        Error,
+        resolve::{Kind, Op, Resolved},
+        spec::{Spec, Strict},
+    };
     use test_case::test_case;
 
     const SETS: &str = r#"
@@ -637,6 +660,30 @@ operations:
         );
     }
 
+    fn with_operation_e<T>(op: &str, f: impl Fn(&Op<'_, Strict>) -> T) -> T {
+        let x = spec(&SETS.replacen("    - { name: c, doc: C. }\n", &format!("    - {op}\n"), 1));
+
+        f(Resolved::new(&x).unwrap().operation("e").unwrap())
+    }
+
+    #[test_case("{ name: e, doc: E., do: { request: {} } }", Kind::Call ; "a do")]
+    #[test_case("{ name: e, doc: E., do: { request: {} }, mcgrp: watch }", Kind::Call ; "a do with a multicast group")]
+    #[test_case("{ name: e, doc: E., event: {} }", Kind::Event ; "an event")]
+    #[test_case("{ name: e, doc: E., event: { attributes: [] } }", Kind::Event ; "an event with an empty list")]
+    #[test_case("{ name: e, doc: E., attribute-set: health, event: { attributes: [ healthy ] } }", Kind::Event ; "an event with attributes")]
+    #[test_case("{ name: e, doc: E., event: {}, mcgrp: watch }", Kind::Event ; "an event with a multicast group")]
+    #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", Kind::Call ; "an event with a do")]
+    #[test_case("{ name: e, doc: E., event: {}, dump: { request: {} } }", Kind::Call ; "an event with a dump")]
+    #[test_case("{ name: e, doc: E., event: {}, notify: a }", Kind::Notification ; "an event with a notification")]
+    #[test_case("{ name: e, doc: E., notify: a, do: { request: {} } }", Kind::Notification ; "a notification with a do")]
+    #[test_case("{ name: e, doc: E., notify: a }", Kind::Notification ; "a notification")]
+    #[test_case("{ name: e, doc: E., dump: { request: {} } }", Kind::Call ; "a dump")]
+    #[test_case("{ name: e, doc: E., notify: a, dump: { request: {} } }", Kind::Notification ; "a notification with a dump")]
+    #[test_case("{ name: e, doc: E. }", Kind::Call ; "none of do, dump, notify and event")]
+    fn notify_then_a_request_then_event_gives_the_kind_of_an_operation(op: &str, kind: Kind) {
+        assert_eq!(with_operation_e(op, |x| x.kind()), kind);
+    }
+
     #[test]
     fn unified_operations_count_from_1_and_restart_at_a_value() {
         let x = spec(SETS);
@@ -690,6 +737,30 @@ operations:
                 (Some(5), Some(7)),
             ]
         );
+    }
+
+    #[test]
+    fn a_directional_event_takes_its_number_from_the_reply_side() {
+        let x = spec(
+            r#"
+name: sample
+doc: A sample family.
+attribute-sets: []
+operations:
+  enum-model: directional
+  list:
+    - { name: get, doc: G., do: { request: {}, reply: {} } }
+    - { name: set, doc: S., do: { request: {} } }
+    - { name: begin, doc: B., event: {} }
+"#,
+        );
+
+        let begin = Resolved::new(&x)
+            .unwrap()
+            .operation("begin")
+            .map(|x| (x.request, x.reply));
+
+        assert_eq!(begin, Some((None, Some(2))));
     }
 
     #[test_case("unified", "[{ name: a, doc: A., value: 65535 }, { name: b, doc: B. }]", "operations: operation `b` has no value and comes after the largest value, 65535" ; "an operation after 65535")]

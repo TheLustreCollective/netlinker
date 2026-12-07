@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include <reader.h>
+#include <watch.h>
 
 #include "cases.h"
 
@@ -270,6 +271,64 @@ static void round_trip(void)
 	nlmsg_free(m);
 }
 
+static int record(const struct watch_nl_item *x, void *arg)
+{
+	unsigned int *count = arg;
+
+	*count += 1;
+
+	if (x->present.id)
+		printf("  record id: %" PRIu32 "\n", x->id);
+
+	return 0;
+}
+
+static int walk(const struct wire *w, int (*each)(struct nlmsghdr *, void *), void *arg)
+{
+	static uint32_t buffer[1024];
+	struct nlmsghdr *h = (struct nlmsghdr *)(void *)buffer;
+	int rest = (int)w->len;
+	int err = 0;
+
+	memcpy(buffer, w->data, w->len);
+
+	while (err >= 0 && nlmsg_ok(h, rest)) {
+		err = each(h, arg);
+		h = nlmsg_next(h, &rest);
+	}
+
+	return err;
+}
+
+static void end(int err, unsigned int count)
+{
+	if (err < 0)
+		printf("  %s\n", error(err));
+	else
+		printf("  records: %u\n", count);
+}
+
+static void events(void)
+{
+	for (size_t i = 0; i < sizeof(get_cases) / sizeof(get_cases[0]); i++) {
+		unsigned int count = 0;
+		struct watch_nl_get_call call = { record, &count };
+		int err;
+
+		printf("%s:\n", get_cases[i].name);
+		err = walk(&get_cases[i], watch_nl_get_each, &call);
+		end(err, count);
+	}
+
+	for (size_t i = 0; i < sizeof(scan_cases) / sizeof(scan_cases[0]); i++) {
+		int err;
+
+		printf("%s:\n", scan_cases[i].name);
+		err = walk(&scan_cases[i], watch_nl_event, NULL);
+		end(err, 0);
+	}
+}
+
 int main(void)
 {
 	static uint32_t buffer[1024];
@@ -280,6 +339,7 @@ int main(void)
 	}
 
 	round_trip();
+	events();
 
 	return 0;
 }

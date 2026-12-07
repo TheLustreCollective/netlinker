@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "libc",
  "netlink-sys",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-bench"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "hotpath",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-build"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "insta",
  "ordermap",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-c"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "genco",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-examples"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "netlinker",
  "netlinker-build",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-fixtures"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "libc",
  "netlink-sys",
@@ -919,9 +919,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
