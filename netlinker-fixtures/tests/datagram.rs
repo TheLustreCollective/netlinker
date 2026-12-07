@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, Replies};
+use netlinker::{Client, Error, Place, Replies};
 use netlinker_fixtures::{
     beacon::FlashRequest,
     datagram::{
@@ -16,6 +16,7 @@ const GADGET: u16 = 0x20;
 const BEACON: u16 = 0x21;
 const ENOENT: i32 = 2;
 const EINVAL: i32 = 22;
+const EPERM: i32 = 1;
 
 fn set() -> SetRequest<'static> {
     SetRequest::from(&device())
@@ -304,6 +305,7 @@ async fn a_kernel_error_carries_its_errno_and_its_text_when_it_came(
         Err(Error::Kernel {
             errno: EINVAL,
             message: message.map(str::to_owned),
+            place: Place::ErrorMessage,
         })
     );
 }
@@ -342,6 +344,7 @@ async fn a_dump_that_ends_with_a_negative_status_is_a_kernel_error() {
         Err(Error::Kernel {
             errno: EINVAL,
             message: Some("bad filter".to_owned()),
+            place: Place::DumpEnd,
         })
     );
 }
@@ -355,8 +358,67 @@ async fn an_error_message_ends_a_dump() {
         Err(Error::Kernel {
             errno: EINVAL,
             message: None,
+            place: Place::ErrorMessage,
         })
     );
+}
+
+#[tokio::test]
+async fn an_error_at_the_end_of_a_dump_in_a_do_is_unexpected() {
+    let mut client = kernel([done(2, -EINVAL, 0, None)]);
+
+    assert_eq!(
+        client.call(&set()).await,
+        Err(Error::Unexpected { kind: DONE })
+    );
+}
+
+fn lookup_answer(datagram: Vec<u8>) -> Client<Wire> {
+    Client::new(Wire {
+        incoming: [datagram].into(),
+        sent: vec![],
+    })
+}
+
+#[tokio::test]
+async fn a_lookup_refused_in_an_error_message_is_a_kernel_error_there() {
+    let mut client = lookup_answer(error(1, EPERM, 0, None));
+
+    assert_eq!(
+        client.family_id("gadget").await,
+        Err(Error::Kernel {
+            errno: EPERM,
+            message: None,
+            place: Place::ErrorMessage,
+        })
+    );
+}
+
+#[tokio::test]
+async fn an_enoent_at_the_end_of_a_dump_in_a_lookup_is_unexpected_not_no_family() {
+    let mut client = lookup_answer(done(1, -ENOENT, 0, None));
+
+    assert_eq!(
+        client.family_id("gadget").await,
+        Err(Error::Unexpected { kind: DONE })
+    );
+}
+
+#[test_case(done(2, -EINVAL, ACK_TLVS, Some("bad filter")) ; "at the end of the dump")]
+#[test_case(error(2, EINVAL, 0, None) ; "in an error message")]
+#[tokio::test]
+async fn a_kernel_error_of_a_left_dump_is_drained_and_the_next_request_runs(end: Vec<u8>) {
+    let mut client = kernel([record(2, "a"), end, ack(3)]);
+
+    client
+        .dump(&PeerDumpRequest)
+        .await
+        .expect("a sent dump")
+        .next()
+        .await
+        .expect("a first record");
+
+    assert_eq!(client.call(&set()).await, Ok(()));
 }
 
 #[tokio::test]

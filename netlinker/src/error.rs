@@ -90,8 +90,13 @@ pub enum Error {
     #[error("{set}: {present} attributes present, need exactly 1")]
     OneOf { set: &'static str, present: usize },
     /// The kernel answered with a negative errno, and with a text when it gave one.
-    #[error("the kernel refused the request: errno {errno}{}", text(message.as_deref()))]
-    Kernel { errno: i32, message: Option<String> },
+    /// A dump can fail after its records began, so `place` tells that from a refusal.
+    #[error("{}: errno {errno}{}", said(*place), text(message.as_deref()))]
+    Kernel {
+        errno: i32,
+        message: Option<String>,
+        place: Place,
+    },
     /// The kernel answered the family lookup with `ENOENT`: it has no family of
     /// this name, for example because its module is not loaded. A later request
     /// looks the family up again.
@@ -145,6 +150,19 @@ pub enum Error {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    ErrorMessage,
+    DumpEnd,
+}
+
+const fn said(x: Place) -> &'static str {
+    match x {
+        Place::ErrorMessage => "the kernel refused the request",
+        Place::DumpEnd => "the kernel ended the dump with an error",
+    }
+}
+
 fn text(x: Option<&str>) -> String {
     x.map(|x| format!(", {x}")).unwrap_or_default()
 }
@@ -164,7 +182,7 @@ impl From<std::io::Error> for Error {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Error, Fault, convert};
+    use crate::{Error, Fault, Place, convert};
     use core::str::Utf8Error;
     use test_case::test_case;
 
@@ -232,15 +250,19 @@ mod tests {
         );
     }
 
-    #[test_case(None, "the kernel refused the request: errno 2" ; "with no text")]
-    #[test_case(Some("no such zone"), "the kernel refused the request: errno 2, no such zone" ; "with a text")]
-    fn a_kernel_error_shows_its_errno_and_the_text_when_it_came(
+    #[test_case(Place::ErrorMessage, None, "the kernel refused the request: errno 2" ; "an error message with no text")]
+    #[test_case(Place::ErrorMessage, Some("no such zone"), "the kernel refused the request: errno 2, no such zone" ; "an error message with a text")]
+    #[test_case(Place::DumpEnd, None, "the kernel ended the dump with an error: errno 2" ; "a dump end with no text")]
+    #[test_case(Place::DumpEnd, Some("bad filter"), "the kernel ended the dump with an error: errno 2, bad filter" ; "a dump end with a text")]
+    fn a_kernel_error_shows_its_place_its_errno_and_the_text_when_it_came(
+        place: Place,
         message: Option<&str>,
         shown: &str,
     ) {
         let x = Error::Kernel {
             errno: 2,
             message: message.map(str::to_owned),
+            place,
         };
 
         assert_eq!(x.to_string(), shown);

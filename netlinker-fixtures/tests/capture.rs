@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, Replay, Transport};
+use netlinker::{Client, Error, Place, Replay, Transport};
 use netlinker_fixtures::{
     Step,
     capture::{Entry, HEAD, RECEIVED, SENT, Tap, capture, entry},
@@ -11,6 +11,7 @@ use test_case::test_case;
 
 const GADGET: u16 = 0x20;
 const ENOENT: i32 = 2;
+const EINVAL: i32 = 22;
 
 fn set() -> SetRequest<'static> {
     SetRequest::from(&device())
@@ -32,6 +33,8 @@ fn kernel() -> Replay {
         .dump(&[&[peer("a"), peer("b")], &[], &[peer("c")]])
         .expect("records that encode")
         .error(ENOENT, Some("no such zone"))
+        .dump_error(&[&[peer("a")]], EINVAL, Some("bad filter"))
+        .expect("records that encode")
         .interrupted(&[&[peer("a")]])
         .expect("records that encode")
         .dump(&[&[peer("a"), peer("b")], &[peer("c")]])
@@ -46,6 +49,7 @@ struct Seen {
     link: Result<(String, u32), Error>,
     peers: Result<Vec<String>, Error>,
     refused: Result<(), Error>,
+    failed: Result<Vec<String>, Error>,
     interrupted: Result<Vec<Step>, Error>,
     after_left_dump: Result<(), Error>,
 }
@@ -64,6 +68,7 @@ async fn session<T: Transport>(client: &mut Client<T>) -> Seen {
             .map(|x| (x.peer.to_owned(), x.speed)),
         peers: peers(client).await,
         refused: client.call(&set()).await,
+        failed: peers(client).await,
         interrupted: steps(client, 3).await,
         after_left_dump: left(client).await,
     }
@@ -75,6 +80,22 @@ async fn tapped() -> Vec<Entry> {
     session(&mut client).await;
 
     client.transport().log.clone()
+}
+
+fn dump_end() -> Result<Vec<String>, Error> {
+    Err(Error::Kernel {
+        errno: EINVAL,
+        message: Some("bad filter".into()),
+        place: Place::DumpEnd,
+    })
+}
+
+#[tokio::test]
+async fn a_replayed_capture_keeps_the_place_of_an_error_at_the_dump_end() {
+    let bytes = capture(&tapped().await);
+    let mut client = Client::new(Replay::from_capture(bytes).expect("a whole capture"));
+
+    assert_eq!(session(&mut client).await.failed, dump_end());
 }
 
 #[tokio::test]
@@ -231,8 +252,8 @@ async fn a_capture_cut_at_each_byte_replays_its_whole_entries_then_runs_out() {
 
 #[cfg(target_os = "linux")]
 mod record {
-    use super::{ENOENT, Seen, kernel, session, set, tapped};
-    use netlinker::{Client, Error, Record, Replay, Transport};
+    use super::{ENOENT, Seen, dump_end, kernel, session, set, tapped};
+    use netlinker::{Client, Error, Place, Record, Replay, Transport};
     use netlinker_fixtures::{
         capture::{HEAD, capture},
         datagram::{ACK, CTRL, REQUEST, generic},
@@ -253,7 +274,9 @@ mod record {
             refused: Err(Error::Kernel {
                 errno: ENOENT,
                 message: Some("no such zone".into()),
+                place: Place::ErrorMessage,
             }),
+            failed: dump_end(),
             interrupted: Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)]),
             after_left_dump: Ok(()),
         }

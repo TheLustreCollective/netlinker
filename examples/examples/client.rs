@@ -80,7 +80,9 @@ async fn main() -> Result<(), Error> {
     };
 
     match thermostat.zone_set(&missing).await {
-        Err(Error::Kernel { errno, message }) => println!("zone 99: errno {errno}, {message:?}"),
+        Err(Error::Kernel { errno, message, .. }) => {
+            println!("zone 99: errno {errno}, {message:?}")
+        }
         other => other?,
     }
 

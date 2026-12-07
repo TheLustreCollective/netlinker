@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use netlinker::{Client, Error, Socket, SocketOptions, Transport};
+use netlinker::{Client, Error, Place, Socket, SocketOptions, Transport};
 use netlinker_fixtures::{
     beacon::{BeaconClient, FlashRequest},
     datagram::{DONE, DUMP, ERROR, REQUEST, message},
@@ -176,6 +176,7 @@ async fn a_do_for_a_name_that_no_family_has_is_a_kernel_error() {
         Err(Error::Kernel {
             errno: ENOENT,
             message: None,
+            place: Place::ErrorMessage,
         })
     );
 }
