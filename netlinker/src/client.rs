@@ -505,4 +505,11 @@ impl<T: Transport> RawReplies<'_, T> {
             }),
         })
     }
+
+    /// A request with neither `ACK` nor `DUMP` gets no end mark, so a drain
+    /// would wait forever; `end` skips the drain. Unread steps are lost, and
+    /// so is a kernel error among them.
+    pub fn end(self) {
+        self.client.stream = Stream::Idle;
+    }
 }

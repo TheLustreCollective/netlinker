@@ -144,7 +144,10 @@ interrupted dumps are the same errors as for `dump`, and a raw answer you drop
 early is drained before the next request. Each step that needs a datagram
 awaits one receive, so you can put a time limit on each step. A request with
 neither `ACK` nor `DUMP` gets no message that marks the end: `next` then waits
-for a datagram that never comes.
+for a datagram that never comes, so put a time limit on each step and call
+`replies.end()` when you stop. `end` skips the drain: the rest of the answer,
+and a kernel error in it, are lost, and the next request skips their late
+messages by sequence number.
 
 ## Socket transport
 
