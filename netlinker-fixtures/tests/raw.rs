@@ -1,6 +1,8 @@
 use netlinker::{Client, Error, RawReplies, RawReply, RawRequest};
 use netlinker_fixtures::{
-    datagram::{ACK, ACK_TLVS, CTRL, DONE, DUMP, DUMP_INTR, ERROR, REQUEST, Wire, message},
+    datagram::{
+        ACK, ACK_TLVS, CTRL, DONE, DUMP, DUMP_INTR, ERROR, Io, Ordered, REQUEST, Wire, message,
+    },
     device, raw,
     strict::SetRequest,
 };
@@ -259,6 +261,45 @@ async fn a_left_raw_answer_is_drained_before_the_next_request() {
         .unwrap();
 
     assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
+}
+
+#[tokio::test]
+async fn a_left_raw_answer_is_read_to_its_end_before_the_next_request_is_sent() {
+    let wire = kernel([
+        [record(2, "a"), record(2, "b")].concat(),
+        record(2, "c"),
+        status(DONE, 2, 0, None),
+        status(ERROR, 3, 0, None),
+    ])
+    .into_transport();
+
+    let mut client = Client::new(Ordered::from(wire));
+
+    client.family_id("gadget").await.unwrap();
+
+    client
+        .raw(&request(REQUEST | DUMP, &[]))
+        .await
+        .unwrap()
+        .next()
+        .await
+        .unwrap();
+
+    client.call(&SetRequest::from(&device())).await.unwrap();
+
+    assert_eq!(
+        client.transport().order,
+        [
+            Io::Send,
+            Io::Recv,
+            Io::Send,
+            Io::Recv,
+            Io::Recv,
+            Io::Recv,
+            Io::Send,
+            Io::Recv
+        ]
+    );
 }
 
 #[tokio::test]
