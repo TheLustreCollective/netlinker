@@ -1,0 +1,338 @@
+use netlinker::{Client, Error, RawReplies, RawReply, RawRequest};
+use netlinker_fixtures::{
+    datagram::{ACK, ACK_TLVS, CTRL, DONE, DUMP, DUMP_INTR, ERROR, REQUEST, Wire, message},
+    device, raw,
+    strict::SetRequest,
+};
+use test_case::test_case;
+
+const GADGET: u16 = 0x20;
+const ENOENT: i32 = 2;
+const EINVAL: i32 = 22;
+const ECHO: u16 = 0x8;
+const PEER: u8 = 6;
+const BEGIN: u8 = 5;
+
+fn name(x: &str) -> Vec<u8> {
+    [x.as_bytes(), &[0]].concat()
+}
+
+fn generic(kind: u16, flags: u16, seq: u32, command: u8, attrs: &[u8]) -> Vec<u8> {
+    message(
+        kind,
+        flags,
+        seq,
+        &[[command, 2, 0, 0].as_slice(), attrs].concat(),
+    )
+}
+
+fn record(seq: u32, peer: &str) -> Vec<u8> {
+    generic(GADGET, 0, seq, PEER, &raw(1, &name(peer)))
+}
+
+fn interrupted(seq: u32, peer: &str) -> Vec<u8> {
+    generic(GADGET, DUMP_INTR, seq, PEER, &raw(1, &name(peer)))
+}
+
+fn lookup(seq: u32, id: u16) -> Vec<u8> {
+    let attrs = [raw(2, &name("gadget")), raw(1, &id.to_ne_bytes())].concat();
+
+    [
+        generic(CTRL, 0, seq, 1, &attrs),
+        status(ERROR, seq, 0, None),
+    ]
+    .concat()
+}
+
+fn status(kind: u16, seq: u32, errno: i32, text: Option<&str>) -> Vec<u8> {
+    let request = match kind {
+        ERROR => message(GADGET, REQUEST, seq, &[]),
+        _ => vec![],
+    };
+
+    let (flags, tlvs) = match text {
+        None => (0, vec![]),
+        Some(x) => (ACK_TLVS, raw(1, &name(x))),
+    };
+
+    message(
+        kind,
+        flags,
+        seq,
+        &[&(-errno).to_ne_bytes()[..], &request, &tlvs].concat(),
+    )
+}
+
+fn kernel(xs: impl IntoIterator<Item = Vec<u8>>) -> Client<Wire> {
+    Client::new(Wire {
+        incoming: [lookup(1, GADGET)].into_iter().chain(xs).collect(),
+        sent: vec![],
+    })
+}
+
+const fn request(flags: u16, attributes: &[u8]) -> RawRequest<'_> {
+    RawRequest {
+        family: GADGET,
+        command: PEER,
+        version: 2,
+        flags,
+        attributes,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Seen {
+    Message(u8, u8, Vec<u8>),
+    Ack,
+    Done,
+}
+
+impl From<RawReply<'_>> for Seen {
+    fn from(x: RawReply<'_>) -> Self {
+        match x {
+            RawReply::Message {
+                command,
+                version,
+                attributes,
+            } => Self::Message(command, version, attributes.to_vec()),
+            RawReply::Ack => Self::Ack,
+            RawReply::Done => Self::Done,
+        }
+    }
+}
+
+type Step = Result<Option<Seen>, Error>;
+
+fn peer(x: &str) -> Step {
+    Ok(Some(Seen::Message(PEER, 2, raw(1, &name(x)))))
+}
+
+async fn read(replies: &mut RawReplies<'_, Wire>, n: usize) -> Vec<Step> {
+    let mut steps = vec![];
+
+    for _ in 0..n {
+        steps.push(replies.next().await.map(|x| x.map(Seen::from)));
+    }
+
+    steps
+}
+
+async fn steps(client: &mut Client<Wire>, flags: u16, n: usize) -> Result<Vec<Step>, Error> {
+    client.family_id("gadget").await?;
+
+    let mut replies = client.raw(&request(flags, &[])).await?;
+
+    Ok(read(&mut replies, n).await)
+}
+
+#[tokio::test]
+async fn a_raw_do_gives_its_reply_then_the_ack() {
+    let mut client = kernel([[record(2, "a"), status(ERROR, 2, 0, None)].concat()]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | ACK, 3).await,
+        Ok(vec![peer("a"), Ok(Some(Seen::Ack)), Ok(None)])
+    );
+}
+
+#[tokio::test]
+async fn a_raw_dump_gives_its_records_then_the_end() {
+    let mut client = kernel([
+        [record(2, "a"), record(2, "b")].concat(),
+        [record(2, "c"), status(DONE, 2, 0, None)].concat(),
+    ]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | DUMP, 5).await,
+        Ok(vec![
+            peer("a"),
+            peer("b"),
+            peer("c"),
+            Ok(Some(Seen::Done)),
+            Ok(None)
+        ])
+    );
+}
+
+#[test_case(ERROR, None ; "an error message with no text")]
+#[test_case(ERROR, Some("bad peer") ; "an error message with a text")]
+#[test_case(DONE, None ; "the end of a dump with no text")]
+#[test_case(DONE, Some("bad filter") ; "the end of a dump with a text")]
+#[tokio::test]
+async fn a_kernel_error_ends_the_raw_answer(kind: u16, text: Option<&str>) {
+    let mut client = kernel([[record(2, "a"), status(kind, 2, EINVAL, text)].concat()]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | DUMP, 3).await,
+        Ok(vec![
+            peer("a"),
+            Err(Error::Kernel {
+                errno: EINVAL,
+                message: text.map(str::to_owned),
+            }),
+            Ok(None)
+        ])
+    );
+}
+
+#[tokio::test]
+async fn the_interrupted_flag_is_an_error_at_its_raw_message() {
+    let mut client = kernel([[
+        record(2, "a"),
+        interrupted(2, "b"),
+        record(2, "c"),
+        status(DONE, 2, 0, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | DUMP, 5).await,
+        Ok(vec![
+            peer("a"),
+            Err(Error::Interrupted),
+            peer("c"),
+            Ok(Some(Seen::Done)),
+            Ok(None)
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_raw_answer_gives_a_message_with_an_event_command() {
+    let mut client =
+        kernel([[generic(GADGET, 0, 2, BEGIN, &[]), status(DONE, 2, 0, None)].concat()]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | DUMP, 2).await,
+        Ok(vec![
+            Ok(Some(Seen::Message(BEGIN, 2, vec![]))),
+            Ok(Some(Seen::Done))
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_raw_answer_skips_a_message_with_another_sequence_number() {
+    let mut client =
+        kernel([[record(7, "old"), record(2, "a"), status(DONE, 2, 0, None)].concat()]);
+
+    assert_eq!(
+        steps(&mut client, REQUEST | DUMP, 2).await,
+        Ok(vec![peer("a"), Ok(Some(Seen::Done))])
+    );
+}
+
+#[tokio::test]
+async fn a_raw_request_goes_out_as_the_caller_gave_it() {
+    let attributes = [0xff, 0xff, 1];
+    let mut client = kernel([status(ERROR, 2, 0, None)]);
+
+    client.family_id("gadget").await.unwrap();
+
+    client
+        .raw(&request(REQUEST | ECHO, &attributes))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        client.transport().sent.last(),
+        Some(&generic(GADGET, REQUEST | ECHO, 2, PEER, &attributes))
+    );
+}
+
+#[tokio::test]
+async fn a_left_raw_answer_is_drained_before_the_next_request() {
+    let mut client = kernel([
+        [record(2, "a"), record(2, "b")].concat(),
+        [record(2, "c"), status(DONE, 2, 0, None)].concat(),
+        status(ERROR, 3, 0, None),
+    ]);
+
+    client.family_id("gadget").await.unwrap();
+
+    client
+        .raw(&request(REQUEST | DUMP, &[]))
+        .await
+        .unwrap()
+        .next()
+        .await
+        .unwrap();
+
+    assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
+}
+
+#[tokio::test]
+async fn a_request_after_a_left_raw_answer_is_not_sent_when_the_drain_fails() {
+    let mut client = kernel([record(2, "a")]);
+
+    client.family_id("gadget").await.unwrap();
+    client.raw(&request(REQUEST | DUMP, &[])).await.unwrap();
+
+    _ = client.call(&SetRequest::from(&device())).await;
+
+    assert_eq!(client.transport().sent.len(), 2);
+}
+
+#[tokio::test]
+async fn a_typed_call_follows_a_raw_exchange_on_one_client() {
+    let mut client = kernel([status(ERROR, 2, 0, None), status(ERROR, 3, 0, None)]);
+
+    steps(&mut client, REQUEST | ACK, 2).await.unwrap();
+
+    assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
+}
+
+#[tokio::test]
+async fn the_family_id_of_a_present_family_is_its_id() {
+    let mut client = kernel([]);
+
+    assert_eq!(client.family_id("gadget").await, Ok(GADGET));
+}
+
+#[tokio::test]
+async fn the_family_id_is_looked_up_one_time() {
+    let mut client = kernel([]);
+
+    client.family_id("gadget").await.unwrap();
+    client.family_id("gadget").await.unwrap();
+
+    assert_eq!(client.transport().sent.len(), 1);
+}
+
+#[tokio::test]
+async fn the_family_id_of_an_absent_family_is_no_family() {
+    let mut client = Client::new(Wire {
+        incoming: [status(ERROR, 1, ENOENT, None)].into(),
+        sent: vec![],
+    });
+
+    assert_eq!(
+        client.family_id("gadget").await,
+        Err(Error::NoFamily { name: "gadget" })
+    );
+}
+
+#[tokio::test]
+async fn an_absent_family_is_looked_up_again() {
+    let mut client = Client::new(Wire {
+        incoming: [status(ERROR, 1, ENOENT, None), lookup(2, GADGET)].into(),
+        sent: vec![],
+    });
+
+    _ = client.family_id("gadget").await;
+
+    assert_eq!(client.family_id("gadget").await, Ok(GADGET));
+}
+
+fn send<X: Send>(_: X) {}
+
+#[test]
+fn the_futures_of_raw_and_next_are_send() {
+    send(async {
+        let mut client = Client::new(Wire::default());
+
+        let mut xs = client.raw(&request(REQUEST, &[])).await?;
+
+        xs.next().await.map(drop)
+    });
+}
