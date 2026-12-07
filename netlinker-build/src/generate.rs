@@ -17,7 +17,7 @@ use crate::{
         rules::Rules,
         shape::unsupported,
     },
-    resolve::{Kind, Op, Resolved},
+    resolve::{Kind, Op, Resolved, Set},
     spec::{Extension, Message, Operation, Spec},
 };
 use proc_macro2::{Ident, Literal, TokenStream};
@@ -129,6 +129,51 @@ fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
         .collect()
 }
 
+fn replies<'r, 's, X: Extension>(
+    family: &'r Resolved<'s, X>,
+    records: &mut Records<'_>,
+    op: &str,
+    parts: &[Part<'_>],
+    base: &Ident,
+    set: impl Fn() -> Result<&'r Set<'s, X>, Error>,
+    server: bool,
+) -> Result<Vec<Option<Ident>>, Error> {
+    let split = matches!(
+        parts,
+        [Part { reply: Some(a), .. }, Part { reply: Some(b), .. }] if a != b
+    );
+
+    let mut replies = vec![];
+
+    for x in parts {
+        let reply = match &x.reply {
+            None => None,
+            Some(attrs) => {
+                let name = suffixed(base, split.then_some(x.mode), "");
+
+                records.add(family, name.clone(), op, set()?, attrs)?;
+
+                if server {
+                    records.encodable_record(&name);
+                }
+
+                Some(name)
+            }
+        };
+
+        replies.push(reply);
+    }
+
+    Ok(replies)
+}
+
+fn split_requests(parts: &[Part<'_>], replies: &[Option<Ident>]) -> bool {
+    matches!(
+        (parts, replies),
+        ([a, b], [ra, rb]) if a.request != b.request || ra != rb
+    )
+}
+
 fn operation<X: Extension>(
     family: &Resolved<'_, X>,
     records: &mut Records<'_>,
@@ -152,36 +197,9 @@ fn operation<X: Extension>(
     let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
     let set = || set.ok_or_else(|| unsupported("message without an attribute set", place(spec)));
 
-    let split_reply = matches!(
-        parts.as_slice(),
-        [Part { reply: Some(a), .. }, Part { reply: Some(b), .. }] if a != b
-    );
+    let replies = replies(family, records, &spec.name, &parts, &base, set, server)?;
 
-    let mut replies = vec![];
-
-    for x in &parts {
-        let reply = match &x.reply {
-            None => None,
-            Some(attrs) => {
-                let name = suffixed(&base, split_reply.then_some(x.mode), "");
-
-                records.add(family, name.clone(), &spec.name, set()?, attrs)?;
-
-                if server {
-                    records.encodable_record(&name);
-                }
-
-                Some(name)
-            }
-        };
-
-        replies.push(reply);
-    }
-
-    let split = matches!(
-        (parts.as_slice(), replies.as_slice()),
-        ([a, b], [ra, rb]) if a.request != b.request || ra != rb
-    );
+    let split = split_requests(&parts, &replies);
 
     for (x, reply) in parts.iter().zip(replies) {
         if !split && x.mode == Mode::Dump && parts.len() == 2 {
@@ -377,6 +395,7 @@ operations:
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: sint, byte-order: big-endian }", "attribute `inner.x`: byte-order on uint or sint is not supported" ; "big endian sint")]
     #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, multi-attr: true }", "attribute `top.on`: multi-attr flag is not supported" ; "multi attr flag")]
     #[test_case("      do:\n", "      fixed-header: hdr\n      do:\n", "operation `get`: fixed-header is not supported" ; "fixed header")]
+    #[test_case("      attribute-set: top\n      do:\n        request:\n          attributes: [id]\n        reply:\n          attributes: [id, inner, on]\n", "      do:\n        reply: {}\n", "operation `get`: message without an attribute set is not supported" ; "a reply without an attribute set")]
     fn an_unsupported_construct_that_an_operation_reaches_is_an_error(
         from: &str,
         to: &str,
