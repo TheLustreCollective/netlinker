@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+name: span
+doc: A family with wide bounds.
+definitions:
+  - { name: s16-max, type: const, value: 100000 }
+attribute-sets:
+  - name: span
+    attributes:
+      - { name: big, type: u32, checks: { max: 100000 } }
+      - { name: low, type: s32, checks: { min: -100000 } }
+      - { name: both, type: s64, checks: { min: -5, max: 5000000000 } }
+      - { name: floor, type: u32, checks: { min: 100000 } }
+      - { name: ceiling, type: s32, checks: { max: 40000 } }
+      - { name: byte, type: u8, checks: { max: u8-max } }
+      - { name: wide, type: u32, checks: { max: u32-max } }
+      - { name: huge, type: uint, checks: { max: u64-max } }
+      - { name: shadow, type: s32, checks: { max: s16-max } }
+      - { name: deep, type: sint, checks: { min: s64-min, max: -40000 } }
+      - { name: port, type: u16, byte-order: big-endian, checks: { min: 40000 } }
+      - { name: half, type: u32, checks: { max: 3000000000 } }
+operations:
+  list:
+    - name: get
+      doc: Get.
+      attribute-set: span
+      do:
+        request:
+          attributes: [ big, low, both, floor, ceiling, byte, wide, huge, shadow, deep, port, half ]
+        reply:
+          attributes: [ big, low ]
+    - { name: set, doc: Set., attribute-set: span, do: { request: { attributes: [ big ] } } }

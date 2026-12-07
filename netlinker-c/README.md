@@ -90,13 +90,24 @@ prefix.
 | `string`                                    | `{ .type = NLA_NUL_STRING, }` (with `.len` if `max-len` is set) |
 | `binary`                                    | `{ .type = NLA_BINARY, }` (with `.len` if `max-len` is set)     |
 | `nest`                                      | `NLA_POLICY_NESTED(<set policy>)`                               |
-| `min`, `max`, or both                       | `NLA_POLICY_MIN`, `NLA_POLICY_MAX`, `NLA_POLICY_RANGE`          |
+| `min`, `max`, or both, inside `s16`         | `NLA_POLICY_MIN`, `NLA_POLICY_MAX`, `NLA_POLICY_RANGE`          |
+| `min` or `max` outside `s16`                | `NLA_POLICY_FULL_RANGE` or `NLA_POLICY_FULL_RANGE_SIGNED`       |
 | `flags-mask`                                | `NLA_POLICY_MASK` using the flags bits                          |
 | `min-len`, `exact-len`                      | `NLA_POLICY_MIN_LEN`, `NLA_POLICY_EXACT_LEN`                    |
 | `min-len` and `max-len`                     | `NLA_POLICY_RANGE(NLA_BINARY, ...)`                             |
 
-Bounds can be integer literals or constant names, and must fit the policy's
-`s16` fields (`0..=32767` for unsigned types and lengths).
+`min` and `max` can be integer literals, constant names, or the limit of a
+fixed-width type (`u8-min` .. `u64-max`, `s8-min` .. `s64-max`; a constant of
+the same name comes first). Each bound must fit the attribute type, and `min`
+must not be above `max`. When both bounds fit the policy's `s16` fields, the
+entry uses the short macros; a limit is written as the kernel macro, so
+`max: u8-max` gives `NLA_POLICY_MAX(NLA_U8, U8_MAX)`. Otherwise the header
+writes a `static const struct netlink_range_validation` (or
+`netlink_range_validation_signed`) record `<attribute constant>_range` in lower
+case before the policies, one for each attribute, and the entry points to it.
+This form needs Linux 5.8 or later. A side that the spec does not give is the
+limit of the type in the record, because the kernel reads both members. Length
+checks take integer literals or constant names and must fit `0..=32767`.
 
 ## Kernel family header
 

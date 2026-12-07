@@ -199,8 +199,8 @@ impl Enum<'_> {
 }
 
 const INT: Bounds = Bounds {
-    min: i32::MIN as i64,
-    max: i32::MAX as i64,
+    min: i32::MIN as i128,
+    max: i32::MAX as i128,
 };
 
 fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {

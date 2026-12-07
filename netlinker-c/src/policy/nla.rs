@@ -1,3 +1,4 @@
+use crate::policy::limit::Int;
 use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{AttrType, ByteOrder};
 use std::fmt;
@@ -64,21 +65,21 @@ impl FormatInto<C> for Nla {
     }
 }
 
-pub(crate) const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<Nla> {
+pub(crate) const fn scalar(x: AttrType, order: Option<ByteOrder>) -> Option<(Nla, Int)> {
     match (x, order) {
-        (AttrType::U16, Some(ByteOrder::BigEndian)) => Some(Nla::Be16),
-        (AttrType::U32, Some(ByteOrder::BigEndian)) => Some(Nla::Be32),
+        (AttrType::U16, Some(ByteOrder::BigEndian)) => Some((Nla::Be16, Int::U16)),
+        (AttrType::U32, Some(ByteOrder::BigEndian)) => Some((Nla::Be32, Int::U32)),
         (_, Some(_)) => None,
-        (AttrType::U8, None) => Some(Nla::U8),
-        (AttrType::U16, None) => Some(Nla::U16),
-        (AttrType::U32, None) => Some(Nla::U32),
-        (AttrType::U64, None) => Some(Nla::U64),
-        (AttrType::Uint, None) => Some(Nla::Uint),
-        (AttrType::S8, None) => Some(Nla::S8),
-        (AttrType::S16, None) => Some(Nla::S16),
-        (AttrType::S32, None) => Some(Nla::S32),
-        (AttrType::S64, None) => Some(Nla::S64),
-        (AttrType::Sint, None) => Some(Nla::Sint),
+        (AttrType::U8, None) => Some((Nla::U8, Int::U8)),
+        (AttrType::U16, None) => Some((Nla::U16, Int::U16)),
+        (AttrType::U32, None) => Some((Nla::U32, Int::U32)),
+        (AttrType::U64, None) => Some((Nla::U64, Int::U64)),
+        (AttrType::Uint, None) => Some((Nla::Uint, Int::U64)),
+        (AttrType::S8, None) => Some((Nla::S8, Int::S8)),
+        (AttrType::S16, None) => Some((Nla::S16, Int::S16)),
+        (AttrType::S32, None) => Some((Nla::S32, Int::S32)),
+        (AttrType::S64, None) => Some((Nla::S64, Int::S64)),
+        (AttrType::Sint, None) => Some((Nla::Sint, Int::S64)),
         (_, None) => None,
     }
 }

@@ -4,7 +4,7 @@ use crate::{
     Error,
     family::{self, BYTE, Family, Mode, first_present, lower, unsupported},
     place::Place,
-    policy::{Policy, policies},
+    policy::{Policies, policies},
     text::{Ident, Include, Macro, Names},
     uapi,
 };
@@ -313,7 +313,7 @@ struct Header<'x> {
     uapi: Vec<Ident>,
     guard: Ident,
     headers: Vec<Include>,
-    policies: Vec<Policy>,
+    policies: Policies,
     record: Ident,
     table: Ident,
     entries: Vec<Entry>,
@@ -327,7 +327,7 @@ impl Names for Header<'_> {
             .iter()
             .cloned()
             .chain([self.guard.clone()])
-            .chain(self.policies.iter().flat_map(Names::names))
+            .chain(self.policies.names())
             .chain([self.record.clone(), self.table.clone()])
             .chain(self.entries.iter().flat_map(Names::names))
             .chain(
@@ -408,7 +408,7 @@ impl family::Header for Header<'_> {
         Ok([includes]
             .into_iter()
             .chain(headers)
-            .chain(self.policies.iter().map(Policy::render))
+            .chain(self.policies.render())
             .chain([
                 quote!(static struct genl_family $(&self.record);),
                 quote!($(for handler in handlers join ($['\r']) => $(handler.prototype()))),

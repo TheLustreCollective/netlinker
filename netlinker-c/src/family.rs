@@ -193,18 +193,27 @@ impl<'s> Family<'s> {
 }
 
 pub(crate) struct Bounds {
-    pub(crate) min: i64,
-    pub(crate) max: i64,
+    pub(crate) min: i128,
+    pub(crate) max: i128,
 }
 
 impl Bounds {
-    pub(crate) fn check(&self, place: Place, what: &'static str, value: i64) -> Result<i64, Error> {
-        match (self.min..=self.max).contains(&value) {
+    pub(crate) fn contains(&self, value: i128) -> bool {
+        (self.min..=self.max).contains(&value)
+    }
+
+    pub(crate) fn check<T: Copy + Into<i128>>(
+        &self,
+        place: Place,
+        what: &'static str,
+        value: T,
+    ) -> Result<T, Error> {
+        match self.contains(value.into()) {
             true => Ok(value),
             false => Err(Error::Range {
                 place: place.to_string(),
                 what,
-                value,
+                value: value.into(),
                 min: self.min,
                 max: self.max,
             }),
@@ -214,7 +223,7 @@ impl Bounds {
 
 pub(crate) const BYTE: Bounds = Bounds {
     min: 0,
-    max: u8::MAX as i64,
+    max: u8::MAX as i128,
 };
 
 const FAMILY_NAME: Bounds = Bounds { min: 0, max: 15 };

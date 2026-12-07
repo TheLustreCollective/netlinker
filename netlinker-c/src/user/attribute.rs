@@ -129,15 +129,28 @@ impl Attribute {
 
         Some(match &self.rule {
             Rule::Plain(_) | Rule::Nested(_) => return None,
-            Rule::Len(Nla::NulString, max) => quote!(netlinker_uwithin(strlen($value), 0, $max)),
-            Rule::Len(_, max) => quote!(netlinker_uwithin($length, 0, $max)),
+            Rule::Len(Nla::NulString, max) => {
+                quote!(netlinker_uwithin(strlen($value), 0, $(max.user())))
+            }
+            Rule::Len(_, max) => quote!(netlinker_uwithin($length, 0, $(max.user()))),
             Rule::Mask(_, mask) => quote!(netlinker_masked($value, $(format!("{mask:#x}")))),
-            Rule::Min(_, min) => within(signed, value, min, high),
-            Rule::Max(_, max) => within(signed, value, low, max),
-            Rule::Range(Nla::Binary, min, max) => quote!(netlinker_uwithin($length, $min, $max)),
-            Rule::Range(_, min, max) => within(signed, value, min, max),
-            Rule::MinLen(min) => quote!(netlinker_uwithin($length, $min, UINT64_MAX)),
-            Rule::ExactLen(len) => quote!(netlinker_uwithin($length, $len, $len)),
+            Rule::Min(_, min) => within(signed, value, min.user(), high),
+            Rule::Max(_, max) => within(signed, value, low, max.user()),
+            Rule::Range(Nla::Binary, min, max) => {
+                quote!(netlinker_uwithin($length, $(min.user()), $(max.user())))
+            }
+            Rule::Range(_, min, max) => within(signed, value, min.user(), max.user()),
+            Rule::Full(record) => {
+                let [min, max] = record.user();
+
+                within(signed, value, min, max)
+            }
+            Rule::MinLen(min) => quote!(netlinker_uwithin($length, $(min.user()), UINT64_MAX)),
+            Rule::ExactLen(len) => {
+                let len = len.user();
+
+                quote!(netlinker_uwithin($length, $(&len), $(&len)))
+            }
         })
     }
 
@@ -155,7 +168,7 @@ impl Attribute {
         let place = || Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
         let constant = x.prefix(set.spec).name(place(), &a.spec.name)?;
 
-        let Some(rule) = entry(x, &set.spec.name, a)? else {
+        let Some(rule) = entry(x, set, a)? else {
             return Ok(Slot::Filler(constant));
         };
 
