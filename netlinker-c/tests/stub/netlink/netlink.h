@@ -75,6 +75,8 @@ void nlmsg_free(struct nl_msg *msg);
 struct nlmsghdr *nlmsg_hdr(struct nl_msg *n);
 void *nlmsg_data(const struct nlmsghdr *nlh);
 int nlmsg_datalen(const struct nlmsghdr *nlh);
+int nlmsg_ok(const struct nlmsghdr *nlh, int remaining);
+struct nlmsghdr *nlmsg_next(struct nlmsghdr *nlh, int *remaining);
 struct nlattr *nlmsg_attrdata(const struct nlmsghdr *nlh, int hdrlen);
 int nlmsg_attrlen(const struct nlmsghdr *nlh, int hdrlen);
 
