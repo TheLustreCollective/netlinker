@@ -96,3 +96,25 @@ fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
         (true, String::new())
     );
 }
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
+fn the_user_header_of_a_family_with_an_event_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/watch.yaml", include_str!("event.yaml")).expect("a valid spec");
+    let header = |x| configure().generate(&source, x).expect("a header");
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/watch.h", header(Output::Uapi)),
+        ("watch.h", header(Output::User)),
+        ("main.c", "#include <watch.h>\n".to_owned()),
+    ];
+
+    assert_eq!(
+        compile(compiler, std, &format!("event-{compiler}{std}"), &files),
+        (true, String::new())
+    );
+}

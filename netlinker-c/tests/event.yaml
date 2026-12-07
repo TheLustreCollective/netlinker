@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+name: watch
+doc: A family with a dump that can wait.
+protocol: genetlink
+attribute-sets:
+  - name: item
+    doc: The attributes of an item.
+    attributes:
+      - { name: id, type: u32 }
+      - { name: name, type: string }
+operations:
+  list:
+    - name: get
+      doc: Get an item, or dump each item.
+      attribute-set: item
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id, name ]
+      dump:
+        reply:
+          attributes: [ id, name ]
+    - name: begin
+      doc: Opens a dump that waits for its first record.
+      attribute-set: item
+      event:
+        attributes: [ id ]
+    - name: scan
+      doc: Walk each item with no record back.
+      dump: {}

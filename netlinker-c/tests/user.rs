@@ -7,3 +7,10 @@ fn the_user_header_of_the_reader() {
 
     assert_snapshot!(configure().generate(&source, Output::User).unwrap());
 }
+
+#[test]
+fn the_user_header_of_a_family_with_an_event() {
+    let source = Source::parse("specs/watch.yaml", include_str!("event.yaml")).unwrap();
+
+    assert_snapshot!(configure().generate(&source, Output::User).unwrap());
+}

@@ -137,3 +137,12 @@ operations:
 
     assert_snapshot!(comment.join("\n"));
 }
+
+#[test]
+fn the_uapi_header_with_an_event_between_two_requests() {
+    let x = configure()
+        .generate(&source(include_str!("event.yaml")), Output::Uapi)
+        .unwrap();
+
+    assert_snapshot!(x);
+}

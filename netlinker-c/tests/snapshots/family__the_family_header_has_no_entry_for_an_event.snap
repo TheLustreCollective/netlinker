@@ -1,0 +1,48 @@
+---
+source: netlinker-c/tests/family.rs
+expression: "configure().generate(&source, Output::Family).unwrap()"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/watch.yaml by netlinker-c. Do not edit. */
+
+#ifndef _WATCH_NL_FAMILY_H
+#define _WATCH_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/watch.h>
+
+/* WATCH_CMD_GET - do */
+static const struct nla_policy watch_get_nl_policy[WATCH_A_ITEM_MAX + 1] = {
+	[WATCH_A_ITEM_ID] = { .type = NLA_U32, },
+};
+
+static struct genl_family watch_nl_family;
+
+static int watch_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int watch_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int watch_nl_scan_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+static const struct genl_ops watch_nl_ops[] = {
+	{
+		.cmd = WATCH_CMD_GET,
+		.doit = watch_nl_get_doit,
+		.dumpit = watch_nl_get_dumpit,
+	},
+	{
+		.cmd = WATCH_CMD_SCAN,
+		.dumpit = watch_nl_scan_dumpit,
+	},
+};
+
+static struct genl_family watch_nl_family = {
+	.name = WATCH_FAMILY_NAME,
+	.version = WATCH_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.ops = watch_nl_ops,
+	.n_ops = ARRAY_SIZE(watch_nl_ops),
+	.resv_start_op = __WATCH_CMD_MAX,
+};
+
+#endif /* _WATCH_NL_FAMILY_H */

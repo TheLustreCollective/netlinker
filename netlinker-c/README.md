@@ -149,6 +149,12 @@ generation fails.
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
 
+An event operation has `event`, and no `do`, `dump`, `notify` or `mcgrp`. It
+has its entry in the command enum of the uAPI header, but no policy, no handler
+prototype and no entry in the operation table. Kernel code sends it by hand
+with the generated command name, for example as the first message of a dump
+that can wait, so that the first read of the reader returns at once.
+
 Your hand-written kernel `.c` file still handles:
 
 - Filling replies
@@ -157,8 +163,8 @@ Your hand-written kernel `.c` file still handles:
 - Registering and unregistering `<family>_nl_family`
 
 The family header rejects specs that use `pre`/`post` on `do`, `config-cond`,
-`kernel-family.sock-priv`, `notify`/`event`, `mcgrp`, `mcast-groups`, or have
-no `do`/`dump` operations at all (other outputs still allow those keys). It
+`kernel-family.sock-priv`, `notify`, `event` together with `do`, `dump` or
+`mcgrp`, `mcgrp`, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
 also rejects `pre`/`post` names that collide with symbols generated in the
 family or uAPI header (include guards, policies, handlers, family/ops records,
 uAPI macros, and enum constants). Multiple operations can share the same `pre`
@@ -220,7 +226,7 @@ return `0` or a negative errno:
 - Parsing is strict: unknown attributes, wrong lengths, non-NUL-terminated
   strings, or out-of-range values return `-EPROTO`. `pad` and `unused` are
   skipped. Duplicate non-`multi-attr` attributes keep the last value. The
-  reply's command byte is not checked.
+  reply's command byte is not checked, apart from the event skip below.
 - On kernel errors, `e->code` holds the errno, `e->text` holds the extack
   message (with `e->cut` set if truncated), and `e->offset` holds the offending
   attribute offset when `e->has_offset` is set.
@@ -244,7 +250,15 @@ int err = family < 0 ? family : tiny_nl_get_dump(&s, family, show, NULL, &e);
 netlinker_close(&s);
 ```
 
-The user header rejects `mcast-groups`, operations with `notify`/`event`/`mcgrp`,
+When the family has event operations, the user header has
+`<family>_nl_event`, and each reader of a reply skips a message whose command is
+an event operation: `fn` is not called for it and the read goes on. A dump
+with no reply attributes also skips it. An event is skipped by the readers
+today; its attributes are not given to a caller yet. A family with no event
+operation gets no such code.
+
+The user header rejects `mcast-groups`, operations with `notify` or `mcgrp`,
+events with `do` or `dump`,
 `sub-type` attributes, `multi-attr` flags, request nests without
 `nested-attributes`, reply sets containing only `pad`/`unused`, and attribute
 names that turn into a C keyword or `present` (after replacing `-` with `_`).

@@ -61,3 +61,11 @@ fn the_kernel_include_prefix_does_not_change_the_uapi_guard() {
 
     assert!(text.lines().any(|l| l == "#ifndef _UAPI_LINUX_RELAY_H"));
 }
+
+#[test]
+fn the_family_header_has_no_entry_for_an_event() {
+    let source =
+        Source::parse("specs/watch.yaml", include_str!("event.yaml")).expect("a valid spec");
+
+    assert_snapshot!(configure().generate(&source, Output::Family).unwrap());
+}
