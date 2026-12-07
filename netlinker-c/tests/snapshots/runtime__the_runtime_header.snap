@@ -36,6 +36,8 @@ expression: configure().runtime().unwrap()
 
 #define NETLINKER_TEXT 256
 
+#define NETLINKER_BUFFER 32768
+
 /*
  * A parsed string or binary value points into the reply message. It is valid
  * until the function that got the reply returns.
@@ -123,6 +125,16 @@ static inline int netlinker_open(struct netlinker_sock *s)
 	}
 
 	err = genl_connect(s->sk);
+
+	if (err < 0) {
+		netlinker_close(s);
+
+		return netlinker_errno(err);
+	}
+
+	nl_socket_disable_msg_peek(s->sk);
+
+	err = nl_socket_set_msg_buf_size(s->sk, NETLINKER_BUFFER);
 
 	if (err < 0) {
 		netlinker_close(s);

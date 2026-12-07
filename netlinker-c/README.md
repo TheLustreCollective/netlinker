@@ -263,6 +263,15 @@ acks are enabled, libnl3's sequence and port checks stay on, and it only uses
 APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
 (`pkg-config --libs libnl-genl-3.0`).
 
+The reader reads each datagram one time. `netlinker_open` turns off the
+look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
+receive buffer of `NETLINKER_BUFFER` (32768 bytes) with
+`nl_socket_set_msg_buf_size`. The kernel sizes each datagram of a dump from the
+largest buffer that the reader gave, up to 32 KiB, so a larger buffer gains
+nothing. A single (`do`) reply that is larger than the buffer is an error
+(`-EIO`), not a silent cut. A datagram of 0 bytes is removed and the read goes
+on.
+
 ## Spec validation and limits
 
 `netlinker-c` is strict about its input and reports the failing location on
