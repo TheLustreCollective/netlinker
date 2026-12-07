@@ -88,10 +88,14 @@ fn the_runtime_header_with_its_settings_changed_is_valid_c(compiler: &str, std: 
     );
 }
 
-#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
-fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
-    let source =
-        Source::parse("specs/reader.yaml", include_str!("reader.yaml")).expect("a valid spec");
+fn compile_user_header(
+    compiler: &str,
+    std: &str,
+    label: &str,
+    name: &str,
+    spec: &str,
+) -> (bool, String) {
+    let source = Source::parse(format!("specs/{name}.yaml"), spec).expect("a valid spec");
     let header = |x| configure().generate(&source, x).expect("a header");
 
     let files = [
@@ -99,35 +103,26 @@ fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
             "netlinker.h",
             configure().runtime().expect("a runtime header"),
         ),
-        ("linux/reader.h", header(Output::Uapi)),
-        ("reader.h", header(Output::User)),
-        ("main.c", "#include <reader.h>\n".to_owned()),
+        (&format!("linux/{name}.h"), header(Output::Uapi)),
+        (&format!("{name}.h"), header(Output::User)),
+        ("main.c", format!("#include <{name}.h>\n")),
     ];
 
+    compile(compiler, std, &format!("{label}-{compiler}{std}"), &files)
+}
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
+fn the_user_header_of_the_reader_is_valid_c(compiler: &str, std: &str) {
     assert_eq!(
-        compile(compiler, std, &format!("user-{compiler}{std}"), &files),
+        compile_user_header(compiler, std, "user", "reader", include_str!("reader.yaml")),
         (true, String::new())
     );
 }
 
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_user_header_of_a_family_with_an_event_is_valid_c(compiler: &str, std: &str) {
-    let source =
-        Source::parse("specs/watch.yaml", include_str!("event.yaml")).expect("a valid spec");
-    let header = |x| configure().generate(&source, x).expect("a header");
-
-    let files = [
-        (
-            "netlinker.h",
-            configure().runtime().expect("a runtime header"),
-        ),
-        ("linux/watch.h", header(Output::Uapi)),
-        ("watch.h", header(Output::User)),
-        ("main.c", "#include <watch.h>\n".to_owned()),
-    ];
-
     assert_eq!(
-        compile(compiler, std, &format!("event-{compiler}{std}"), &files),
+        compile_user_header(compiler, std, "event", "watch", include_str!("event.yaml")),
         (true, String::new())
     );
 }

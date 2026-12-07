@@ -281,33 +281,21 @@ impl<T: Transport> Client<T> {
                 seq,
                 family,
                 events,
-                at,
+                ref mut at,
             } = self.stream
             else {
                 return Ok(None);
             };
 
-            let Some(x) = frame(&self.recv, at) else {
+            let Some(x) = frame(&self.recv, *at) else {
                 self.transport.recv(&mut self.recv).await?;
 
-                self.stream = Stream::Open {
-                    seq,
-                    family,
-                    events,
-                    at: 0,
-                };
+                *at = 0;
 
                 continue;
             };
 
-            let next = x.as_ref().map_or(self.recv.len(), |x| x.next);
-
-            self.stream = Stream::Open {
-                seq,
-                family,
-                events,
-                at: next,
-            };
+            *at = x.as_ref().map_or(self.recv.len(), |x| x.next);
 
             let x = x?;
 

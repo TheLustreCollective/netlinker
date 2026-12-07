@@ -17,7 +17,7 @@ use crate::{
         rules::Rules,
         shape::unsupported,
     },
-    resolve::{Kind, Op, Resolved},
+    resolve::{Kind, Op, Resolved, Set},
     spec::{Extension, Message, Operation, Spec},
 };
 use proc_macro2::{Ident, Literal, TokenStream};
@@ -129,97 +129,136 @@ fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
         .collect()
 }
 
-fn operation<X: Extension>(
-    family: &Resolved<'_, X>,
-    records: &mut Records<'_>,
-    requests: &mut Vec<Request>,
-    op: &Op<'_, X>,
-    server: bool,
-) -> Result<(), Error> {
-    let spec = op.spec;
+struct Context<'r, 's, X: Extension> {
+    family: &'r Resolved<'s, X>,
+    spec: &'s Operation<X>,
+    command: u8,
+    base: Ident,
+    set: Option<&'r Set<'s, X>>,
+    attrs: Vec<TokenStream>,
+}
 
-    match (op.kind(), &spec.event) {
-        (Kind::Call, None) => {}
-        (Kind::Call, Some(_)) => return Err(unsupported("event", place(spec))),
-        (Kind::Event, _) => return Ok(()),
-        (Kind::Notification, _) => return Err(unsupported("notification", place(spec))),
+impl<'r, 's, X: Extension> Context<'r, 's, X> {
+    fn set(&self) -> Result<&'r Set<'s, X>, Error> {
+        self.set
+            .ok_or_else(|| unsupported("message without an attribute set", place(self.spec)))
     }
+}
 
-    let command = command(family, op)?;
-    let parts = parts(spec);
-    let item = records.rules.item(&spec.name, false);
-    let base = item.rename.map_or_else(|| pascal(&spec.name), Ok)?;
-    let set = spec.attribute_set.as_deref().and_then(|x| family.set(x));
-    let set = || set.ok_or_else(|| unsupported("message without an attribute set", place(spec)));
-
-    let split_reply = matches!(
-        parts.as_slice(),
+fn replies<X: Extension>(
+    cx: &Context<'_, '_, X>,
+    records: &mut Records<'_>,
+    parts: &[Part<'_>],
+    server: bool,
+) -> Result<Vec<Option<Ident>>, Error> {
+    let split = matches!(
+        parts,
         [Part { reply: Some(a), .. }, Part { reply: Some(b), .. }] if a != b
     );
 
-    let mut replies = vec![];
-
-    for x in &parts {
-        let reply = match &x.reply {
-            None => None,
+    parts
+        .iter()
+        .map(|x| match &x.reply {
+            None => Ok(None),
             Some(attrs) => {
-                let name = suffixed(&base, split_reply.then_some(x.mode), "");
+                let name = suffixed(&cx.base, split.then_some(x.mode), "");
 
-                records.add(family, name.clone(), &spec.name, set()?, attrs)?;
+                records.add(cx.family, name.clone(), &cx.spec.name, cx.set()?, attrs)?;
 
                 if server {
                     records.encodable_record(&name);
                 }
 
-                Some(name)
+                Ok(Some(name))
             }
-        };
+        })
+        .collect()
+}
 
-        replies.push(reply);
-    }
-
-    let split = matches!(
-        (parts.as_slice(), replies.as_slice()),
+fn split_requests(parts: &[Part<'_>], replies: &[Option<Ident>]) -> bool {
+    matches!(
+        (parts, replies),
         ([a, b], [ra, rb]) if a.request != b.request || ra != rb
-    );
+    )
+}
 
-    for (x, reply) in parts.iter().zip(replies) {
-        if !split && x.mode == Mode::Dump && parts.len() == 2 {
-            continue;
-        }
+fn requests<X: Extension>(
+    cx: &Context<'_, '_, X>,
+    records: &mut Records<'_>,
+    parts: &[Part<'_>],
+    replies: Vec<Option<Ident>>,
+) -> Result<Vec<Request>, Error> {
+    let split = split_requests(parts, &replies);
 
-        let fields = match x.request.is_empty() {
-            true => vec![],
-            false => records.fields(
-                family,
-                set()?,
-                &x.request,
-                Some((&spec.name, Side::Request)),
-                &mut vec![],
-            )?,
-        };
+    parts
+        .iter()
+        .zip(replies)
+        .filter(|(x, _)| split || x.mode != Mode::Dump || parts.len() != 2)
+        .map(|(x, reply)| {
+            let fields = match x.request.is_empty() {
+                true => vec![],
+                false => records.fields(
+                    cx.family,
+                    cx.set()?,
+                    &x.request,
+                    Some((&cx.spec.name, Side::Request)),
+                    &mut vec![],
+                )?,
+            };
 
-        records.encodable(&fields);
+            records.encodable(&fields);
 
-        requests.push(Request {
-            name: suffixed(&base, split.then_some(x.mode), "Request"),
-            operation: spec.name.clone(),
-            set: spec
-                .attribute_set
-                .clone()
-                .unwrap_or_else(|| spec.name.clone()),
-            fields,
-            reply,
-            command,
-            modes: match split {
-                true => vec![x.mode],
-                false => parts.iter().map(|x| x.mode).collect(),
-            },
-            attrs: item.attrs.clone(),
-        });
+            Ok(Request {
+                name: suffixed(&cx.base, split.then_some(x.mode), "Request"),
+                operation: cx.spec.name.clone(),
+                set: cx
+                    .spec
+                    .attribute_set
+                    .clone()
+                    .unwrap_or_else(|| cx.spec.name.clone()),
+                fields,
+                reply,
+                command: cx.command,
+                modes: match split {
+                    true => vec![x.mode],
+                    false => parts.iter().map(|x| x.mode).collect(),
+                },
+                attrs: cx.attrs.clone(),
+            })
+        })
+        .collect()
+}
+
+fn operation<X: Extension>(
+    family: &Resolved<'_, X>,
+    records: &mut Records<'_>,
+    op: &Op<'_, X>,
+    server: bool,
+) -> Result<Vec<Request>, Error> {
+    let spec = op.spec;
+
+    match (op.kind(), &spec.event) {
+        (Kind::Call, None) => {}
+        (Kind::Call, Some(_)) => return Err(unsupported("event", place(spec))),
+        (Kind::Event, _) => return Ok(vec![]),
+        (Kind::Notification, _) => return Err(unsupported("notification", place(spec))),
     }
 
-    Ok(())
+    let item = records.rules.item(&spec.name, false);
+
+    let cx = Context {
+        family,
+        spec,
+        command: command(family, op)?,
+        base: item.rename.map_or_else(|| pascal(&spec.name), Ok)?,
+        set: spec.attribute_set.as_deref().and_then(|x| family.set(x)),
+        attrs: item.attrs,
+    };
+
+    let parts = parts(spec);
+    let replies = replies(&cx, records, &parts, server)?;
+
+    requests(&cx, records, &parts, replies)
 }
 
 pub(crate) fn generate<X: Extension>(
@@ -233,7 +272,7 @@ pub(crate) fn generate<X: Extension>(
     let vis = visibility(settings.visibility);
 
     for op in chosen(&family, settings.operations)? {
-        operation(&family, &mut records, &mut requests, op, settings.server)?;
+        requests.extend(operation(&family, &mut records, op, settings.server)?);
     }
 
     let (enum_names, enums): (Vec<_>, Vec<_>) = records
@@ -377,6 +416,7 @@ operations:
     #[test_case("{ name: x, type: u32 }", "{ name: x, type: sint, byte-order: big-endian }", "attribute `inner.x`: byte-order on uint or sint is not supported" ; "big endian sint")]
     #[test_case("{ name: on, type: flag }", "{ name: on, type: flag, multi-attr: true }", "attribute `top.on`: multi-attr flag is not supported" ; "multi attr flag")]
     #[test_case("      do:\n", "      fixed-header: hdr\n      do:\n", "operation `get`: fixed-header is not supported" ; "fixed header")]
+    #[test_case("      attribute-set: top\n      do:\n        request:\n          attributes: [id]\n        reply:\n          attributes: [id, inner, on]\n", "      do:\n        reply: {}\n", "operation `get`: message without an attribute set is not supported" ; "a reply without an attribute set")]
     fn an_unsupported_construct_that_an_operation_reaches_is_an_error(
         from: &str,
         to: &str,
