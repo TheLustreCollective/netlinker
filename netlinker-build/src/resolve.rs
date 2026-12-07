@@ -44,15 +44,13 @@ pub enum Kind {
 
 impl<X: Extension> Op<'_, X> {
     pub const fn kind(&self) -> Kind {
-        match (&self.spec.notify, &self.spec.event) {
-            (Some(_), _) => Kind::Notification,
-            (None, Some(_)) => Kind::Event,
-            (None, None) => Kind::Call,
-        }
-    }
+        let request = self.spec.r#do.is_some() || self.spec.dump.is_some();
 
-    pub const fn is_event_with_do_or_dump(&self) -> bool {
-        matches!(self.kind(), Kind::Event) && (self.spec.r#do.is_some() || self.spec.dump.is_some())
+        match (&self.spec.notify, request, &self.spec.event) {
+            (Some(_), _, _) => Kind::Notification,
+            (None, true, _) | (None, false, None) => Kind::Call,
+            (None, false, Some(_)) => Kind::Event,
+        }
     }
 }
 
@@ -674,24 +672,13 @@ operations:
     #[test_case("{ name: e, doc: E., event: { attributes: [] } }", Kind::Event ; "an event with an empty list")]
     #[test_case("{ name: e, doc: E., attribute-set: health, event: { attributes: [ healthy ] } }", Kind::Event ; "an event with attributes")]
     #[test_case("{ name: e, doc: E., event: {}, mcgrp: watch }", Kind::Event ; "an event with a multicast group")]
-    #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", Kind::Event ; "an event with a do")]
+    #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", Kind::Call ; "an event with a do")]
+    #[test_case("{ name: e, doc: E., event: {}, dump: { request: {} } }", Kind::Call ; "an event with a dump")]
     #[test_case("{ name: e, doc: E., event: {}, notify: a }", Kind::Notification ; "an event with a notification")]
+    #[test_case("{ name: e, doc: E., notify: a, do: { request: {} } }", Kind::Notification ; "a notification with a do")]
     #[test_case("{ name: e, doc: E., notify: a }", Kind::Notification ; "a notification")]
-    fn notify_then_event_gives_the_kind_of_an_operation(op: &str, kind: Kind) {
+    fn notify_then_a_request_then_event_gives_the_kind_of_an_operation(op: &str, kind: Kind) {
         assert_eq!(with_operation_e(op, |x| x.kind()), kind);
-    }
-
-    #[test_case("{ name: e, doc: E., event: {}, do: { request: {} } }", true ; "an event with a do")]
-    #[test_case("{ name: e, doc: E., event: {}, dump: { request: {} } }", true ; "an event with a dump")]
-    #[test_case("{ name: e, doc: E., event: {} }", false ; "an event")]
-    #[test_case("{ name: e, doc: E., event: {}, mcgrp: watch }", false ; "an event with a multicast group")]
-    #[test_case("{ name: e, doc: E., do: { request: {} } }", false ; "a do")]
-    #[test_case("{ name: e, doc: E., notify: a, do: { request: {} } }", false ; "a notification with a do")]
-    fn only_an_event_with_a_do_or_a_dump_is_an_event_with_do_or_dump(op: &str, outcome: bool) {
-        assert_eq!(
-            with_operation_e(op, |x| x.is_event_with_do_or_dump()),
-            outcome
-        );
     }
 
     #[test]

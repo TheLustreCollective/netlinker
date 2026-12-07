@@ -17,7 +17,7 @@ impl Event {
         let commands = x
             .resolved
             .operations()
-            .filter(|op| op.kind() == Kind::Event && !op.is_event_with_do_or_dump())
+            .filter(|op| op.kind() == Kind::Event)
             .map(|op| {
                 x.commands()
                     .name(Place::Operation(op.spec.name.clone()), &op.spec.name)

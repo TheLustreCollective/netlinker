@@ -82,7 +82,12 @@ fn chosen<'r, 's, X: Extension>(
     match operations {
         None => Ok(family
             .operations()
-            .filter(|x| x.kind() != Kind::Notification && !x.is_event_with_do_or_dump())
+            .filter(|x| {
+                matches!(
+                    (x.kind(), &x.spec.event),
+                    (Kind::Call, None) | (Kind::Event, _)
+                )
+            })
             .collect()),
         Some(xs) => xs
             .iter()
@@ -119,7 +124,7 @@ fn command<X: Extension>(family: &Resolved<'_, X>, op: &Op<'_, X>) -> Result<u8,
 fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
     family
         .operations()
-        .filter(|x| x.kind() == Kind::Event && !x.is_event_with_do_or_dump())
+        .filter(|x| x.kind() == Kind::Event)
         .map(|x| byte(x.spec, x.reply))
         .collect()
 }
@@ -133,13 +138,11 @@ fn operation<X: Extension>(
 ) -> Result<(), Error> {
     let spec = op.spec;
 
-    match op.kind() {
-        Kind::Call => {}
-        Kind::Event if op.is_event_with_do_or_dump() => {
-            return Err(unsupported("event", place(spec)));
-        }
-        Kind::Event => return Ok(()),
-        Kind::Notification => return Err(unsupported("notification", place(spec))),
+    match (op.kind(), &spec.event) {
+        (Kind::Call, None) => {}
+        (Kind::Call, Some(_)) => return Err(unsupported("event", place(spec))),
+        (Kind::Event, _) => return Ok(()),
+        (Kind::Notification, _) => return Err(unsupported("notification", place(spec))),
     }
 
     let command = command(family, op)?;

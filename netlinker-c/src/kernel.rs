@@ -293,7 +293,7 @@ fn entries(x: &Family<'_>, guards: &Guards) -> Result<Vec<Entry>, Error> {
     let entries = x
         .resolved
         .operations()
-        .filter(|op| op.kind() != Kind::Event || op.is_event_with_do_or_dump())
+        .filter(|op| op.kind() != Kind::Event)
         .filter_map(|op| entry(x, guards, op.spec).transpose())
         .collect::<Result<Vec<_>, Error>>()?;
 
