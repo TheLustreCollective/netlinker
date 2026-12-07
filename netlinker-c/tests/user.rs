@@ -39,11 +39,11 @@ fn a_sized_reads_setting_that_names_no_reader_is_refused(
     names: &[&str],
     message: &str,
 ) {
-    let source = Source::parse(format!("specs/{family}.yaml"), spec).unwrap();
-
-    let x = configure()
-        .sized_reads(names.iter().copied())
-        .generate(&source, Output::User);
+    let x = Source::parse(format!("specs/{family}.yaml"), spec).and_then(|source| {
+        configure()
+            .sized_reads(names.iter().copied())
+            .generate(&source, Output::User)
+    });
 
     assert_eq!(x.map_err(|e| e.to_string()), Err(message.to_owned()));
 }
