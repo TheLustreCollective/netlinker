@@ -146,6 +146,7 @@ Settings that target specific items take a dot-separated path:
 | `optional(path)`                      | attribute          | Wrap the field in `Option<_>` on every matching request and reply (`None` when absent; skipped on encode when `None`)                                                |
 | `optional_request(path)`              | `<op>.<attribute>` | Same as `optional`, but only on the operation's requests                                                                                                             |
 | `optional_reply(path)`                | `<op>.<attribute>` | Same as `optional`, but only on the operation's replies                                                                                                              |
+| `one_of(path)`                        | nested set         | Add an enum `<Record>OneOf` with one variant for each attribute, and `TryFrom<Record>` that fails with `Error::OneOf` unless exactly one is present           |
 | `type_attribute(path, "#[..]")`       | `.` or item        | Add outer attributes to generated types (`.` applies to every type)                                                                                                  |
 | `field_attribute(path, "#[..]")`      | attribute          | Add outer attributes to a field                                                                                                                                      |
 | `extern_path(path, "crate::Type")`    | definition         | Map a spec enum to an existing Rust type instead of generating it                                                                                                    |
@@ -162,6 +163,13 @@ that side, paths targeting an attribute set (sets, including nested ones, share
 a single struct across requests and replies), and `flag` or `multi-attr`
 fields. Combining `optional` with a one-sided form makes the field optional on
 every side either setting covers.
+
+`one_of` is for a set whose nests the kernel sends one at a time. Each
+attribute must be `optional`, so a `flag` or `multi-attr` one is an error:
+`configure().optional("via.wire").optional("via.radio").one_of("via")` gives
+`enum ViaOneOf<'a> { Wire(Wire), Radio(Radio<'a>) }`. The enum takes the
+derives, `type_attribute`s and visibility of the record; requests keep the
+record.
 
 ## Spec extensions
 
