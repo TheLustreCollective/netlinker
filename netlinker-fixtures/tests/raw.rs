@@ -365,13 +365,23 @@ async fn an_absent_family_is_looked_up_again() {
     assert_eq!(client.family_id("gadget").await, Ok(GADGET));
 }
 
-async fn end_after_one_step<T: Transport>(client: &mut Client<T>) {
-    client.family_id("gadget").await.unwrap();
+async fn end_after_one_step<T: Transport>(client: &mut Client<T>) -> Result<(), Error> {
+    client.family_id("gadget").await?;
 
-    let mut replies = client.raw(&request(REQUEST, &[])).await.unwrap();
+    let mut replies = client.raw(&request(REQUEST, &[])).await?;
 
-    replies.next().await.unwrap();
+    replies.next().await?;
     replies.end();
+
+    Ok(())
+}
+
+async fn raw_after_an_ended_answer(client: &mut Client<Wire>) -> Result<Vec<Step>, Error> {
+    end_after_one_step(client).await?;
+
+    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await?;
+
+    Ok(read(&mut replies, 2).await)
 }
 
 fn linked(seq: u32, peer: &str) -> Vec<u8> {
@@ -385,7 +395,7 @@ async fn the_request_after_an_ended_raw_answer_is_sent_with_no_receive_before_it
     let wire = kernel([record(2, "a"), status(ERROR, 3, 0, None)]).into_transport();
     let mut client = Client::new(Ordered::from(wire));
 
-    end_after_one_step(&mut client).await;
+    end_after_one_step(&mut client).await.unwrap();
 
     _ = client.call(&SetRequest::from(&device())).await;
 
@@ -399,14 +409,16 @@ async fn the_request_after_an_ended_raw_answer_is_sent_with_no_receive_before_it
 #[test_case(status(ERROR, 2, EINVAL, None) ; "an error message")]
 #[test_case(status(DONE, 2, 0, None) ; "a done message")]
 #[tokio::test]
-async fn a_typed_call_skips_a_late_message_of_an_ended_raw_answer(late: Vec<u8>) {
+async fn a_typed_call_skips_a_late_message_of_an_ended_raw_answer(
+    late: Vec<u8>,
+) -> Result<(), Error> {
     let mut client = kernel([
         record(2, "a"),
         late,
         [linked(3, "b"), status(ERROR, 3, 0, None)].concat(),
     ]);
 
-    end_after_one_step(&mut client).await;
+    end_after_one_step(&mut client).await?;
 
     assert_eq!(
         client.call(&PeerDoRequest { peer: "b" }).await,
@@ -415,6 +427,8 @@ async fn a_typed_call_skips_a_late_message_of_an_ended_raw_answer(late: Vec<u8>)
             speed: 10
         })
     );
+
+    Ok(())
 }
 
 #[test_case(record(2, "late") ; "a family message")]
@@ -428,13 +442,9 @@ async fn a_raw_request_skips_a_late_message_of_an_ended_raw_answer(late: Vec<u8>
         [record(3, "b"), status(ERROR, 3, 0, None)].concat(),
     ]);
 
-    end_after_one_step(&mut client).await;
-
-    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await.unwrap();
-
     assert_eq!(
-        read(&mut replies, 2).await,
-        [peer("b"), Ok(Some(Seen::Ack))]
+        raw_after_an_ended_answer(&mut client).await,
+        Ok(vec![peer("b"), Ok(Some(Seen::Ack))])
     );
 }
 
