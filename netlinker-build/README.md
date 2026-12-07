@@ -136,7 +136,7 @@ Settings that target specific items take a dot-separated path:
 
 | Setting                               | Path               | Effect                                                                                                                                                               |
 | ------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operations([..])`                    | —                  | Generate only the listed operations (default: all operations but notifications and other events)                                                                                 |
+| `operations([..])`                    | —                  | Generate only the listed operations (default: all operations but notifications and events with `do` or `dump`)                                                                      |
 | `build_client(false)`                 | —                  | Omit the generated client (default: `true`)                                                                                                                          |
 | `build_server(true)`                  | —                  | Also implement `Encode` for reply structs (default: `false`)                                                                                                         |
 | `visibility(Visibility::Crate)`       | —                  | Emit `pub(crate)` on generated items, fields, and methods, which helps in private modules when `unreachable_pub` is denied (default: `Visibility::Public`)           |
@@ -202,7 +202,7 @@ the location:
 - `bitfield32`, `indexed-array`, and `nest-type-value`
 - `byte-order: little-endian`, and `byte-order` on `uint` or `sint`
 - `multi-attr` flags and recursive nests
-- Notifications (`notify`), and events with `do`, `dump` or `mcgrp`;
+- Notifications (`notify`), and events with `do` or `dump`; `mcgrp` and
   `mcast-groups` are parsed into the spec model only
 - Command values above 255, or `value-start` given by name
 
@@ -210,15 +210,16 @@ The parser reads the three generic netlink levels (`genetlink`, `genetlink-c`,
 `genetlink-legacy`); the generator targets plain `genetlink` and refuses the
 constructs above. A `netlink-raw` spec (such as `rtnetlink`) does not parse.
 
-An event operation has `event`, and no `do`, `dump`, `notify` or `mcgrp`. It is a message that the kernel sends on its own, with its
+An event operation has `event`, and no `do`, `dump` or `notify`. It is a message that the kernel sends on its own, with its
 own command number. A dump that can wait sends one as its first message, so
 that the first read returns at once. The generated family lists the command of
 each event operation in `Family::EVENTS`, and a dump skips a message with one
 of these commands. An event operation gives no request or reply type, and
 naming it in `operations(...)` is not an error. An event is skipped by the
-readers today; its attributes are not given to a caller yet.
+readers today; its attributes are not given to a caller yet. The client joins
+no multicast group, so the `mcgrp` of an event operation is not used.
 
-Notifications, other events, and multicast groups aren't supported. When you
-don't pass `operations(...)`, operations with `notify`, and events with `do`,
-`dump` or `mcgrp`, are skipped automatically so you still get the rest of the
-family. Explicitly naming one in `operations(...)` is an error.
+Notifications, events with `do` or `dump`, and multicast groups aren't
+supported. When you don't pass `operations(...)`, operations with `notify`, and
+events with `do` or `dump`, are skipped automatically so you still get the rest
+of the family. Explicitly naming one in `operations(...)` is an error.

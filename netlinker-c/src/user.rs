@@ -17,7 +17,7 @@ use call::Call;
 use event::Event;
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
-    resolve::{Kind, Op},
+    resolve::Op,
     spec::{Strict, SubOperation},
 };
 use reply::Reply;
@@ -82,10 +82,7 @@ fn refused(x: &Op<'_, Strict>) -> Result<(), Error> {
     first_present(
         &[
             ("`notify` in the user header", op.notify.is_some()),
-            (
-                "`event` in the user header",
-                matches!(x.kind(), Kind::Asynchronous(_)) && op.event.is_some(),
-            ),
+            ("`event` in the user header", x.is_event_with_do_or_dump()),
             ("`mcgrp` in the user header", op.mcgrp.is_some()),
         ],
         |construct| unsupported(Place::Operation(op.name.clone()), construct),

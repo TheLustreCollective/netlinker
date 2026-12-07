@@ -149,11 +149,12 @@ generation fails.
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
 
-An event operation has `event`, and no `do`, `dump`, `notify` or `mcgrp`. It
+An event operation has `event`, and no `do`, `dump` or `notify`. It
 has its entry in the command enum of the uAPI header, but no policy, no handler
 prototype and no entry in the operation table. Kernel code sends it by hand
 with the generated command name, for example as the first message of a dump
-that can wait, so that the first read of the reader returns at once.
+that can wait, so that the first read of the reader returns at once. The
+family header does not use the `mcgrp` of an event operation.
 
 Your hand-written kernel `.c` file still handles:
 
@@ -163,8 +164,8 @@ Your hand-written kernel `.c` file still handles:
 - Registering and unregistering `<family>_nl_family`
 
 The family header rejects specs that use `pre`/`post` on `do`, `config-cond`,
-`kernel-family.sock-priv`, `notify`, `event` together with `do`, `dump` or
-`mcgrp`, `mcgrp`, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
+`kernel-family.sock-priv`, `notify`, `event` together with `do` or `dump`,
+`mcgrp` on an operation that is not an event operation, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
 also rejects `pre`/`post` names that collide with symbols generated in the
 family or uAPI header (include guards, policies, handlers, family/ops records,
 uAPI macros, and enum constants). Multiple operations can share the same `pre`

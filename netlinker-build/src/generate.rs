@@ -82,7 +82,7 @@ fn chosen<'r, 's, X: Extension>(
     match operations {
         None => Ok(family
             .operations()
-            .filter(|x| !matches!(x.kind(), Kind::Asynchronous(_)))
+            .filter(|x| x.kind() != Kind::Notification && !x.is_event_with_do_or_dump())
             .collect()),
         Some(xs) => xs
             .iter()
@@ -119,7 +119,7 @@ fn command<X: Extension>(family: &Resolved<'_, X>, op: &Op<'_, X>) -> Result<u8,
 fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
     family
         .operations()
-        .filter(|x| x.kind() == Kind::Event)
+        .filter(|x| x.kind() == Kind::Event && !x.is_event_with_do_or_dump())
         .map(|x| byte(x.spec, x.reply))
         .collect()
 }
@@ -135,8 +135,11 @@ fn operation<X: Extension>(
 
     match op.kind() {
         Kind::Call => {}
+        Kind::Event if op.is_event_with_do_or_dump() => {
+            return Err(unsupported("event", place(spec)));
+        }
         Kind::Event => return Ok(()),
-        Kind::Asynchronous(construct) => return Err(unsupported(construct, place(spec))),
+        Kind::Notification => return Err(unsupported("notification", place(spec))),
     }
 
     let command = command(family, op)?;
@@ -571,9 +574,9 @@ operations:
     #[test_case(configure().extern_path(".", "x"), "setting `.`: this setting needs the path of a definition" ; "an extern path on the family")]
     #[test_case(configure().field_attribute("top.id", "derive(Eq)"), "setting `top.id`: the value is not an outer attribute such as `#[derive(Eq)]`" ; "a bad attribute")]
     #[test_case(configure().field_type("top.inner", "u32"), "setting `top.inner`: field_type needs an integer attribute" ; "a field type on a nest")]
-    #[test_case(configure(), "ok" ; "the default without notifications and events")]
+    #[test_case(configure(), "ok" ; "the default")]
     #[test_case(configure().operations(["changed"]), "operation `changed`: notification is not supported" ; "a named notification")]
-    #[test_case(configure().operations(["gone"]), "operation `gone`: event is not supported" ; "a named event")]
+    #[test_case(configure().operations(["gone"]), "ok" ; "a named event with a multicast group")]
     #[test_case(configure().optional_request("other.id"), "setting `other.id`: the attribute is in no request of the operation in the output" ; "a request side that does not carry the attribute")]
     #[test_case(configure().optional_reply("other.inner"), "setting `other.inner`: the attribute is in no reply of the operation in the output" ; "a reply side that does not carry the attribute")]
     #[test_case(configure().optional_request("top.id"), "setting `top.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request side on a set path")]
@@ -588,7 +591,9 @@ operations:
     const GONE: &str = "      event:\n        attributes: [id]\n      mcgrp: watch\n";
 
     #[test_case("      event: {}\n", &["get", "gone"], "ok" ; "a named event")]
-    #[test_case("      event: {}\n      mcgrp: watch\n", &["gone"], "operation `gone`: event is not supported" ; "a named event with a multicast group")]
+    #[test_case("      event: {}\n      mcgrp: watch\n", &["get", "gone"], "ok" ; "a named event with a multicast group")]
+    #[test_case("      event: {}\n      do:\n        request:\n          attributes: [id]\n", &["gone"], "operation `gone`: event is not supported" ; "a named event with a do")]
+    #[test_case("      event: {}\n      dump:\n        request:\n          attributes: [id]\n", &["gone"], "operation `gone`: event is not supported" ; "a named event with a dump")]
     #[test_case("      event: {}\n      notify: get\n", &["gone"], "operation `gone`: notification is not supported" ; "a named event with a notification")]
     #[test_case("      event:\n        attributes: [id]\n", &["get", "gone"], "ok" ; "a named event with attributes")]
     fn an_event_operation_is_accepted_and_each_other_event_is_refused(
@@ -604,10 +609,31 @@ operations:
 
     #[test_case("      event: {}\n" ; "with no attributes")]
     #[test_case("      event:\n        attributes: [id]\n" ; "with attributes")]
+    #[test_case("      event: {}\n      mcgrp: watch\n" ; "with a multicast group")]
     fn the_family_gives_the_command_of_an_event_operation(to: &str) {
         let x = generate(GONE, to, &["get"]).unwrap();
 
         assert!(x.contains("const EVENTS: &'static [u8] = &[4];"));
+    }
+
+    #[test_case("      event: {}\n      do:\n        request:\n          attributes: [id]\n" ; "with a do")]
+    #[test_case("      event: {}\n      dump:\n        request:\n          attributes: [id]\n" ; "with a dump")]
+    fn the_family_gives_no_command_of_an_event_with_a_do_or_a_dump(to: &str) {
+        let x = generate(GONE, to, &["get"]).unwrap();
+
+        assert!(!x.contains("const EVENTS"));
+    }
+
+    #[test_case("      event: {}\n      do:\n        request:\n          attributes: [id]\n" ; "an event with a do")]
+    #[test_case("      event: {}\n      dump:\n        request:\n          attributes: [id]\n" ; "an event with a dump")]
+    #[test_case("      notify: get\n" ; "a notification")]
+    fn the_default_operations_skip_an_operation_that_is_not_supported(to: &str) {
+        let spec: Spec = SPEC.replacen(GONE, to, 1).parse().unwrap();
+
+        assert_eq!(
+            methods(&configure().generate(&spec).unwrap()),
+            ["get", "other"]
+        );
     }
 
     #[test]

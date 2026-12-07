@@ -284,6 +284,7 @@ const PATH: &str = "but only a plain relative path of letters, digits and `. / _
 #[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., config-cond: tiny,", "operation `get`: `config-cond` in the family header is not supported" ; "a config condition")]
 #[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., notify: walk,", "operation `get`: a notification in the family header is not supported" ; "a notify")]
 #[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., event: { attributes: [ id ] },", "operation `get`: a notification in the family header is not supported" ; "an event")]
+#[test_case("{ name: walk, doc: Walk.,", "{ name: walk, doc: Walk., event: {},", "operation `walk`: a notification in the family header is not supported" ; "an event with a dump")]
 #[test_case("{ name: get, doc: Get.,", "{ name: get, doc: Get., mcgrp: m,", "operation `get`: `mcgrp` in the family header is not supported" ; "a multicast group of an operation")]
 #[test_case("operations:", "mcast-groups: { list: [ { name: m } ] }\noperations:", "the spec: `mcast-groups` in the family header is not supported" ; "multicast groups")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nkernel-family: { sock-priv: struct tiny_priv }", "the spec: `kernel-family.sock-priv` in the family header is not supported" ; "a socket private type")]
@@ -628,6 +629,8 @@ fn user(edits: &[(&str, &str)]) -> Result<String, Error> {
 #[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, mcgrp: m, ")], "operation `get`: `mcgrp` in the user header is not supported" ; "an operation with a multicast group")]
 #[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, notify: get, ")], "operation `get`: `notify` in the user header is not supported" ; "a notification")]
 #[test_case(&[("attribute-set: tiny, ", "attribute-set: tiny, event: { attributes: [ id ] }, ")], "operation `get`: `event` in the user header is not supported" ; "an event")]
+#[test_case(&[("  list:\n", "  list:\n    - { name: walk, doc: Walk., event: {}, dump: {} }\n")], "operation `walk`: `event` in the user header is not supported" ; "an event with a dump")]
+#[test_case(&[("  list:\n", "  list:\n    - { name: begin, doc: Begin., event: {}, mcgrp: m }\n")], "operation `begin`: `mcgrp` in the user header is not supported" ; "an event with a multicast group")]
 #[test_case(&[("operations:", "mcast-groups: { list: [ { name: m } ] }\noperations:")], "the spec: `mcast-groups` in the user header is not supported" ; "multicast groups")]
 fn a_spec_that_the_user_header_cannot_read_is_refused(edits: &[(&str, &str)], message: &str) {
     assert_eq!(
