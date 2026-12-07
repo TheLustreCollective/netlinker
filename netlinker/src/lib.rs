@@ -25,7 +25,7 @@ pub use crate::replay::{Replay, Sent};
 pub use crate::socket::{Socket, SocketOptions};
 pub use crate::{
     attrs::{Attr, Attrs},
-    client::{Client, Replies, Transport},
+    client::{Client, RawReplies, RawReply, RawRequest, Replies, Transport},
     error::{Error, Fault, convert},
     family::{Decode, Do, Dump, Encode, Family, Request},
     slot::{List, Slot},

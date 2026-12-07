@@ -2,7 +2,8 @@ use netlinker::{Client, Error, Replies};
 use netlinker_fixtures::{
     beacon::FlashRequest,
     datagram::{
-        ACK, ACK_TLVS, CAPPED, CTRL, DONE, DUMP, DUMP_INTR, ERROR, REQUEST, Wire, generic, message,
+        ACK, ACK_TLVS, CAPPED, CTRL, DONE, DUMP, DUMP_INTR, ERROR, Io, Ordered, REQUEST, Wire,
+        generic, message,
     },
     device, flash,
     nlctrl::GetfamilyDumpRequest,
@@ -559,6 +560,35 @@ async fn a_left_dump_is_drained_before_the_next_request() {
         .unwrap();
 
     assert_eq!(client.call(&set()).await, Ok(()));
+}
+
+#[tokio::test]
+async fn a_left_dump_is_read_to_its_end_before_the_next_request_is_sent() {
+    let mut client = Client::new(Ordered::from(left().into_transport()));
+
+    client
+        .dump(&PeerDumpRequest)
+        .await
+        .unwrap()
+        .next()
+        .await
+        .unwrap();
+
+    client.call(&set()).await.unwrap();
+
+    assert_eq!(
+        client.transport().order,
+        [
+            Io::Send,
+            Io::Recv,
+            Io::Send,
+            Io::Recv,
+            Io::Recv,
+            Io::Recv,
+            Io::Send,
+            Io::Recv
+        ]
+    );
 }
 
 #[tokio::test]

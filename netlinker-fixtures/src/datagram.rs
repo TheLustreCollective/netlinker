@@ -62,3 +62,37 @@ pub fn message(kind: u16, flags: u16, seq: u32, body: &[u8]) -> Vec<u8> {
 pub fn generic(kind: u16, flags: u16, seq: u32, attrs: &[u8]) -> Vec<u8> {
     message(kind, flags, seq, &[&GENERIC_HEADER[..], attrs].concat())
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Io {
+    Send,
+    Recv,
+}
+
+pub struct Ordered {
+    pub wire: Wire,
+    pub order: Vec<Io>,
+}
+
+impl From<Wire> for Ordered {
+    fn from(wire: Wire) -> Self {
+        Self {
+            wire,
+            order: vec![],
+        }
+    }
+}
+
+impl Transport for Ordered {
+    async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+        self.order.push(Io::Send);
+
+        self.wire.send(datagram).await
+    }
+
+    async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+        self.order.push(Io::Recv);
+
+        self.wire.recv(buf).await
+    }
+}

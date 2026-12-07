@@ -145,30 +145,42 @@ fn parse(rest: &[u8]) -> Result<(Header, &[u8]), Error> {
     Ok((x, body))
 }
 
+pub(crate) struct Message {
+    pub(crate) command: u8,
+    pub(crate) version: u8,
+    pub(crate) attributes: Range<usize>,
+}
+
 pub(crate) enum Part {
-    Record(Range<usize>),
+    Record(Message),
     Event,
 }
 
 impl Frame<'_> {
     pub(crate) fn part(&self, events: &[u8]) -> Result<Part, Error> {
-        let attributes = self.attributes()?;
+        let x = self.message()?;
 
-        Ok(match self.body.first() {
-            Some(x) if events.contains(x) => Part::Event,
-            _ => Part::Record(attributes),
+        Ok(match events.contains(&x.command) {
+            true => Part::Event,
+            false => Part::Record(x),
         })
     }
 
-    pub(crate) fn attributes(&self) -> Result<Range<usize>, Error> {
-        match self.body.len() {
-            x if x < GENL_HEADER => Err(Error::Truncated {
-                set: "generic netlink message",
-                need: GENL_HEADER,
-                have: x,
-            }),
-            x => Ok(self.start + GENL_HEADER..self.start + x),
-        }
+    pub(crate) fn message(&self) -> Result<Message, Error> {
+        let ([command, version, ..], _) =
+            self.body
+                .split_first_chunk::<GENL_HEADER>()
+                .ok_or(Error::Truncated {
+                    set: "generic netlink message",
+                    need: GENL_HEADER,
+                    have: self.body.len(),
+                })?;
+
+        Ok(Message {
+            command: *command,
+            version: *version,
+            attributes: self.start + GENL_HEADER..self.start + self.body.len(),
+        })
     }
 
     pub(crate) fn status(&self) -> Result<(), Error> {
