@@ -1,0 +1,7 @@
+# The generator writes these files; `cargo test -p netlinker-fixtures --test fresh` checks them.
+exclude_files = [
+  "netlinker-fixtures/beacon/*.rs",
+  "netlinker-fixtures/gadget/*.rs",
+  "netlinker-fixtures/nlctrl/*.rs",
+  "netlinker-fixtures/relay/*.rs",
+]
