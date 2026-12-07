@@ -8,6 +8,7 @@ use test_case::test_case;
 
 const GADGET: u16 = 0x20;
 const ENOENT: i32 = 2;
+const EINVAL: i32 = 22;
 
 fn set() -> SetRequest<'static> {
     SetRequest::from(&device())
@@ -153,6 +154,33 @@ async fn an_interrupted_dump_ends_with_the_error() {
     assert_eq!(
         steps(&mut client, 3).await,
         Ok(vec![step("a"), Err(Error::Interrupted), Ok(None)])
+    );
+}
+
+#[test_case(Some("bad filter") ; "with a text")]
+#[test_case(None ; "with no text")]
+#[tokio::test]
+async fn a_dump_error_ends_the_dump_after_its_records_at_the_dump_end(text: Option<&str>) {
+    let mut kernel = Replay::default();
+
+    kernel
+        .family(GADGET)
+        .dump_error(&[&[PeerDump { peer: "a" }]], EINVAL, text)
+        .expect("records that encode");
+
+    let mut client = Client::new(kernel);
+
+    assert_eq!(
+        steps(&mut client, 3).await,
+        Ok(vec![
+            step("a"),
+            Err(Error::Kernel {
+                errno: EINVAL,
+                message: text.map(str::to_owned),
+                place: Place::DumpEnd,
+            }),
+            Ok(None)
+        ])
     );
 }
 

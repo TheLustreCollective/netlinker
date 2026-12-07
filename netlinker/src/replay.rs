@@ -13,8 +13,16 @@ enum Answer {
     Family(u16),
     Reply(Vec<u8>),
     Ack,
-    Error { errno: i32, message: Option<String> },
-    Dump { parts: Vec<Vec<Vec<u8>>>, done: u16 },
+    Error {
+        errno: i32,
+        message: Option<String>,
+    },
+    Dump {
+        parts: Vec<Vec<Vec<u8>>>,
+        flags: u16,
+        errno: i32,
+        message: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,15 +113,30 @@ impl Replay {
 
     /// Answers a dump with one datagram for each part, then the end of the dump.
     pub fn dump<R: Encode>(&mut self, parts: &[&[R]]) -> Result<&mut Self, Error> {
-        self.parts(parts, MULTI)
+        self.parts(parts, MULTI, 0, None)
     }
 
     /// As [`Replay::dump`], with the interrupted flag on the end of the dump.
     pub fn interrupted<R: Encode>(&mut self, parts: &[&[R]]) -> Result<&mut Self, Error> {
-        self.parts(parts, MULTI | DUMP_INTR)
+        self.parts(parts, MULTI | DUMP_INTR, 0, None)
     }
 
-    fn parts<R: Encode>(&mut self, parts: &[&[R]], done: u16) -> Result<&mut Self, Error> {
+    pub fn dump_error<R: Encode>(
+        &mut self,
+        parts: &[&[R]],
+        errno: i32,
+        message: Option<&str>,
+    ) -> Result<&mut Self, Error> {
+        self.parts(parts, MULTI, errno, message)
+    }
+
+    fn parts<R: Encode>(
+        &mut self,
+        parts: &[&[R]],
+        flags: u16,
+        errno: i32,
+        message: Option<&str>,
+    ) -> Result<&mut Self, Error> {
         let parts = parts
             .iter()
             .map(|xs| {
@@ -129,7 +152,12 @@ impl Replay {
             })
             .collect::<Result<_, Error>>()?;
 
-        self.script.push_back(Answer::Dump { parts, done });
+        self.script.push_back(Answer::Dump {
+            parts,
+            flags,
+            errno,
+            message: message.map(str::to_owned),
+        });
 
         Ok(self)
     }
@@ -160,17 +188,24 @@ impl Replay {
             Answer::Error { errno, message } => {
                 self.datagram(|buf| status(buf, to, errno, message.as_deref()))
             }
-            Answer::Dump { parts, done } => {
+            Answer::Dump {
+                parts,
+                flags,
+                errno,
+                message,
+            } => {
                 for xs in parts {
                     self.datagram(|buf| xs.iter().try_for_each(|x| data(buf, to, MULTI, x)))?;
                 }
 
                 self.datagram(|buf| {
-                    let x = Open::begin(buf, DONE, done, to.seq);
+                    let x = Mark {
+                        kind: DONE,
+                        flags,
+                        request: &[],
+                    };
 
-                    buf.extend_from_slice(&0_i32.to_ne_bytes());
-
-                    x.end(buf)
+                    x.write(buf, to.seq, errno, message.as_deref())
                 })
             }
         }
@@ -197,21 +232,45 @@ fn data(buf: &mut Vec<u8>, to: &To, flags: u16, payload: &[u8]) -> Result<(), Er
 }
 
 fn status(buf: &mut Vec<u8>, to: &To, errno: i32, message: Option<&str>) -> Result<(), Error> {
-    let flags = match message {
-        None => CAPPED,
-        Some(_) => CAPPED | ACK_TLVS,
+    let x = Mark {
+        kind: ERROR,
+        flags: CAPPED,
+        request: &to.header,
     };
 
-    let x = Open::begin(buf, ERROR, flags, to.seq);
+    x.write(buf, to.seq, errno, message)
+}
 
-    buf.extend_from_slice(&errno.saturating_neg().to_ne_bytes());
-    buf.extend_from_slice(&to.header);
+struct Mark<'a> {
+    kind: u16,
+    flags: u16,
+    request: &'a [u8],
+}
 
-    if let Some(text) = message {
-        put_str(buf, EXT_ACK_MSG, text).map_err(|e| e.at("extended ack", "msg"))?;
+impl Mark<'_> {
+    fn write(
+        &self,
+        buf: &mut Vec<u8>,
+        seq: u32,
+        errno: i32,
+        message: Option<&str>,
+    ) -> Result<(), Error> {
+        let flags = match message {
+            None => self.flags,
+            Some(_) => self.flags | ACK_TLVS,
+        };
+
+        let x = Open::begin(buf, self.kind, flags, seq);
+
+        buf.extend_from_slice(&errno.saturating_neg().to_ne_bytes());
+        buf.extend_from_slice(self.request);
+
+        if let Some(text) = message {
+            put_str(buf, EXT_ACK_MSG, text).map_err(|e| e.at("extended ack", "msg"))?;
+        }
+
+        x.end(buf)
     }
-
-    x.end(buf)
 }
 
 fn exhausted() -> Error {
