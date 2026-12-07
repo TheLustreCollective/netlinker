@@ -677,6 +677,9 @@ operations:
     #[test_case("{ name: e, doc: E., event: {}, notify: a }", Kind::Notification ; "an event with a notification")]
     #[test_case("{ name: e, doc: E., notify: a, do: { request: {} } }", Kind::Notification ; "a notification with a do")]
     #[test_case("{ name: e, doc: E., notify: a }", Kind::Notification ; "a notification")]
+    #[test_case("{ name: e, doc: E., dump: { request: {} } }", Kind::Call ; "a dump")]
+    #[test_case("{ name: e, doc: E., notify: a, dump: { request: {} } }", Kind::Notification ; "a notification with a dump")]
+    #[test_case("{ name: e, doc: E. }", Kind::Call ; "none of do, dump, notify and event")]
     fn notify_then_a_request_then_event_gives_the_kind_of_an_operation(op: &str, kind: Kind) {
         assert_eq!(with_operation_e(op, |x| x.kind()), kind);
     }
@@ -734,6 +737,30 @@ operations:
                 (Some(5), Some(7)),
             ]
         );
+    }
+
+    #[test]
+    fn a_directional_event_takes_its_number_from_the_reply_side() {
+        let x = spec(
+            r#"
+name: sample
+doc: A sample family.
+attribute-sets: []
+operations:
+  enum-model: directional
+  list:
+    - { name: get, doc: G., do: { request: {}, reply: {} } }
+    - { name: set, doc: S., do: { request: {} } }
+    - { name: begin, doc: B., event: {} }
+"#,
+        );
+
+        let begin = Resolved::new(&x)
+            .unwrap()
+            .operation("begin")
+            .map(|x| (x.request, x.reply));
+
+        assert_eq!(begin, Some((None, Some(2))));
     }
 
     #[test_case("unified", "[{ name: a, doc: A., value: 65535 }, { name: b, doc: B. }]", "operations: operation `b` has no value and comes after the largest value, 65535" ; "an operation after 65535")]

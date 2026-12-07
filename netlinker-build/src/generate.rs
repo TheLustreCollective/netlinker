@@ -619,6 +619,25 @@ operations:
         assert!(x.contains("const EVENTS: &'static [u8] = &[4];"));
     }
 
+    #[test]
+    fn the_family_gives_the_commands_of_two_event_operations_in_list_order() {
+        let to = "      event: {}\n      value: 9\n    - name: begin\n      doc: Begin.\n      event: {}\n      value: 6\n";
+
+        let x = generate(GONE, to, &["get"]).unwrap();
+
+        assert!(x.contains("const EVENTS: &'static [u8] = &[9, 6];"));
+    }
+
+    #[test]
+    fn an_event_operation_with_a_command_above_255_is_an_error_when_it_is_not_selected() {
+        assert_eq!(
+            generate(GONE, "      event: {}\n      value: 256\n", &["get"])
+                .unwrap_err()
+                .to_string(),
+            "operation `gone`: command outside 0 to 255 is not supported"
+        );
+    }
+
     #[test_case("      event: {}\n      do:\n        request:\n          attributes: [id]\n" ; "with a do")]
     #[test_case("      event: {}\n      dump:\n        request:\n          attributes: [id]\n" ; "with a dump")]
     fn the_family_gives_no_command_of_an_event_with_a_do_or_a_dump(to: &str) {
