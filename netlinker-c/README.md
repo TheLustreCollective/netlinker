@@ -290,6 +290,27 @@ a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
 value before the runtime header is included. A datagram of 0 bytes is removed
 and the read goes on.
 
+`NETLINKER_BUFFER` sets one size for each read of each operation. When only a
+few operations send a single record with no size bound at compile time (for
+example, a record with a list that grows with the machine), name them in the
+`sized_reads` setting instead:
+
+```rust
+let builder = netlinker_c::configure().sized_reads(["get-stats", "get-routes"]);
+# drop(builder);
+```
+
+Each reader of a named operation (`do` and `dump`) calls
+`netlinker_request_sized`. It turns the look-ahead read of libnl3 on for the
+call, so each read has the size of its datagram, and turns it off again when
+the call returns. The other operations keep the fixed buffer. Use
+`NETLINKER_BUFFER` when each reply of the family has a known bound, and
+`sized_reads` when one or two operations have no bound. Name only an operation
+whose kernel side never sends a datagram of 0 bytes: with the look-ahead on,
+such a datagram stays on the socket and the read does not end. A name that is
+no operation, an operation with no reply, or a name given two times is an
+error.
+
 `netlinker_open` also asks the kernel for capped error messages
 (`NETLINK_CAP_ACK`): an error message then holds only the header of the failed
 request, not the whole request, so a large failed request does not overflow
