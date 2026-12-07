@@ -153,6 +153,38 @@ fn the_user_header_with_sized_reads_is_valid_c(compiler: &str, std: &str) {
     );
 }
 
+#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_sized_reads_driver_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/sized.yaml", include_str!("sized.yaml")).expect("a valid spec");
+    let header = |x| {
+        configure()
+            .sized_reads(["list"])
+            .generate(&source, x)
+            .expect("a header")
+    };
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/sized.h", header(Output::Uapi)),
+        ("sized.h", header(Output::User)),
+        ("main.c", include_str!("drivers/sized.c").to_owned()),
+    ];
+
+    assert_eq!(
+        compile(
+            compiler,
+            std,
+            &format!("sized-driver-{compiler}{std}"),
+            &files
+        ),
+        (true, String::new())
+    );
+}
+
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
     let header = |name, spec| {
