@@ -449,6 +449,19 @@ async fn the_interrupted_flag_on_an_event_message_is_an_error_at_its_message() {
 }
 
 #[tokio::test]
+async fn an_event_message_shorter_than_the_generic_header_is_an_error() {
+    let mut client = kernel([[message(GADGET, 0, 2, &[BEGIN, 2]), done(2, 0, 0, None)].concat()]);
+
+    assert_eq!(
+        steps(&mut client, 2).await,
+        Ok(vec![
+            Err(truncated("generic netlink message", 4, 2)),
+            Ok(None)
+        ])
+    );
+}
+
+#[tokio::test]
 async fn a_family_with_no_event_decodes_each_command_as_a_record() {
     let attrs = [
         raw(1, &GADGET.to_ne_bytes()),

@@ -152,10 +152,12 @@ pub(crate) enum Part {
 
 impl Frame<'_> {
     pub(crate) fn part(&self, events: &[u8]) -> Result<Part, Error> {
-        match self.body.first() {
-            Some(x) if events.contains(x) => Ok(Part::Event),
-            _ => self.attributes().map(Part::Record),
-        }
+        let attributes = self.attributes()?;
+
+        Ok(match self.body.first() {
+            Some(x) if events.contains(x) => Part::Event,
+            _ => Part::Record(attributes),
+        })
     }
 
     pub(crate) fn attributes(&self) -> Result<Range<usize>, Error> {
