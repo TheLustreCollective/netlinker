@@ -8,9 +8,10 @@ use crate::{
 use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
 
-struct Member<'s> {
-    name: Ident,
-    value: i64,
+pub(crate) struct Member<'s> {
+    pub(crate) name: Ident,
+    pub(crate) entry: &'s str,
+    pub(crate) value: i64,
     doc: Option<Doc<'s>>,
 }
 
@@ -278,6 +279,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
 
                 Ok(Member {
                     name: Ident::new(place.clone(), format!("{name}_{}", upper(&entry.name)))?,
+                    entry: &entry.name,
                     value,
                     doc: entry
                         .doc
@@ -309,6 +311,7 @@ fn sets<'s>(x: &'s Family<'s>, detail: Detail) -> impl Iterator<Item = Result<En
 
                         Ok(Member {
                             name: prefix.name(place.clone(), &a.spec.name)?,
+                            entry: &a.spec.name,
                             value: i64::from(a.value),
                             doc: detail.doc(place, a.spec.doc.as_deref())?,
                         })
@@ -346,6 +349,7 @@ fn commands<'s>(x: &'s Family<'s>, detail: Detail) -> Result<Enum<'s>, Error> {
 
                 Ok(Member {
                     name: prefix.name(place(), &op.spec.name)?,
+                    entry: &op.spec.name,
                     value: i64::from(value),
                     doc: detail.doc(place(), Some(&op.spec.doc))?,
                 })
@@ -373,7 +377,17 @@ impl Names for Header<'_> {
     }
 }
 
-impl Header<'_> {
+impl<'s> Header<'s> {
+    pub(crate) fn enums(&self) -> impl Iterator<Item = (&Ident, &[Member<'s>])> {
+        self.definitions.iter().filter_map(|x| match x {
+            Block::Enum(x) => match (&x.name, &x.kind) {
+                (Some(name), Kind::Counted(_)) => Some((name, x.members.as_slice())),
+                (None, _) | (_, Kind::Flags) => None,
+            },
+            Block::Defines(_) => None,
+        })
+    }
+
     pub(crate) fn tags(&self) -> impl Iterator<Item = Ident> {
         self.definitions
             .iter()

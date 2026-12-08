@@ -10,6 +10,13 @@ fn the_user_header_of_the_reader() {
 }
 
 #[test]
+fn the_user_header_names_each_entry_of_a_sparse_enum_and_of_an_enum_with_one_entry() {
+    let source = Source::parse("specs/names.yaml", include_str!("names.yaml")).unwrap();
+
+    assert_snapshot!(configure().generate(&source, Output::User).unwrap());
+}
+
+#[test]
 fn the_user_header_of_a_family_with_an_event() {
     let source = Source::parse("specs/watch.yaml", include_str!("event.yaml")).unwrap();
 

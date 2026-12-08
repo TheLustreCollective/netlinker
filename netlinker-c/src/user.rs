@@ -1,6 +1,7 @@
 mod attribute;
 mod call;
 mod event;
+mod name;
 mod reply;
 mod request;
 
@@ -16,6 +17,7 @@ use crate::{
 use call::{Call, Read};
 use event::Event;
 use genco::{lang::c, prelude::*};
+use name::Name;
 use netlinker_build::{
     resolve::{Kind, Op},
     spec::{Operation, Strict, SubOperation},
@@ -29,6 +31,7 @@ pub(crate) struct Header<'x> {
     runtime: &'x Include,
     guard: Ident,
     taken: Vec<Ident>,
+    names: Vec<Name>,
     requests: Vec<Request>,
     replies: Vec<Reply>,
     event: Option<Event>,
@@ -40,6 +43,7 @@ impl Names for Header<'_> {
         [self.guard.clone()]
             .into_iter()
             .chain(self.taken.iter().cloned())
+            .chain(self.names.iter().flat_map(Names::names))
             .chain(self.requests.iter().flat_map(Names::names))
             .chain(self.replies.iter().flat_map(Names::names))
             .chain(self.event.iter().flat_map(Names::names))
@@ -69,6 +73,7 @@ impl family::Header for Header<'_> {
 
         Ok([includes]
             .into_iter()
+            .chain(self.names.iter().map(Name::render))
             .chain(self.requests.iter().map(Request::render))
             .chain(self.replies.iter().map(Reply::render))
             .chain(self.event.iter().map(Event::render))
@@ -243,6 +248,7 @@ pub(crate) fn render(
         runtime,
         guard: Family::guard(Place::UserGuard, format!("{}_NL_USER_H", x.upper()))?,
         taken: uapi.names().collect(),
+        names: Name::all(&uapi)?,
         requests,
         replies,
         event,

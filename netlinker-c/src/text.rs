@@ -89,6 +89,10 @@ impl Ident {
         }
     }
 
+    pub(crate) const fn place(&self) -> &Place {
+        &self.place
+    }
+
     pub(crate) fn between(&self, before: &str, after: &'static str) -> Self {
         Self {
             place: self.place.clone(),

@@ -327,6 +327,59 @@ fn span(x: Output, main: &str, name: &str) -> PathBuf {
     dir
 }
 
+#[test]
+fn a_c_program_prints_the_name_of_each_enum_entry_and_null_for_a_value_with_none() {
+    let source =
+        Source::parse("tests/names.yaml", include_str!("names.yaml")).expect("a valid spec");
+
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("names");
+
+    let files = [
+        (
+            "linux/names.h".to_owned(),
+            configure()
+                .generate(&source, Output::Uapi)
+                .expect("a uapi header"),
+        ),
+        (
+            "netlinker.h".to_owned(),
+            configure().runtime().expect("a runtime header"),
+        ),
+        (
+            "names.h".to_owned(),
+            configure()
+                .generate(&source, Output::User)
+                .expect("a user header"),
+        ),
+        (
+            "main.c".to_owned(),
+            include_str!("drivers/names.c").to_owned(),
+        ),
+    ];
+
+    write(&dir, &files);
+
+    let program = dir.join("names");
+
+    let built = Command::new("cc")
+        .args(FLAGS.iter().filter(|x| **x != "-fsyntax-only"))
+        .args(["-std=c99", LIBNL[0], &format!("-I{}", dir.display()), "-o"])
+        .arg(&program)
+        .arg(dir.join("main.c"))
+        .status()
+        .is_ok_and(|x| x.success());
+
+    let printed = built
+        .then(|| Command::new(&program).output().ok())
+        .flatten()
+        .map(|x| String::from_utf8_lossy(&x.stdout).into_owned());
+
+    assert_eq!(
+        printed.as_deref(),
+        Some("up\ngoing-down\ngoing-down\ndormant\nno entry\nonly\nno entry\n")
+    );
+}
+
 #[test_case(Output::Policy, "policy.c", &[] ; "the policy header")]
 #[test_case(Output::Family, "module.c", &DEFINES ; "the family header")]
 #[test_case(Output::User, "user.c", &LIBNL ; "the user header")]

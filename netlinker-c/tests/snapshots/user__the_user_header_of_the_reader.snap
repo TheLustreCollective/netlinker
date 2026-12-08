@@ -20,6 +20,18 @@ expression: "configure().generate(&source, Output::User).unwrap()"
 #include <linux/reader.h>
 #include <netlinker.h>
 
+static inline const char *reader_mode_str(enum reader_mode x)
+{
+	switch (x) {
+	case READER_MODE_IDLE:
+		return "idle";
+	case READER_MODE_BUSY:
+		return "busy";
+	default:
+		return NULL;
+	}
+}
+
 struct reader_nl_peer_req {
 	struct {
 		unsigned int id : 1;
