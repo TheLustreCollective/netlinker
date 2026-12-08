@@ -27,6 +27,16 @@ struct watch_nl_get_do_req {
 	uint32_t id;
 };
 
+static inline size_t watch_nl_get_do_size(const struct watch_nl_get_do_req *req)
+{
+	size_t n = 0;
+
+	if (req->present.id)
+		n = netlinker_add(n, sizeof(req->id));
+
+	return n;
+}
+
 static inline int watch_nl_get_do_put(struct nl_msg *m, const struct watch_nl_get_do_req *req)
 {
 	if (req->present.id && netlinker_put(m, WATCH_A_ITEM_ID, &req->id, sizeof(req->id)) < 0)
@@ -119,9 +129,10 @@ static inline int watch_nl_get_each(struct nlmsghdr *h, void *arg)
 static inline int watch_nl_get_do(struct netlinker_sock *s, int family, const struct watch_nl_get_do_req *req, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct watch_nl_get_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, 0);
+	size_t size = watch_nl_get_do_size(req);
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, 0, size);
 
-	if (m && watch_nl_get_do_put(m, req) < 0)
+	if (!netlinker_fits(size) || (m && watch_nl_get_do_put(m, req) < 0))
 		return netlinker_drop(m, e);
 
 	return netlinker_request(s, m, watch_nl_get_each, &call, e);
@@ -130,14 +141,14 @@ static inline int watch_nl_get_do(struct netlinker_sock *s, int family, const st
 static inline int watch_nl_get_dump(struct netlinker_sock *s, int family, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct watch_nl_get_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_DUMP);
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0);
 
 	return netlinker_request(s, m, watch_nl_get_each, &call, e);
 }
 
 static inline int watch_nl_scan_dump(struct netlinker_sock *s, int family, struct netlinker_error *e)
 {
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_SCAN, WATCH_FAMILY_VERSION, NLM_F_DUMP);
+	struct nl_msg *m = netlinker_message(family, WATCH_CMD_SCAN, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0);
 
 	return netlinker_request(s, m, watch_nl_event, NULL, e);
 }

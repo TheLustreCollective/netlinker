@@ -36,6 +36,8 @@ expression: configure().runtime().unwrap()
 
 #define NETLINKER_TEXT 256
 
+#define NETLINKER_REQUEST 32768
+
 #ifndef NETLINKER_BUFFER
 #define NETLINKER_BUFFER 32768
 #endif
@@ -189,10 +191,20 @@ static inline int netlinker_family(struct netlinker_sock *s, const char *name)
 	return id;
 }
 
-static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint8_t version,
-					       int flags)
+static inline bool netlinker_fits(size_t size)
 {
-	struct nl_msg *msg = nlmsg_alloc();
+	return size <= NETLINKER_REQUEST - NLMSG_HDRLEN - GENL_HDRLEN;
+}
+
+static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint8_t version,
+					       int flags, size_t size)
+{
+	struct nl_msg *msg;
+
+	if (!netlinker_fits(size))
+		return NULL;
+
+	msg = nlmsg_alloc_size(NLMSG_HDRLEN + GENL_HDRLEN + size);
 
 	if (msg && !genlmsg_put(msg, NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, command, version)) {
 		nlmsg_free(msg);
@@ -402,7 +414,9 @@ static inline int netlinker_request_sized(struct netlinker_sock *s, struct nl_ms
 static inline int netlinker_drop(struct nl_msg *msg, struct netlinker_error *e)
 {
 	memset(e, 0, sizeof(*e));
-	nlmsg_free(msg);
+
+	if (msg)
+		nlmsg_free(msg);
 
 	return -EMSGSIZE;
 }
@@ -573,6 +587,14 @@ static inline bool netlinker_masked(uint64_t x, uint64_t mask)
 	return (x & ~mask) == 0;
 }
 
+static inline size_t netlinker_add(size_t n, size_t len)
+{
+	if (n > NETLINKER_REQUEST || len > NETLINKER_REQUEST)
+		return SIZE_MAX;
+
+	return n + (size_t)nla_total_size((int)len);
+}
+
 static inline int netlinker_put(struct nl_msg *m, int type, const void *data, size_t len)
 {
 	return len > INT_MAX || nla_put(m, type, (int)len, data) < 0 ? -EMSGSIZE : 0;
@@ -622,7 +644,7 @@ static inline struct nlattr *netlinker_nest(struct nl_msg *m, int type)
 
 static inline int netlinker_nest_end(struct nl_msg *m, struct nlattr *a)
 {
-	return nla_nest_end(m, a) < 0 ? -EMSGSIZE : 0;
+	return nla_nest_end_keep_empty(m, a) < 0 ? -EMSGSIZE : 0;
 }
 
 #endif /* NETLINKER_H */

@@ -4,6 +4,9 @@ use std::{fs, path::PathBuf, process::Command};
 
 const GET: u8 = 1;
 const BEGIN: u8 = 2;
+const PUT: u8 = 2;
+const INNER: u16 = 8;
+const INNERS: u16 = 10;
 
 fn libnl() -> Vec<String> {
     let x = Command::new("pkg-config")
@@ -97,18 +100,22 @@ fn nest(kind: u16, attributes: &[Vec<u8>]) -> Vec<u8> {
     attribute(kind | 0x8000, &attributes.concat())
 }
 
-fn message(body: &[u8]) -> Vec<u8> {
+fn header(flags: u16, sequence: u32, body: &[u8]) -> Vec<u8> {
     let len = u32::try_from(16 + body.len()).expect("a short message");
 
     [
         len.to_ne_bytes().as_slice(),
         &32_u16.to_ne_bytes(),
-        &0_u16.to_ne_bytes(),
-        &1_u32.to_ne_bytes(),
+        &flags.to_ne_bytes(),
+        &sequence.to_ne_bytes(),
         &0_u32.to_ne_bytes(),
         body,
     ]
     .concat()
+}
+
+fn message(body: &[u8]) -> Vec<u8> {
+    header(0, 1, body)
 }
 
 fn command(command: u8, attributes: &[Vec<u8>]) -> Vec<u8> {
@@ -392,5 +399,114 @@ fn a_sock_opens_a_new_socket_after_a_sized_read_with_no_message() {
     assert_eq!(
         sized("after-empty"),
         "dump: -71, records: 0, data: 0 bytes, socket closed\nerror: 0\nfamily: 16, socket open\n"
+    );
+}
+
+fn request(case: &str) -> String {
+    run(
+        &format!("request-{case}"),
+        &[("batch", include_str!("request.yaml"))],
+        &[("main.c", include_str!("drivers/request.c").to_owned())],
+        &[case],
+    )
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_do_request_above_one_page_reaches_the_peer_whole() {
+    assert_eq!(
+        request("do-long"),
+        "do: 0, error: 0\nnames: 500, bytes: 10500\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_dump_request_above_one_page_reaches_the_peer_whole() {
+    assert_eq!(
+        request("dump-long"),
+        "dump: 0, error: 0\nnames: 500, bytes: 10500\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_above_the_bound_is_emsgsize_and_the_socket_serves_the_next_call() {
+    assert_eq!(
+        request("too-wide"),
+        "do: -90, error: 0\ndo: 0, error: 0\nnames: 500, bytes: 10500\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
+    let names = (0..3)
+        .map(|i| attribute(1, format!("target-{i:013}\0").as_bytes()))
+        .collect::<Vec<_>>();
+
+    let bytes = header(5, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
+
+    assert_eq!(
+        request("small"),
+        format!("do: 0, error: 0\n{}\n", hex(&bytes))
+    );
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn empty_nest(kind: u16) -> String {
+    let mut body = vec![PUT, 1, 0, 0];
+
+    netlinker::Nest::begin(&mut body, kind)
+        .end(&mut body)
+        .expect("an empty nest");
+
+    format!("do: 0, error: 0\n{}\n", hex(&header(5, 0, &body)))
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn an_empty_request_nest_goes_out_as_its_header_alone() {
+    assert_eq!(request("empty-nest"), empty_nest(INNER));
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn an_empty_item_of_a_multi_nest_goes_out_as_its_header_alone() {
+    assert_eq!(request("empty-multi-nest"), empty_nest(INNERS));
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_size_function_gives_the_bytes_that_the_put_adds_for_each_kind() {
+    assert_eq!(
+        request("sizes"),
+        "fixed: 8 8\nbe16: 8 8\nbe32: 8 8\nflag: 4 4\nstring: 12 12\nbinary: 12 12\nnest: 12 12\n\
+         multi string: 56 56\nmulti scalar: 24 24\nmulti nest: 16 16\neach: 160 160\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_of_exactly_the_bound_goes_out() {
+    assert_eq!(request("at-bound"), "do: 0, error: 0\nsent: 32768\n");
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_one_aligned_step_above_the_bound_is_emsgsize() {
+    assert_eq!(request("above-bound"), "do: -90, error: 0\nsent: -1\n");
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_length_or_a_count_that_would_wrap_is_emsgsize() {
+    assert_eq!(
+        request("wrap"),
+        "length: size above the bound: 1, do: -90, error: 0, sent: -1\n\
+         count: size above the bound: 1, do: -90, error: 0, sent: -1\n"
     );
 }

@@ -199,11 +199,12 @@ For every reply attribute set (and anything it nests), the generator emits
 
 Each `do` or `dump` request with attributes gets
 `struct <family>_nl_<op>_<mode>_req` (using the same `present` bits) and
-`<family>_nl_<op>_<mode>_put` (returns `0` or `-EMSGSIZE`). Strings are
-`const char *`, binaries are pointer + length, `multi-attr` fields are pointer
-
-- count, and nests point to `struct <family>_nl_<set>_req` (written with
-  `NLA_F_NESTED`).
+`<family>_nl_<op>_<mode>_put` (returns `0` or `-EMSGSIZE`), and
+`<family>_nl_<op>_<mode>_size` gives the number of bytes that the put adds.
+Strings are `const char *`, binaries are pointer and length, `multi-attr` fields
+are pointer and count, and nests point to `struct <family>_nl_<set>_req`
+(written with `NLA_F_NESTED`). A request nest with no attribute goes out as its
+header alone.
 
 Each operation mode gets a wrapper function:
 
@@ -284,6 +285,11 @@ resolving family IDs by name, the request loop, and attribute helpers. Extended
 acks are enabled, libnl3's sequence and port checks stay on, and it only uses
 APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
 (`pkg-config --libs libnl-genl-3.0`).
+
+Each call computes the size of its request first and puts the request one time
+in a message of exactly that size. A message larger than `NETLINKER_REQUEST`
+(32768 bytes, the send buffer that libnl3 gives a socket by default) ends the
+call with `-EMSGSIZE` before any allocation.
 
 The reader reads each datagram one time. `netlinker_open` turns off the
 look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed

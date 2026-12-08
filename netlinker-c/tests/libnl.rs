@@ -185,6 +185,33 @@ fn the_sized_reads_driver_is_valid_c(compiler: &str, std: &str) {
     );
 }
 
+#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_request_driver_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/batch.yaml", include_str!("request.yaml")).expect("a valid spec");
+    let header = |x| configure().generate(&source, x).expect("a header");
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/batch.h", header(Output::Uapi)),
+        ("batch.h", header(Output::User)),
+        ("main.c", include_str!("drivers/request.c").to_owned()),
+    ];
+
+    assert_eq!(
+        compile(
+            compiler,
+            std,
+            &format!("request-driver-{compiler}{std}"),
+            &files
+        ),
+        (true, String::new())
+    );
+}
+
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
     let header = |name, spec| {

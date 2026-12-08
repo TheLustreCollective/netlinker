@@ -16,10 +16,16 @@ struct Reader {
     parse: Ident,
 }
 
+struct Sent {
+    tag: Ident,
+    put: Ident,
+    size: Ident,
+}
+
 struct Invoke {
     name: Ident,
     mode: Mode,
-    request: Option<(Ident, Ident)>,
+    request: Option<Sent>,
     reads: bool,
 }
 
@@ -56,7 +62,11 @@ impl Call {
                 Ok(Invoke {
                     name: Ident::new(Place::Call(mode, op.name.clone()), format!("{base}_{mode}"))?,
                     mode,
-                    request: request(mode).map(|x| (x.tag().clone(), x.put().clone())),
+                    request: request(mode).map(|x| Sent {
+                        tag: x.tag().clone(),
+                        put: x.put().clone(),
+                        size: x.size().clone(),
+                    }),
                     reads: replied(sub),
                 })
             })
@@ -112,17 +122,21 @@ impl Call {
 
         quote! {
             static inline int $(&x.name)(struct netlinker_sock *s, int family,$(
-                if let Some((tag, _)) = &x.request => $[' ']const struct $tag *req,)$(
+                if let Some(r) = &x.request => $[' ']const struct $(&r.tag) *req,)$(
                 if let Some(r) = reader => $[' ']$(&r.callback) *fn, void *arg,) struct netlinker_error *e)
             {
                 $(if let Some(r) = reader => struct $(&r.tag) call = { fn, arg };)
-                struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags);
-
-                $(if let Some((_, put)) = &x.request {
-                    if (m && $put(m, req) < 0)
-                        return netlinker_drop(m, e);
-                    $['\n']
+                $(match &x.request {
+                    Some(r) => {
+                        size_t size = $(&r.size)(req);
+                        struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags, size);
+                        $['\n']
+                        if (!netlinker_fits(size) || (m && $(&r.put)(m, req) < 0))
+                            return netlinker_drop(m, e);
+                    }
+                    None => struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags, 0);
                 })
+
                 return $request(s, m, $target, e);
             }
         }

@@ -15,6 +15,12 @@ use netlinker_build::{
     spec::Strict,
 };
 
+struct Nest {
+    tag: Ident,
+    nest: Ident,
+    size: Ident,
+}
+
 enum Put {
     Fixed,
     Be16,
@@ -22,7 +28,13 @@ enum Put {
     Flag,
     String,
     Binary,
-    Nest { tag: Ident, nest: Ident },
+    Nest(Box<Nest>),
+}
+
+#[derive(Clone, Copy)]
+enum Pass {
+    Put,
+    Size,
 }
 
 struct Field {
@@ -51,10 +63,11 @@ impl Field {
             (Nla::Flag, _) => Put::Flag,
             (Nla::NulString, _) => Put::String,
             (Nla::Binary, _) => Put::Binary,
-            (Nla::Nested, Some(set)) => Put::Nest {
+            (Nla::Nested, Some(set)) => Put::Nest(Box::new(Nest {
                 tag: Ident::new(place.clone(), format!("{}_req", stem(x, set)))?,
-                nest: Ident::new(place, format!("{}_nest", stem(x, set)))?,
-            },
+                nest: Ident::new(place.clone(), format!("{}_nest", stem(x, set)))?,
+                size: Ident::new(place, format!("{}_size", stem(x, set)))?,
+            })),
             (Nla::Nested, None) => {
                 return Err(unsupported(
                     place,
@@ -68,7 +81,7 @@ impl Field {
 
     fn kind(&self) -> Option<Type> {
         match &self.put {
-            Put::Nest { tag, .. } => Some(Type::Request(tag.clone())),
+            Put::Nest(x) => Some(Type::Request(x.tag.clone())),
             _ => self.attribute.nla().reply(),
         }
     }
@@ -83,41 +96,65 @@ impl Field {
         })
     }
 
-    fn put(&self, v: &c::Tokens) -> c::Tokens {
+    fn write(&self, v: &c::Tokens) -> (c::Tokens, c::Tokens) {
         let constant = &self.attribute.constant;
 
         match &self.put {
-            Put::Fixed => quote!(netlinker_put(m, $constant, &$v, sizeof($v))),
-            Put::Be16 => quote!(netlinker_put_be16(m, $constant, $v)),
-            Put::Be32 => quote!(netlinker_put_be32(m, $constant, $v)),
-            Put::Flag => quote!(netlinker_put_flag(m, $constant)),
-            Put::String => quote!(netlinker_put_string(m, $constant, $v)),
-            Put::Binary => quote!(netlinker_put(m, $constant, $v.data, $v.len)),
-            Put::Nest { nest, .. } => quote!($nest(m, $constant, $v)),
+            Put::Fixed => (
+                quote!(netlinker_put(m, $constant, &$v, sizeof($v))),
+                quote!(sizeof($v)),
+            ),
+            Put::Be16 => (
+                quote!(netlinker_put_be16(m, $constant, $v)),
+                quote!(sizeof($v)),
+            ),
+            Put::Be32 => (
+                quote!(netlinker_put_be32(m, $constant, $v)),
+                quote!(sizeof($v)),
+            ),
+            Put::Flag => (quote!(netlinker_put_flag(m, $constant)), quote!(0)),
+            Put::String => (
+                quote!(netlinker_put_string(m, $constant, $v)),
+                quote!(strlen($v) + 1),
+            ),
+            Put::Binary => (
+                quote!(netlinker_put(m, $constant, $v.data, $v.len)),
+                quote!($v.len),
+            ),
+            Put::Nest(x) => (quote!($(&x.nest)(m, $constant, $v)), quote!($(&x.size)($v))),
         }
     }
 
-    fn statement(&self) -> c::Tokens {
+    fn statement(&self, pass: Pass) -> c::Tokens {
         let field = &self.attribute.field;
         let present = self.attribute.present("req");
 
-        match (self.attribute.multi, &self.put) {
-            (false, _) => quote! {
-                if ($present && $(self.put(&quote!(req->$field))) < 0)
+        let value = match (self.attribute.multi, &self.put) {
+            (false, _) => quote!(req->$field),
+            (true, Put::Nest(_)) => quote!(&req->$field.items[i]),
+            (true, _) => quote!(req->$field.items[i]),
+        };
+
+        let (put, len) = self.write(&value);
+
+        match (self.attribute.multi, pass) {
+            (false, Pass::Put) => quote! {
+                if ($present && $put < 0)
                     return -EMSGSIZE;
             },
-            (true, put) => {
-                let item = match put {
-                    Put::Nest { .. } => quote!(&req->$field.items[i]),
-                    _ => quote!(req->$field.items[i]),
-                };
-
-                quote! {
-                    for (size_t i = 0; $present && i < req->$field.count; i++)
-                        if ($(self.put(&item)) < 0)
-                            return -EMSGSIZE;
-                }
-            }
+            (false, Pass::Size) => quote! {
+                if ($present)
+                    n = netlinker_add(n, $len);
+            },
+            (true, Pass::Put) => quote! {
+                for (size_t i = 0; $present && i < req->$field.count; i++)
+                    if ($put < 0)
+                        return -EMSGSIZE;
+            },
+            (true, Pass::Size) => quote! {
+                for (size_t i = 0; $present && i < req->$field.count && n <= NETLINKER_REQUEST; i++)
+                    n = netlinker_add(n, $len);
+            },
         }
     }
 }
@@ -125,6 +162,7 @@ impl Field {
 pub(super) struct Request {
     tag: Ident,
     put: Ident,
+    size: Ident,
     nest: Option<Ident>,
     presence: c::Tokens,
     fields: Vec<Field>,
@@ -151,6 +189,7 @@ impl Request {
         Ok(Self {
             tag: Ident::new(place.clone(), format!("{stem}_req"))?,
             put: Ident::new(place.clone(), format!("{stem}_put"))?,
+            size: Ident::new(place.clone(), format!("{stem}_size"))?,
             nest: nested
                 .then(|| Ident::new(place, format!("{stem}_nest")))
                 .transpose()?,
@@ -195,9 +234,14 @@ impl Request {
         &self.put
     }
 
+    pub(super) const fn size(&self) -> &Ident {
+        &self.size
+    }
+
     pub(super) fn render(&self) -> c::Tokens {
         let tag = &self.tag;
         let put = &self.put;
+        let size = &self.size;
 
         quote! {
             struct $tag {
@@ -205,9 +249,18 @@ impl Request {
                 $(for x in self.fields.iter().filter_map(Field::declare) join ($['\r']) => $x)
             };
 
+            static inline size_t $size(const struct $tag *req)
+            {
+                size_t n = 0;
+
+                $(for x in &self.fields join ($['\r']) => $(x.statement(Pass::Size)))
+
+                return n;
+            }
+
             static inline int $put(struct nl_msg *m, const struct $tag *req)
             {
-                $(for x in &self.fields join ($['\r']) => $(x.statement()))
+                $(for x in &self.fields join ($['\r']) => $(x.statement(Pass::Put)))
 
                 return 0;
             }
@@ -229,6 +282,8 @@ impl Request {
 
 impl Names for Request {
     fn names(&self) -> impl Iterator<Item = Ident> {
-        [self.put.clone()].into_iter().chain(self.nest.clone())
+        [self.put.clone(), self.size.clone()]
+            .into_iter()
+            .chain(self.nest.clone())
     }
 }

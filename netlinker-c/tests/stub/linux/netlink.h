@@ -45,6 +45,8 @@ struct nlattr {
 #define NLMSG_HDRLEN ((int)NLMSG_ALIGN(sizeof(struct nlmsghdr)))
 
 #define NLA_F_NESTED (1 << 15)
+#define NLA_ALIGNTO 4
+#define NLA_HDRLEN 4
 
 #define NETLINK_CAP_ACK 10
 #define NETLINK_EXT_ACK 11
