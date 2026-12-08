@@ -224,6 +224,26 @@ impl<'x, 's> Owner<'x, 's> {
     }
 }
 
+fn one_side(text: &str, op: bool, sides: Sides) -> Result<(), Error> {
+    match op || sides == Sides::Both {
+        true => Ok(()),
+        false => Err(problem(
+            text,
+            "a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies",
+        )),
+    }
+}
+
+fn plain(text: &str, found: &Attr<'_, Strict>) -> Result<(), Error> {
+    match flag_or_list(found) {
+        true => Err(problem(
+            text,
+            "optional needs an attribute that is not a flag or multi-attr",
+        )),
+        false => Ok(()),
+    }
+}
+
 fn optional<'b>(
     x: &Family<'_>,
     text: &str,
@@ -232,26 +252,18 @@ fn optional<'b>(
 ) -> Result<Optional<'b>, Error> {
     let found = Owner::new(x, text, owner)?;
 
-    if !found.op && sides != Sides::Both {
-        return Err(problem(
-            text,
-            "a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies",
-        ));
-    }
+    one_side(text, found.op, sides)?;
+    plain(text, found.attribute(text, attribute)?)?;
 
-    let found = found.attribute(text, attribute)?;
+    Ok(Optional {
+        owner,
+        attribute,
+        sides,
+    })
+}
 
-    match flag_or_list(found) {
-        true => Err(problem(
-            text,
-            "optional needs an attribute that is not a flag or multi-attr",
-        )),
-        false => Ok(Optional {
-            owner,
-            attribute,
-            sides,
-        }),
-    }
+fn pushable(found: &Attr<'_, Strict>, replied: bool) -> bool {
+    found.property(|x| x.multi_attr.as_ref()) == Some(&true) && replied
 }
 
 fn push<'b>(
@@ -262,11 +274,7 @@ fn push<'b>(
 ) -> Result<Pushed<'b>, Error> {
     let found = Owner::new(x, text, owner)?.attribute(text, attribute)?;
 
-    match found.property(|x| x.multi_attr.as_ref()) == Some(&true) && replied(owner, attribute) {
-        true => Ok(Pushed { owner, attribute }),
-        false => Err(problem(
-            text,
-            "push needs a `multi-attr` attribute of a reply",
-        )),
-    }
+    pushable(found, replied(owner, attribute))
+        .then_some(Pushed { owner, attribute })
+        .ok_or_else(|| problem(text, "push needs a `multi-attr` attribute of a reply"))
 }

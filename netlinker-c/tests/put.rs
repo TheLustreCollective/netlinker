@@ -1,29 +1,12 @@
+mod driver;
+
+use crate::driver::{drive, driver, pusher};
 use netlinker::{Decode, Encode};
-use netlinker_c::{Builder, Output, Source, configure};
-use netlinker_fixtures::{
-    scratch,
-    stock::{
-        Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, RouteOneOf, Routes, Shelf,
-        State, States, Texts, Varied, Widths, Wire,
-    },
-};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::OnceLock,
+use netlinker_fixtures::stock::{
+    Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, RouteOneOf, Routes, Shelf,
+    State, States, Texts, Varied, Widths, Wire,
 };
 use test_case::test_case;
-
-const OPTIONAL: [&str; 7] = [
-    "optionals.weight",
-    "optionals.note",
-    "optionals.extra",
-    "optionals.parent",
-    "owner.alias",
-    "route.wire",
-    "route.hops",
-];
 
 const FAMILY: u16 = 32;
 const MULTI: u16 = 2;
@@ -42,82 +25,6 @@ const LISTS: u8 = 10;
 const GET: u8 = 11;
 const BEGIN: u8 = 12;
 const NOTICE: u8 = 13;
-
-const PUSH: [&str; 4] = ["lists.tag", "lists.label", "lists.shelf", "shelf.bin"];
-
-fn stock() -> Builder {
-    OPTIONAL
-        .into_iter()
-        .fold(configure(), Builder::optional)
-        .one_of("route")
-        .reply_header("stock_nl_reply.h")
-}
-
-fn build(name: &str, builder: &Builder) -> PathBuf {
-    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let dir = scratch(
-        env!("CARGO_TARGET_TMPDIR"),
-        &format!("{name}-driver-{}", std::process::id()),
-    );
-
-    let source = Source::parse("tests/reply/stock.yaml", include_str!("reply/stock.yaml"))
-        .expect("a valid spec");
-
-    for (path, x) in [
-        ("linux/stock.h", Output::Uapi),
-        ("stock_nl_reply.h", Output::Reply),
-        ("stock_nl_family.h", Output::Family),
-    ] {
-        let path = dir.join(path);
-
-        fs::create_dir_all(path.parent().expect("a parent directory"))
-            .expect("a scratch directory");
-        fs::write(path, builder.generate(&source, x).expect("a header")).expect("a scratch file");
-    }
-
-    let program = dir.join("driver");
-
-    let build = Command::new("cc")
-        .args(["-std=gnu11", "-pedantic", "-Wall", "-Wextra", "-Werror"])
-        .arg(format!("-I{}", dir.display()))
-        .arg(format!("-I{}", tests.join("standin").display()))
-        .arg(tests.join(format!("drivers/{name}.c")))
-        .arg("-o")
-        .arg(&program)
-        .output()
-        .expect("the C compiler runs");
-
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-
-    program
-}
-
-fn driver() -> &'static Path {
-    static DRIVER: OnceLock<PathBuf> = OnceLock::new();
-
-    DRIVER.get_or_init(|| build("reply", &stock()))
-}
-
-fn pusher() -> &'static Path {
-    static DRIVER: OnceLock<PathBuf> = OnceLock::new();
-
-    DRIVER.get_or_init(|| build("push", &PUSH.into_iter().fold(stock(), Builder::push)))
-}
-
-fn drive(driver: &Path, case: &str, room: usize, strict: bool) -> String {
-    let x = Command::new(driver)
-        .args([case, &room.to_string(), &u8::from(strict).to_string()])
-        .output()
-        .expect("the driver runs");
-
-    assert!(x.status.success(), "the driver does not know `{case}`");
-
-    String::from_utf8(x.stdout).expect("the driver writes text")
-}
 
 fn run(case: &str, room: usize, strict: bool) -> String {
     drive(driver(), case, room, strict)
