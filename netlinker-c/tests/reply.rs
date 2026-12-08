@@ -1,5 +1,7 @@
+mod spec;
+
 use insta::assert_snapshot;
-use netlinker_c::{Builder, Error, Output, Source, configure};
+use netlinker_c::{Builder, Output, configure};
 use test_case::test_case;
 
 const STOCK: &str = include_str!("reply/stock.yaml");
@@ -20,24 +22,26 @@ fn stock() -> Builder {
     .reply_header("stock_nl_reply.h")
 }
 
-fn generate(builder: &Builder, text: &str, x: Output) -> Result<String, Error> {
-    builder.generate(&Source::parse("tests/reply/stock.yaml", text)?, x)
-}
-
 #[test]
 fn the_reply_header_of_the_stock_spec() {
-    assert_snapshot!(generate(&stock(), STOCK, Output::Reply).expect("a header"));
+    assert_snapshot!(
+        spec::generate(&stock(), "tests/reply/stock.yaml", STOCK, Output::Reply).expect("a header")
+    );
 }
 
 #[test]
 fn the_family_header_with_a_reply_header() {
-    assert_snapshot!(generate(&stock(), STOCK, Output::Family).expect("a header"));
+    assert_snapshot!(
+        spec::generate(&stock(), "tests/reply/stock.yaml", STOCK, Output::Family)
+            .expect("a header")
+    );
 }
 
 #[test]
 fn a_reply_header_path_that_adds_a_line_of_c_is_refused() {
-    let x = generate(
+    let x = spec::generate(
         &configure().reply_header("x.h>\nint x;"),
+        "tests/reply/stock.yaml",
         STOCK,
         Output::Family,
     )
@@ -100,7 +104,8 @@ fn a_reply_header_that_cannot_be_made_names_the_place(
         .fold(TINY.to_owned(), |text, (from, to)| text.replace(from, to));
 
     assert_eq!(
-        generate(&builder, &text, Output::Reply).map_err(|e| e.to_string()),
+        spec::generate(&builder, "tests/reply/stock.yaml", &text, Output::Reply)
+            .map_err(|e| e.to_string()),
         Err(message.to_owned())
     );
 }

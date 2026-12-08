@@ -1,3 +1,5 @@
+mod spec;
+
 use netlinker_c::{Builder, Error, Output, Source, configure};
 use netlinker_fixtures::scratch;
 use proptest::{
@@ -543,8 +545,7 @@ fn each_keyword_or_reserved_word_as_a_whole_c_name_is_refused(
         .iter()
         .filter_map(|word| Some((*word, spec(word)?)))
         .filter(|(_, text)| {
-            let generated = Source::parse("tiny.yaml", text)
-                .and_then(|source| configure().generate(&source, x));
+            let generated = spec::generate(&configure(), "tiny.yaml", text, x);
 
             !matches!(
                 generated,
@@ -1193,11 +1194,7 @@ fn failures(spec: &Spec) -> Vec<String> {
     let text = spec.yaml();
     let builder = spec.builder();
 
-    let generate = |x| {
-        Source::parse("arbitrary.yaml", &text)
-            .and_then(|source| builder.generate(&source, x))
-            .ok()
-    };
+    let generate = |x| spec::generate(&builder, "arbitrary.yaml", &text, x).ok();
 
     let Some(uapi) = generate(Output::Uapi) else {
         return vec![];

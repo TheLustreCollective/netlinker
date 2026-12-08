@@ -1,3 +1,5 @@
+mod spec;
+
 use insta::assert_snapshot;
 use netlinker_c::{Output, Source, configure};
 use test_case::test_case;
@@ -18,9 +20,7 @@ operations:
     - { name: get, doc: Get., attribute-set: outer, do: { request: { attributes: [ id ] } } }
 ";
 
-    let source = Source::parse("tiny.yaml", text).unwrap();
-
-    let x = configure().generate(&source, Output::Policy).unwrap();
+    let x = spec::generate(&configure(), "tiny.yaml", text, Output::Policy).unwrap();
 
     assert_snapshot!(x);
 }
@@ -41,9 +41,7 @@ operations:
     - { name: get, doc: Get., attribute-set: tiny, do: { request: { attributes: [ id ] } } }
 ";
 
-    let source = Source::parse("tiny.yaml", text).unwrap();
-
-    let x = configure().generate(&source, Output::Policy).unwrap();
+    let x = spec::generate(&configure(), "tiny.yaml", text, Output::Policy).unwrap();
 
     assert_snapshot!(x);
 }
@@ -58,9 +56,13 @@ fn the_policy_header_of_the_sample() {
 }
 
 fn span(x: Output) -> String {
-    let source = Source::parse("specs/span.yaml", include_str!("span.yaml")).expect("a valid spec");
-
-    configure().generate(&source, x).expect("a header")
+    spec::generate(
+        &configure(),
+        "specs/span.yaml",
+        include_str!("span.yaml"),
+        x,
+    )
+    .expect("a header")
 }
 
 #[test]
@@ -156,10 +158,6 @@ operations:
           attributes: [ sparse ]
 ";
 
-fn pick(text: &str, x: Output) -> Result<String, netlinker_c::Error> {
-    configure().generate(&Source::parse("pick.yaml", text)?, x)
-}
-
 #[test_case("\t[PICK_A_MODE] = NLA_POLICY_MAX(NLA_U8, PICK_MODE_GONE)," ; "an enum from 0 gives its max")]
 #[test_case("\t[PICK_A_LEVEL] = NLA_POLICY_RANGE(NLA_U8, PICK_LEVEL_LOW, PICK_LEVEL_HIGH)," ; "an enum that starts above 0 gives a range")]
 #[test_case("\t[PICK_A_OFFSET] = NLA_POLICY_RANGE(NLA_S32, PICK_MODE_IDLE, PICK_MODE_GONE)," ; "a signed attribute gives a range from the lowest value")]
@@ -169,14 +167,15 @@ fn pick(text: &str, x: Output) -> Result<String, netlinker_c::Error> {
 #[test_case("\t[PICK_A_WIDE] = NLA_POLICY_FULL_RANGE(NLA_U32, &pick_a_wide_range)," ; "an enum above the short fields gives a record")]
 fn the_policy_entry_of_an_attribute_that_names_a_definition(line: &str) {
     assert!(
-        pick(PICK, Output::Policy).is_ok_and(|x| x.lines().any(|x| x == line)),
+        spec::generate(&configure(), "pick.yaml", PICK, Output::Policy)
+            .is_ok_and(|x| x.lines().any(|x| x == line)),
         "{line}"
     );
 }
 
 #[test]
 fn the_record_of_an_enum_above_the_short_fields_has_the_names_of_its_entries() {
-    assert!(pick(PICK, Output::Policy).is_ok_and(|x| x.contains(
+    assert!(spec::generate(&configure(), "pick.yaml", PICK, Output::Policy).is_ok_and(|x| x.contains(
         "static const struct netlink_range_validation pick_a_wide_range = {\n\t.min = PICK_WIDE_FIRST,\n\t.max = PICK_WIDE_LAST,\n};"
     )));
 }
@@ -184,16 +183,20 @@ fn the_record_of_an_enum_above_the_short_fields_has_the_names_of_its_entries() {
 #[test_case(Output::Policy ; "the policy header")]
 #[test_case(Output::Family ; "the family header")]
 fn the_nested_policy_has_the_rule_of_an_enum(x: Output) {
-    assert!(pick(PICK, x).is_ok_and(|x| {
-        x.lines()
-            .any(|x| x == "\t[PICK_A_INNER_MODE] = NLA_POLICY_MAX(NLA_U8, PICK_MODE_GONE),")
-    }));
+    assert!(
+        spec::generate(&configure(), "pick.yaml", PICK, x).is_ok_and(|x| {
+            x.lines()
+                .any(|x| x == "\t[PICK_A_INNER_MODE] = NLA_POLICY_MAX(NLA_U8, PICK_MODE_GONE),")
+        })
+    );
 }
 
 #[test]
 fn an_enum_with_a_gap_on_a_request_attribute_is_an_error() {
     assert_eq!(
-        pick(
+        spec::generate(
+            &configure(),
+            "pick.yaml",
             &PICK.replace("attributes: [ mode, level", "attributes: [ sparse, mode, level"),
             Output::Policy
         )
@@ -204,5 +207,5 @@ fn an_enum_with_a_gap_on_a_request_attribute_is_an_error() {
 
 #[test]
 fn an_enum_with_a_gap_on_a_reply_attribute_gives_a_user_header() {
-    assert!(pick(PICK, Output::User).is_ok());
+    assert!(spec::generate(&configure(), "pick.yaml", PICK, Output::User).is_ok());
 }

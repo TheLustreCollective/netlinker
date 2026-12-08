@@ -1,29 +1,25 @@
+mod spec;
+
 use insta::assert_snapshot;
 use netlinker_c::{Builder, Output, Source, configure};
 use test_case::test_case;
 
 fn output(builder: &Builder, x: Output) -> String {
-    let source =
-        Source::parse("specs/relay.yaml", include_str!("kernel.yaml")).expect("a valid spec");
-
-    builder.generate(&source, x).expect("a header")
-}
-
-fn generate(builder: &Builder) -> String {
-    output(builder, Output::Family)
+    spec::generate(builder, "specs/relay.yaml", include_str!("kernel.yaml"), x).expect("a header")
 }
 
 #[test]
 fn the_family_header_of_the_sample() {
-    assert_snapshot!(generate(&configure()));
+    assert_snapshot!(output(&configure(), Output::Family));
 }
 
 #[test]
 fn the_family_header_with_both_guards() {
-    let x = generate(
+    let x = output(
         &configure()
             .validate_guard("HAVE_GENL_VALIDATE")
             .resv_start_op_guard("HAVE_GENL_RESV_START_OP"),
+        Output::Family,
     );
 
     assert_snapshot!(x);
@@ -31,12 +27,12 @@ fn the_family_header_with_both_guards() {
 
 #[test]
 fn the_family_header_with_parallel_ops() {
-    assert_snapshot!(generate(&configure().parallel_ops(true)));
+    assert_snapshot!(output(&configure().parallel_ops(true), Output::Family));
 }
 
 #[test]
 fn the_family_header_with_netnsok() {
-    assert_snapshot!(generate(&configure().netnsok(true)));
+    assert_snapshot!(output(&configure().netnsok(true), Output::Family));
 }
 
 #[test_case("uapi/", Output::Policy, "#include <uapi/linux/relay.h>" ; "the policy header")]
@@ -73,12 +69,7 @@ fn the_family_header_has_no_entry_for_an_event() {
 #[test]
 fn the_family_header_of_an_event_with_a_multicast_group_is_the_header_of_the_event() {
     let header = |text: &str| {
-        configure()
-            .generate(
-                &Source::parse("specs/watch.yaml", text).expect("a valid spec"),
-                Output::Family,
-            )
-            .unwrap()
+        spec::generate(&configure(), "specs/watch.yaml", text, Output::Family).unwrap()
     };
 
     let event = include_str!("event.yaml");
