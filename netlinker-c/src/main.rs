@@ -11,8 +11,8 @@ use std::{
     version,
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
-#[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family"])))]
-#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "user", "runtime"])))]
+#[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
+#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present = "runtime")]
     spec: Option<PathBuf>,
@@ -22,6 +22,8 @@ struct Args {
     policy: Option<PathBuf>,
     #[arg(long, requires = "spec", help = "The kernel family header to write")]
     family: Option<PathBuf>,
+    #[arg(long, requires = "spec", help = "The kernel reply header to write")]
+    reply: Option<PathBuf>,
     #[arg(long, requires = "spec", help = "The libnl3 user header to write")]
     user: Option<PathBuf>,
     #[arg(long, help = "The libnl3 runtime header to write; it needs no spec")]
@@ -52,6 +54,41 @@ struct Args {
         help = "Set `.netnsok` of the family header"
     )]
     netnsok: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "family",
+        help = "Include this reply header in the family header and write the message function of each reply"
+    )]
+    reply_header: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "reply",
+        help = "Make the reply field `<set|op>.<attribute>` optional; repeat it for more fields"
+    )]
+    optional: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "reply",
+        help = "As --optional, for the requests of one operation only (`<op>.<attribute>`)"
+    )]
+    optional_request: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "reply",
+        help = "As --optional, for the replies of one operation only (`<op>.<attribute>`)"
+    )]
+    optional_reply: Vec<String>,
+    #[arg(
+        long,
+        value_name = "SET",
+        requires = "reply",
+        help = "Write the record of this attribute set as a choice of one attribute; repeat it for more sets"
+    )]
+    one_of: Vec<String>,
     #[arg(
         long,
         value_name = "PATH",
@@ -108,20 +145,30 @@ fn same(path: &Path, x: Option<Difference>) -> bool {
 fn run(args: &Args) -> Result<bool, Error> {
     let source = args.spec.as_ref().map(Source::read).transpose()?;
 
-    let settings: [(&Option<String>, Setting); 5] = [
+    let settings: [(&Option<String>, Setting); 6] = [
         (&args.licence, |b, x| b.licence(x)),
         (&args.validate_guard, |b, x| b.validate_guard(x)),
         (&args.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
         (&args.runtime_header, |b, x| b.runtime_header(x)),
+        (&args.reply_header, |b, x| b.reply_header(x)),
         (&args.kernel_include_prefix, |b, x| {
             b.kernel_include_prefix(x)
         }),
     ];
 
-    let builder = settings
+    let paths: [(&Vec<String>, Setting); 4] = [
+        (&args.optional, |b, x| b.optional(x)),
+        (&args.optional_request, |b, x| b.optional_request(x)),
+        (&args.optional_reply, |b, x| b.optional_reply(x)),
+        (&args.one_of, |b, x| b.one_of(x)),
+    ];
+
+    let builder = paths
         .into_iter()
+        .flat_map(|(xs, set)| xs.iter().map(move |x| (Some(x.clone()), set)))
+        .chain(settings.into_iter().map(|(x, set)| (x.clone(), set)))
         .fold(configure(), |builder, (x, set)| match x {
-            Some(x) => set(builder, x),
+            Some(x) => set(builder, &x),
             None => builder,
         })
         .kernel_doc(args.kernel_doc)
@@ -134,6 +181,7 @@ fn run(args: &Args) -> Result<bool, Error> {
             (Output::Uapi, &args.uapi),
             (Output::Policy, &args.policy),
             (Output::Family, &args.family),
+            (Output::Reply, &args.reply),
             (Output::User, &args.user),
         ]
         .into_iter()

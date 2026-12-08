@@ -1,0 +1,662 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "generate(&stock(), STOCK, Output::Reply).expect(\"a header\")"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/stock.yaml by netlinker-c. Do not edit. */
+
+#ifndef _STOCK_NL_REPLY_H
+#define _STOCK_NL_REPLY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/stock.h>
+
+struct stock_nl_binary {
+	const void *data;
+	u16 len;
+};
+
+struct stock_nl_owner {
+	u32 uid;
+	const char *alias;
+};
+
+static inline int stock_nl_owner_put(struct sk_buff *msg, const struct stock_nl_owner *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_OWNER_UID, x->uid);
+
+	if (err < 0)
+		return err;
+
+	err = x->alias ? nla_put_string(msg, STOCK_A_OWNER_ALIAS, x->alias) : 0;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int stock_nl_owner_nest(struct sk_buff *msg, int type, const struct stock_nl_owner *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_owner_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct stock_nl_wire {
+	u16 port;
+};
+
+static inline int stock_nl_wire_put(struct sk_buff *msg, const struct stock_nl_wire *x)
+{
+	int err;
+
+	err = nla_put_u16(msg, STOCK_A_WIRE_PORT, x->port);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int stock_nl_wire_nest(struct sk_buff *msg, int type, const struct stock_nl_wire *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_wire_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+enum stock_nl_route_kind {
+	STOCK_NL_ROUTE_WIRE = 1,
+	STOCK_NL_ROUTE_HOPS,
+};
+
+struct stock_nl_route {
+	enum stock_nl_route_kind kind;
+	union {
+		const struct stock_nl_wire *wire;
+		u8 hops;
+	};
+};
+
+static inline int stock_nl_route_put(struct sk_buff *msg, const struct stock_nl_route *x)
+{
+	switch (x->kind) {
+	case STOCK_NL_ROUTE_WIRE:
+		return x->wire ? stock_nl_wire_nest(msg, STOCK_A_ROUTE_WIRE, x->wire) : -EINVAL;
+	case STOCK_NL_ROUTE_HOPS:
+		return nla_put_u8(msg, STOCK_A_ROUTE_HOPS, x->hops);
+	}
+
+	return -EINVAL;
+}
+
+static inline int stock_nl_route_nest(struct sk_buff *msg, int type, const struct stock_nl_route *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_route_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct stock_nl_bin {
+	u32 id;
+};
+
+static inline int stock_nl_bin_put(struct sk_buff *msg, const struct stock_nl_bin *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_BIN_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int stock_nl_bin_nest(struct sk_buff *msg, int type, const struct stock_nl_bin *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_bin_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct stock_nl_shelf {
+	u16 row;
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} slot;
+	struct {
+		int (*next)(void *ctx, struct stock_nl_bin *out);
+		void *ctx;
+	} bin;
+};
+
+static inline int stock_nl_shelf_put(struct sk_buff *msg, const struct stock_nl_shelf *x)
+{
+	int err;
+
+	err = nla_put_u16(msg, STOCK_A_SHELF_ROW, x->row);
+
+	if (err < 0)
+		return err;
+
+	if (!x->slot.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->slot.next(x->slot.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, STOCK_A_SHELF_SLOT, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->bin.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct stock_nl_bin item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->bin.next(x->bin.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = stock_nl_bin_nest(msg, STOCK_A_SHELF_BIN, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int stock_nl_shelf_nest(struct sk_buff *msg, int type, const struct stock_nl_shelf *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_shelf_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct stock_nl_widths_attrs {
+	u8 small;
+	u16 half;
+	u32 id;
+	u64 size;
+	s8 delta;
+	s16 shift;
+	s32 offset;
+	s64 balance;
+};
+
+static inline int stock_nl_widths_attrs_put(struct sk_buff *msg, const struct stock_nl_widths_attrs *x)
+{
+	int err;
+
+	err = nla_put_u8(msg, STOCK_A_ITEM_SMALL, x->small);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u16(msg, STOCK_A_ITEM_HALF, x->half);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u64_64bit(msg, STOCK_A_ITEM_SIZE, x->size, STOCK_A_ITEM_PAD);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u8(msg, STOCK_A_ITEM_DELTA, (u8)x->delta);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u16(msg, STOCK_A_ITEM_SHIFT, (u16)x->shift);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_OFFSET, (u32)x->offset);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u64_64bit(msg, STOCK_A_ITEM_BALANCE, (u64)x->balance, STOCK_A_ITEM_PAD);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_varied_attrs {
+	u64 count;
+	s64 change;
+};
+
+static inline int stock_nl_varied_attrs_put(struct sk_buff *msg, const struct stock_nl_varied_attrs *x)
+{
+	int err;
+
+	err = x->count == (u32)x->count ? nla_put_u32(msg, STOCK_A_ITEM_COUNT, (u32)x->count) : nla_put(msg, STOCK_A_ITEM_COUNT, sizeof(x->count), &x->count);
+
+	if (err < 0)
+		return err;
+
+	err = x->change == (s32)x->change ? nla_put_u32(msg, STOCK_A_ITEM_CHANGE, (u32)(s32)x->change) : nla_put(msg, STOCK_A_ITEM_CHANGE, sizeof(x->change), &x->change);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_states_attrs {
+	enum stock_state state;
+};
+
+static inline int stock_nl_states_attrs_put(struct sk_buff *msg, const struct stock_nl_states_attrs *x)
+{
+	int err;
+
+	err = nla_put_u8(msg, STOCK_A_ITEM_STATE, (u8)x->state);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_flags_attrs {
+	u32 id;
+	bool live;
+};
+
+static inline int stock_nl_flags_attrs_put(struct sk_buff *msg, const struct stock_nl_flags_attrs *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	err = x->live ? nla_put_flag(msg, STOCK_A_ITEM_LIVE) : 0;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_texts_attrs {
+	const char *name;
+	struct stock_nl_binary blob;
+};
+
+static inline int stock_nl_texts_attrs_put(struct sk_buff *msg, const struct stock_nl_texts_attrs *x)
+{
+	int err;
+
+	err = x->name ? nla_put_string(msg, STOCK_A_ITEM_NAME, x->name) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	err = x->blob.data ? nla_put(msg, STOCK_A_ITEM_BLOB, x->blob.len, x->blob.data) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_orders_attrs {
+	u16 port;
+	u32 addr;
+};
+
+static inline int stock_nl_orders_attrs_put(struct sk_buff *msg, const struct stock_nl_orders_attrs *x)
+{
+	int err;
+
+	err = nla_put_be16(msg, STOCK_A_ITEM_PORT, cpu_to_be16(x->port));
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_be32(msg, STOCK_A_ITEM_ADDR, cpu_to_be32(x->addr));
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_owners_attrs {
+	u32 id;
+	const struct stock_nl_owner *owner;
+};
+
+static inline int stock_nl_owners_attrs_put(struct sk_buff *msg, const struct stock_nl_owners_attrs *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	err = x->owner ? stock_nl_owner_nest(msg, STOCK_A_ITEM_OWNER, x->owner) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_optionals_attrs {
+	struct {
+		unsigned int weight : 1;
+	} present;
+	u32 weight;
+	const char *note;
+	struct stock_nl_binary extra;
+	const struct stock_nl_owner *parent;
+};
+
+static inline int stock_nl_optionals_attrs_put(struct sk_buff *msg, const struct stock_nl_optionals_attrs *x)
+{
+	int err;
+
+	err = x->present.weight ? nla_put_u32(msg, STOCK_A_ITEM_WEIGHT, x->weight) : 0;
+
+	if (err < 0)
+		return err;
+
+	err = x->note ? nla_put_string(msg, STOCK_A_ITEM_NOTE, x->note) : 0;
+
+	if (err < 0)
+		return err;
+
+	err = x->extra.data ? nla_put(msg, STOCK_A_ITEM_EXTRA, x->extra.len, x->extra.data) : 0;
+
+	if (err < 0)
+		return err;
+
+	err = x->parent ? stock_nl_owner_nest(msg, STOCK_A_ITEM_PARENT, x->parent) : 0;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_routes_attrs {
+	const struct stock_nl_route *route;
+};
+
+static inline int stock_nl_routes_attrs_put(struct sk_buff *msg, const struct stock_nl_routes_attrs *x)
+{
+	int err;
+
+	err = x->route ? stock_nl_route_nest(msg, STOCK_A_ITEM_ROUTE, x->route) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_lists_attrs {
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} tag;
+	struct {
+		int (*next)(void *ctx, const char **out);
+		void *ctx;
+	} label;
+	struct {
+		int (*next)(void *ctx, struct stock_nl_shelf *out);
+		void *ctx;
+	} shelf;
+};
+
+static inline int stock_nl_lists_attrs_put(struct sk_buff *msg, const struct stock_nl_lists_attrs *x)
+{
+	int err;
+
+	if (!x->tag.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->tag.next(x->tag.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, STOCK_A_ITEM_TAG, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->label.next)
+		return -EINVAL;
+
+	for (;;) {
+		const char *item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->label.next(x->label.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = item ? nla_put_string(msg, STOCK_A_ITEM_LABEL, item) : -EINVAL;
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->shelf.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct stock_nl_shelf item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->shelf.next(x->shelf.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = stock_nl_shelf_nest(msg, STOCK_A_ITEM_SHELF, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_get_attrs {
+	u32 id;
+	const char *name;
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} tag;
+};
+
+static inline int stock_nl_get_attrs_put(struct sk_buff *msg, const struct stock_nl_get_attrs *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	err = x->name ? nla_put_string(msg, STOCK_A_ITEM_NAME, x->name) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	if (!x->tag.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->tag.next(x->tag.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, STOCK_A_ITEM_TAG, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_notice_attrs {
+	u32 id;
+};
+
+static inline int stock_nl_notice_attrs_put(struct sk_buff *msg, const struct stock_nl_notice_attrs *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+#endif /* _STOCK_NL_REPLY_H */

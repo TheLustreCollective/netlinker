@@ -622,6 +622,7 @@ dependencies = [
  "insta",
  "netlinker",
  "netlinker-build",
+ "netlinker-fixtures",
  "ordermap",
  "proptest",
  "test-case",

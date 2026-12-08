@@ -24,7 +24,9 @@ pub(crate) enum Place {
     PolicyGuard,
     FamilyGuard,
     UserGuard,
+    ReplyGuard,
     Presence(String),
+    Kind(String),
     Record,
     Table,
     Setting(&'static str),
@@ -55,10 +57,29 @@ impl fmt::Display for Place {
             Self::PolicyGuard => f.write_str("the include guard of the policy header"),
             Self::FamilyGuard => f.write_str("the include guard of the family header"),
             Self::UserGuard => f.write_str("the include guard of the user header"),
+            Self::ReplyGuard => f.write_str("the include guard of the reply header"),
             Self::Presence(x) => write!(f, "the presence bits of attribute set `{x}`"),
+            Self::Kind(x) => write!(f, "the variant kind of attribute set `{x}`"),
             Self::Record => f.write_str("the family record"),
             Self::Table => f.write_str("the operation table"),
             Self::Setting(x) => write!(f, "the {x} guard"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+    use crate::family::Mode;
+    use test_case::test_case;
+
+    #[test_case(Place::Call(Mode::Dump, "get".to_owned()), "the `dump` call of operation `get`"; "a call")]
+    #[test_case(Place::UapiGuard("tiny.h".to_owned()), "the include guard of `tiny.h`"; "the uapi guard")]
+    #[test_case(Place::PolicyGuard, "the include guard of the policy header"; "the policy guard")]
+    #[test_case(Place::FamilyGuard, "the include guard of the family header"; "the family guard")]
+    #[test_case(Place::UserGuard, "the include guard of the user header"; "the user guard")]
+    #[test_case(Place::ReplyGuard, "the include guard of the reply header"; "the reply guard")]
+    fn a_place_names_itself(place: Place, text: &str) {
+        assert_eq!(place.to_string(), text);
     }
 }

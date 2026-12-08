@@ -5,6 +5,9 @@
 //! in a private module, the way a crate that denies `unreachable_pub` uses it.
 //! A third family `nlctrl` (`nlctrl/nlctrl.yaml`) is the controller
 //! that each Linux kernel has, for the tests over a real socket.
+//! The family `stock` is the spec of the reply writer tests of netlinker-c
+//! (`netlinker-c/tests/reply/stock.yaml`), so they compare the C bytes with
+//! this encoder.
 //! `tests/fresh.rs` keeps the generated files equal to the generator output.
 //! `datagram` builds raw netlink datagrams by hand, so the tests check the
 //! framing of the runtime against an independent copy of the ABI, and
@@ -63,4 +66,8 @@ pub mod nlctrl {
 
 pub mod relay {
     include!("../relay/relay.rs");
+}
+
+pub mod stock {
+    include!("../stock/stock.rs");
 }

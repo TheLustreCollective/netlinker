@@ -364,7 +364,7 @@ fn the_kernel_include_prefix_requires_a_kernel_header() {
         ),
         (
             Some(2),
-            "error: the following required arguments were not provided:\n  <--policy <POLICY>|--family <FAMILY>>"
+            "error: the following required arguments were not provided:\n  <--policy <POLICY>|--family <FAMILY>|--reply <REPLY>>"
                 .to_owned()
         )
     );
