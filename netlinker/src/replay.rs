@@ -18,10 +18,18 @@ enum Answer {
         message: Option<String>,
     },
     Dump {
-        parts: Vec<Vec<Vec<u8>>>,
+        layout: Layout,
         flags: u16,
         errno: i32,
         message: Option<String>,
+    },
+}
+
+enum Layout {
+    Parts(Vec<Vec<Vec<u8>>>),
+    Packed {
+        records: Vec<Vec<u8>>,
+        datagram: usize,
     },
 }
 
@@ -85,11 +93,7 @@ impl Replay {
 
     /// Answers a `do` request with the record `x`, then an ack.
     pub fn reply(&mut self, x: &impl Encode) -> Result<&mut Self, Error> {
-        let mut payload = vec![];
-
-        x.encode(&mut payload)?;
-
-        self.script.push_back(Answer::Reply(payload));
+        self.script.push_back(Answer::Reply(payload(x)?));
 
         Ok(self)
     }
@@ -130,6 +134,25 @@ impl Replay {
         self.parts(parts, MULTI, errno, message)
     }
 
+    /// Answers a dump with its records packed whole into datagrams of up to
+    /// `datagram` bytes, and the end of the dump in the last one when it fits.
+    pub fn dump_packed<R: Encode>(
+        &mut self,
+        records: &[R],
+        datagram: usize,
+    ) -> Result<&mut Self, Error> {
+        let records = records.iter().map(payload).collect::<Result<_, _>>()?;
+
+        self.script.push_back(Answer::Dump {
+            layout: Layout::Packed { records, datagram },
+            flags: MULTI,
+            errno: 0,
+            message: None,
+        });
+
+        Ok(self)
+    }
+
     fn parts<R: Encode>(
         &mut self,
         parts: &[&[R]],
@@ -139,21 +162,11 @@ impl Replay {
     ) -> Result<&mut Self, Error> {
         let parts = parts
             .iter()
-            .map(|xs| {
-                xs.iter()
-                    .map(|x| {
-                        let mut payload = vec![];
-
-                        x.encode(&mut payload)?;
-
-                        Ok(payload)
-                    })
-                    .collect()
-            })
+            .map(|xs| xs.iter().map(payload).collect())
             .collect::<Result<_, Error>>()?;
 
         self.script.push_back(Answer::Dump {
-            parts,
+            layout: Layout::Parts(parts),
             flags,
             errno,
             message: message.map(str::to_owned),
@@ -220,26 +233,53 @@ impl Replay {
                 self.datagram(|buf| status(buf, to, errno, message.as_deref()))
             }
             Answer::Dump {
-                parts,
+                layout,
                 flags,
                 errno,
                 message,
             } => {
+                let mut end = vec![];
+
+                let x = Mark {
+                    kind: DONE,
+                    flags,
+                    request: &[],
+                };
+
+                x.write(&mut end, to.seq, errno, message.as_deref())?;
+
+                self.dump_answer(layout, end, to)
+            }
+        }
+    }
+
+    fn dump_answer(&mut self, layout: Layout, end: Vec<u8>, to: &To) -> Result<(), Error> {
+        match layout {
+            Layout::Parts(parts) => {
                 for xs in parts {
                     self.datagram(|buf| xs.iter().try_for_each(|x| data(buf, to, MULTI, x)))?;
                 }
 
-                self.datagram(|buf| {
-                    let x = Mark {
-                        kind: DONE,
-                        flags,
-                        request: &[],
-                    };
+                self.datagrams.push_back(end);
+            }
+            Layout::Packed { records, datagram } => {
+                let messages = records
+                    .iter()
+                    .map(|x| {
+                        let mut buf = vec![];
 
-                    x.write(buf, to.seq, errno, message.as_deref())
-                })
+                        data(&mut buf, to, MULTI, x)?;
+
+                        Ok(buf)
+                    })
+                    .chain([Ok(end)])
+                    .collect::<Result<Vec<_>, Error>>()?;
+
+                self.datagrams.extend(pack(messages, datagram));
             }
         }
+
+        Ok(())
     }
 
     fn datagram(&mut self, f: impl FnOnce(&mut Vec<u8>) -> Result<(), Error>) -> Result<(), Error> {
@@ -251,6 +291,27 @@ impl Replay {
 
         Ok(())
     }
+}
+
+fn payload(x: &impl Encode) -> Result<Vec<u8>, Error> {
+    let mut buf = vec![];
+
+    x.encode(&mut buf)?;
+
+    Ok(buf)
+}
+
+fn pack(messages: Vec<Vec<u8>>, datagram: usize) -> Vec<Vec<u8>> {
+    messages
+        .into_iter()
+        .fold(vec![], |mut xs: Vec<Vec<u8>>, x| {
+            match xs.last_mut() {
+                Some(last) if last.len().saturating_add(x.len()) <= datagram => last.extend(x),
+                _ => xs.push(x),
+            }
+
+            xs
+        })
 }
 
 fn data(buf: &mut Vec<u8>, to: &To, flags: u16, payload: &[u8]) -> Result<(), Error> {

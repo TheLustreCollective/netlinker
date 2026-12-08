@@ -117,6 +117,8 @@ responses (family IDs, typed replies, acks, kernel errors, or chunked dumps)
 that also records every request it saw. `Replay::is_pending` says whether a
 `recv` still gives a datagram of the answer to the last request.
 
+`Replay::dump_packed` packs a flat list of records into datagrams of a size you give, as a kernel packs a dump.
+
 Scripting typed replies requires reply encoders, which you can enable with `build_server(true)` in `netlinker-build`.
 
 ## Raw requests
