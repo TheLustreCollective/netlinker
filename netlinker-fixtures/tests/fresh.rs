@@ -17,6 +17,21 @@ fn tuned() -> Builder {
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
 }
 
+fn stock() -> Builder {
+    [
+        "optionals.weight",
+        "optionals.note",
+        "optionals.extra",
+        "optionals.parent",
+        "owner.alias",
+        "route.wire",
+        "route.hops",
+    ]
+    .into_iter()
+    .fold(configure().build_server(true), Builder::optional)
+    .one_of("route")
+}
+
 #[test_case(configure().build_server(true), "gadget/gadget.yaml", "gadget/strict.rs" ; "strict")]
 #[test_case(configure().build_server(true).operations(["stat"]).unknown_attributes(Unknown::Ignore), "gadget/gadget.yaml", "gadget/lenient.rs" ; "lenient")]
 #[test_case(tuned(), "gadget/gadget.yaml", "gadget/tuned.rs" ; "tuned")]
@@ -25,6 +40,7 @@ fn tuned() -> Builder {
 #[test_case(configure().visibility(Visibility::Crate), "beacon/beacon.yaml", "beacon/hidden.rs" ; "hidden")]
 #[test_case(configure().unknown_attributes(Unknown::Ignore), "nlctrl/nlctrl.yaml", "nlctrl/nlctrl.rs" ; "nlctrl")]
 #[test_case(configure().optional("via.wire").optional("via.radio").one_of("via"), "relay/relay.yaml", "relay/relay.rs" ; "relay")]
+#[test_case(stock(), "../netlinker-c/tests/reply/stock.yaml", "stock/stock.rs" ; "stock")]
 fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 
