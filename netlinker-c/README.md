@@ -19,8 +19,8 @@ source spec. Neither `Policy` nor `Family` uses Linux 6.2's `genl_split_ops`
 (`Policy` emits no op table at all, and `Family` emits `struct genl_ops`).
 
 Note that `NLA_UINT`, `NLA_SINT`, and `NLA_POLICY_MASK` are newer kernel additions,
-so specs using `uint`, `sint`, or `flags-mask` in requests still require a
-kernel that supports them.
+so specs using `uint`, `sint`, `flags-mask`, or an `enum:` that names `flags`
+in requests still require a kernel that supports them.
 
 ## Why not use the kernel's generator?
 
