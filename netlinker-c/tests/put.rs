@@ -1,8 +1,11 @@
 use netlinker::{Decode, Encode};
 use netlinker_c::{Builder, Output, Source, configure};
-use netlinker_fixtures::stock::{
-    Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, RouteOneOf, Routes, Shelf,
-    State, States, Texts, Varied, Widths, Wire,
+use netlinker_fixtures::{
+    scratch,
+    stock::{
+        Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, RouteOneOf, Routes, Shelf,
+        State, States, Texts, Varied, Widths, Wire,
+    },
 };
 use std::{
     fs,
@@ -45,8 +48,10 @@ fn driver() -> &'static Path {
 
     DRIVER.get_or_init(|| {
         let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("reply-driver-{}", std::process::id()));
+        let dir = scratch(
+            env!("CARGO_TARGET_TMPDIR"),
+            &format!("reply-driver-{}", std::process::id()),
+        );
 
         let source = Source::parse("tests/reply/stock.yaml", include_str!("reply/stock.yaml"))
             .expect("a valid spec");

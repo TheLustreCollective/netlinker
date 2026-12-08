@@ -1,4 +1,5 @@
 use netlinker_c::{Builder, Error, Output, Source, configure};
+use netlinker_fixtures::scratch;
 use proptest::{
     collection::vec,
     option,
@@ -248,7 +249,7 @@ fn the_family_header_is_valid_c(name: &str, defines: &[&str], prefix: Prefix, ua
             .netnsok(true),
     );
 
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), name);
 
     let family = builder
         .generate(&source, Output::Family)
@@ -302,7 +303,7 @@ fn span(x: Output, main: &str, name: &str) -> PathBuf {
         _ => "header.h",
     };
 
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), name);
 
     let files: Vec<_> = stubs()
         .into_iter()
@@ -332,7 +333,7 @@ fn a_c_program_prints_the_name_of_each_enum_entry_and_null_for_a_value_with_none
     let source =
         Source::parse("tests/names.yaml", include_str!("names.yaml")).expect("a valid spec");
 
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("names");
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), "names");
 
     let files = [
         (
@@ -557,9 +558,7 @@ fn each_keyword_or_reserved_word_as_a_whole_c_name_is_refused(
 
 #[test]
 fn clang_refuses_each_keyword_as_an_enum_tag_under_one_standard_at_least() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("keywords");
-
-    fs::create_dir_all(&dir).expect("a scratch directory");
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), "keywords");
 
     let accepted: Vec<&str> = KEYWORDS
         .iter()

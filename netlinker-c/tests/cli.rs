@@ -1,19 +1,12 @@
+use netlinker_fixtures::scratch;
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Output},
 };
 use test_case::test_case;
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample.yaml");
-
-fn dir(name: &str) -> PathBuf {
-    let x = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-
-    fs::create_dir_all(&x).expect("a scratch directory");
-
-    x
-}
 
 fn run(dir: &Path, check: bool) -> Output {
     let mut x = Command::new(env!("CARGO_BIN_EXE_netlinker-c"));
@@ -33,7 +26,7 @@ fn run(dir: &Path, check: bool) -> Output {
 
 #[test]
 fn check_passes_on_the_files_that_the_tool_wrote() {
-    let x = dir("cli-same");
+    let x = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-same");
 
     let codes = [run(&x, false), run(&x, true)].map(|x| x.status.code());
 
@@ -42,7 +35,7 @@ fn check_passes_on_the_files_that_the_tool_wrote() {
 
 #[test]
 fn check_names_each_file_that_differs() {
-    let x = dir("cli-differs");
+    let x = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-differs");
 
     run(&x, false);
 
@@ -67,7 +60,7 @@ fn check_names_each_file_that_differs() {
 
 #[test]
 fn an_error_exits_2_with_its_message() {
-    let x = dir("cli-error");
+    let x = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-error");
 
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(SAMPLE)
@@ -112,7 +105,7 @@ fn family(path: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn the_family_header_follows_the_settings() {
-    let path = dir("cli-family").join("relay_nl_family.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-family").join("relay_nl_family.h");
 
     family(&path, &SETTINGS);
 
@@ -132,7 +125,7 @@ fn the_family_header_follows_the_settings() {
 
 #[test]
 fn check_of_the_family_header_uses_the_settings() {
-    let path = dir("cli-family-check").join("relay_nl_family.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-family-check").join("relay_nl_family.h");
 
     let check: Vec<_> = SETTINGS.iter().copied().chain(["--check"]).collect();
 
@@ -154,7 +147,7 @@ fn a_setting_of_the_family_header_requires_the_family_header(setting: &[&str]) {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(KERNEL)
         .arg("--uapi")
-        .arg(dir("cli-requires").join("relay.h"))
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-requires").join("relay.h"))
         .args(setting)
         .output()
         .expect("the tool runs");
@@ -181,7 +174,7 @@ fn kernel_doc_requires_the_uapi_header() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(KERNEL)
         .arg("--family")
-        .arg(dir("cli-kernel-doc").join("family.h"))
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-kernel-doc").join("family.h"))
         .arg("--kernel-doc")
         .output()
         .expect("the tool runs");
@@ -205,7 +198,7 @@ fn kernel_doc_requires_the_uapi_header() {
 
 #[test]
 fn the_runtime_header_needs_no_spec() {
-    let path = dir("cli-runtime").join("netlinker.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-runtime").join("netlinker.h");
 
     let codes = [false, true].map(|check| {
         let mut x = Command::new(env!("CARGO_BIN_EXE_netlinker-c"));
@@ -226,7 +219,7 @@ fn the_runtime_header_needs_no_spec() {
 fn a_spec_output_needs_the_spec() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg("--uapi")
-        .arg(dir("cli-no-spec").join("x.h"))
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-no-spec").join("x.h"))
         .output()
         .expect("the tool runs");
 
@@ -250,7 +243,7 @@ const READER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reader.yaml");
 
 #[test]
 fn the_user_header_includes_the_runtime_header_of_the_setting() {
-    let path = dir("cli-user").join("reader.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-user").join("reader.h");
 
     Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(READER)
@@ -272,7 +265,7 @@ const SIZED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sized.yaml");
 
 #[test]
 fn the_user_header_reads_each_operation_of_the_sized_read_flags_at_its_size() {
-    let path = dir("cli-sized-read").join("sized.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-sized-read").join("sized.h");
 
     Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(SIZED)
@@ -301,7 +294,7 @@ fn the_runtime_header_setting_requires_the_user_header() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(READER)
         .arg("--uapi")
-        .arg(dir("cli-runtime-header").join("reader.h"))
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-runtime-header").join("reader.h"))
         .args(["--runtime-header", "x.h"])
         .output()
         .expect("the tool runs");
@@ -325,7 +318,7 @@ fn the_runtime_header_setting_requires_the_user_header() {
 
 #[test]
 fn the_family_header_includes_the_uapi_header_behind_the_kernel_include_prefix() {
-    let path = dir("cli-kernel-include-prefix").join("family.h");
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-kernel-include-prefix").join("family.h");
 
     Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(KERNEL)
@@ -348,7 +341,13 @@ fn the_kernel_include_prefix_requires_a_kernel_header() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .arg(KERNEL)
         .arg("--user")
-        .arg(dir("cli-kernel-include-prefix-user").join("relay.h"))
+        .arg(
+            scratch(
+                env!("CARGO_TARGET_TMPDIR"),
+                "cli-kernel-include-prefix-user",
+            )
+            .join("relay.h"),
+        )
         .args(["--kernel-include-prefix", "uapi/"])
         .output()
         .expect("the tool runs");

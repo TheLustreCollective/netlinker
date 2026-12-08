@@ -1,5 +1,6 @@
 use netlinker_build::{Error, configure, spec::Strict};
-use std::{fs, path::PathBuf};
+use netlinker_fixtures::scratch;
+use std::fs;
 
 const SPEC: &str = "
 name: sample
@@ -18,17 +19,9 @@ operations:
           attributes: [id]
 ";
 
-fn dir(name: &str) -> PathBuf {
-    let x = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-
-    fs::create_dir_all(&x).expect("a scratch directory");
-
-    x
-}
-
 #[test]
 fn compile_writes_the_family_file_into_the_out_dir() {
-    let x = dir("compile");
+    let x = scratch(env!("CARGO_TARGET_TMPDIR"), "compile");
     let spec = x.join("sample.yaml");
 
     fs::write(&spec, SPEC).unwrap();
@@ -50,15 +43,17 @@ fn compile_writes_the_family_file_into_the_out_dir() {
 
 #[test]
 fn compile_names_a_spec_that_it_cannot_read() {
-    let spec = dir("missing").join("none.yaml");
-    let x = configure().out_dir(dir("missing")).compile::<Strict>(&spec);
+    let spec = scratch(env!("CARGO_TARGET_TMPDIR"), "missing").join("none.yaml");
+    let x = configure()
+        .out_dir(scratch(env!("CARGO_TARGET_TMPDIR"), "missing"))
+        .compile::<Strict>(&spec);
 
     assert!(matches!(x, Err(Error::Io { path, .. }) if path == spec.display().to_string()));
 }
 
 #[test]
 fn compile_needs_an_out_dir() {
-    let x = dir("bare");
+    let x = scratch(env!("CARGO_TARGET_TMPDIR"), "bare");
     let spec = x.join("sample.yaml");
 
     fs::write(&spec, SPEC).unwrap();

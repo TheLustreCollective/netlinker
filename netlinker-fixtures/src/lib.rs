@@ -22,12 +22,14 @@ mod payload;
 mod peers;
 mod port;
 mod sample;
+mod scratch;
 
 pub use count::Count;
 pub use payload::{attributes, encoded, one, raw};
 pub use peers::{Step, peers, step, steps};
 pub use port::Port;
 pub use sample::device;
+pub use scratch::scratch;
 
 pub mod strict {
     include!("../gadget/strict.rs");

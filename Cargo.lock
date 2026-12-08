@@ -601,6 +601,7 @@ name = "netlinker-build"
 version = "0.8.0"
 dependencies = [
  "insta",
+ "netlinker-fixtures",
  "ordermap",
  "prettyplease",
  "proc-macro2",

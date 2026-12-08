@@ -1,5 +1,6 @@
 use netlinker_c::{Builder, Output, Source, configure};
-use std::{fs, path::PathBuf, process::Command};
+use netlinker_fixtures::scratch;
+use std::{fs, process::Command};
 use test_case::test_matrix;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stub");
@@ -18,9 +19,7 @@ static const struct wire scan_cases[] = { { \"a\", one, 1 } };
 ";
 
 fn compile(compiler: &str, std: &str, dir: &str, files: &[(&str, String)]) -> (bool, String) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(dir);
-
-    fs::create_dir_all(&dir).expect("a scratch directory");
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), dir);
 
     for (name, text) in files {
         let path = dir.join(name);
