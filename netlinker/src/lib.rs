@@ -31,6 +31,8 @@ pub use crate::{
     slot::{List, Slot},
     write::{Nest, put, put_sint, put_str, put_uint},
 };
+#[cfg(all(feature = "transport", not(target_os = "linux")))]
+use tokio as _;
 
 #[macro_export]
 macro_rules! include_family {
