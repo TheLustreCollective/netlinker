@@ -2,12 +2,12 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod attrs;
-#[cfg(any(all(feature = "record", target_os = "linux"), feature = "replay"))]
+#[cfg(any(feature = "record", feature = "replay"))]
 mod capture;
 mod client;
 mod error;
 mod family;
-#[cfg(all(feature = "record", target_os = "linux"))]
+#[cfg(feature = "record")]
 mod record;
 #[cfg(feature = "replay")]
 mod replay;
@@ -17,7 +17,7 @@ mod socket;
 mod wire;
 mod write;
 
-#[cfg(all(feature = "record", target_os = "linux"))]
+#[cfg(feature = "record")]
 pub use crate::record::Record;
 #[cfg(feature = "replay")]
 pub use crate::replay::{Replay, Sent};
@@ -31,6 +31,8 @@ pub use crate::{
     slot::{List, Slot},
     write::{Nest, put, put_sint, put_str, put_uint},
 };
+#[cfg(all(feature = "transport", not(target_os = "linux")))]
+use tokio as _;
 
 #[macro_export]
 macro_rules! include_family {

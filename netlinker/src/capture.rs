@@ -20,7 +20,7 @@ impl TryFrom<u8> for Direction {
     }
 }
 
-#[cfg(all(feature = "record", target_os = "linux"))]
+#[cfg(feature = "record")]
 impl From<Direction> for u8 {
     fn from(x: Direction) -> Self {
         match x {

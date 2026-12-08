@@ -141,7 +141,7 @@ pub enum Error {
         recorded: Vec<u8>,
         live: Vec<u8>,
     },
-    #[cfg(all(feature = "record", target_os = "linux"))]
+    #[cfg(feature = "record")]
     /// The sink of a recording failed. `errno` is the OS error when there is one.
     #[error("capture sink: {kind}{}", os(*errno))]
     Sink {

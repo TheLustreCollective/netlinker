@@ -250,7 +250,6 @@ async fn a_capture_cut_at_each_byte_replays_its_whole_entries_then_runs_out() {
     assert_eq!(wrong, Vec::<usize>::new());
 }
 
-#[cfg(target_os = "linux")]
 mod record {
     use super::{ENOENT, Seen, dump_end, kernel, session, set, tapped};
     use netlinker::{Client, Error, Place, Record, Replay, Transport};
