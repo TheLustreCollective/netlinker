@@ -684,6 +684,10 @@ the default of the builder. The keys have the names of the flags of the
 names nothing, or that a setting refuses, gives the error of the builder,
 after the name of the settings file.
 
+The `Generated from` line of each header gives the value of `spec` as the file
+writes it, so the bytes, and `--check`, do not change with the working
+directory.
+
 | Key                        | Read by           | Value                                 | Default        | Same as                                             |
 | -------------------------- | ----------------- | ------------------------------------- | -------------- | --------------------------------------------------- |
 | `spec`                     | both              | path, relative to the settings file   | required       | the spec argument                                   |

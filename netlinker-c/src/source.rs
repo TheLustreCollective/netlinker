@@ -15,12 +15,16 @@ impl Source {
     pub fn read(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
 
+        Self::named(path, path.display().to_string())
+    }
+
+    pub(crate) fn named(path: &Path, name: String) -> Result<Self, Error> {
         let text = std::fs::read_to_string(path).map_err(|e| Error::Io {
             path: path.display().to_string(),
             message: e.to_string(),
         })?;
 
-        Self::parse(path.display().to_string(), &text)
+        Self::parse(name, &text)
     }
 
     pub fn parse(path: impl Into<String>, text: &str) -> Result<Self, Error> {

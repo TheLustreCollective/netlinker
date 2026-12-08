@@ -18,6 +18,8 @@ pub struct File {
     rust: Rust,
     #[serde(default)]
     pub c: C,
+    #[serde(skip)]
+    dir: PathBuf,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -86,7 +88,7 @@ pub fn from_settings(file: impl AsRef<Path>) -> Result<Configured, Error> {
     Ok(Configured {
         file: file.to_owned(),
         builder: x.builder(),
-        spec: x.spec,
+        spec: x.spec_file(),
     })
 }
 
@@ -120,9 +122,14 @@ impl File {
         })?;
 
         Ok(Self {
-            spec: path.parent().unwrap_or(Path::new("")).join(&x.spec),
+            dir: path.parent().unwrap_or(Path::new("")).to_owned(),
             ..x
         })
+    }
+
+    #[must_use]
+    pub fn spec_file(&self) -> PathBuf {
+        self.dir.join(&self.spec)
     }
 
     fn builder(&self) -> Builder {

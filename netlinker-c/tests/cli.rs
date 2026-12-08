@@ -476,8 +476,8 @@ fn the_settings_flag_gives_the_bytes_of_the_equal_flags() {
     settings(&root, &[]);
 
     Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .arg("tests/reply/stock.yaml")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply"))
+        .arg("stock.yaml")
         .args(
             [
                 "--uapi",
@@ -572,6 +572,38 @@ fn check_of_the_settings_file_names_a_stale_file_and_writes_nothing() {
             ),
             "/* edited */\n".to_owned()
         )
+    );
+}
+
+#[test]
+fn check_of_the_settings_file_passes_from_each_working_directory() {
+    let root = fresh("cli-settings-directories");
+
+    settings(&root, &[]);
+
+    let check = |dir: &str, file: &str| {
+        Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+            .current_dir(dir)
+            .args(["--settings", file, "--check", "--root"])
+            .arg(&root)
+            .output()
+            .expect("the tool runs")
+            .status
+            .code()
+    };
+
+    assert_eq!(
+        (
+            check(
+                env!("CARGO_MANIFEST_DIR"),
+                "tests/reply/stock.settings.yaml"
+            ),
+            check(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply"),
+                "stock.settings.yaml"
+            )
+        ),
+        (Some(0), Some(0))
     );
 }
 

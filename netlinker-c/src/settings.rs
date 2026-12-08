@@ -28,7 +28,8 @@ pub fn from_settings(file: impl AsRef<Path>) -> Result<Configured, Error> {
 
     Ok(Configured {
         file: file.to_owned(),
-        source: Source::read(&x.spec).map_err(|e| within(file, e))?,
+        source: Source::named(&x.spec_file(), x.spec.display().to_string())
+            .map_err(|e| within(file, e))?,
         builder: configure_with(&x.records, &x.c),
         outputs: targets(&x.c.outputs),
     })

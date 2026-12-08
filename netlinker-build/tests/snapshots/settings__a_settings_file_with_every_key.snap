@@ -3,7 +3,7 @@ source: netlinker-build/tests/settings.rs
 expression: "File::read(\"tests/settings/every.settings.yaml\").unwrap()"
 ---
 File {
-    spec: "tests/settings/sample.yaml",
+    spec: "sample.yaml",
     records: Records {
         optional: [
             "top.name",
@@ -102,4 +102,5 @@ File {
             ),
         },
     },
+    dir: "tests/settings",
 }

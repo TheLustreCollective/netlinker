@@ -54,7 +54,7 @@ fn the_settings_file_of_the_stock_spec_gives_the_output_of_the_equal_builder_cal
 
     from_settings(SETTINGS).unwrap().write(&root).unwrap();
 
-    let source = Source::read(STOCK).unwrap();
+    let source = Source::parse("stock.yaml", &fs::read_to_string(STOCK).unwrap()).unwrap();
 
     let expected = [
         ("stock.h", stock().generate(&source, Output::Uapi)),
