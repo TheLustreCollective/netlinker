@@ -421,3 +421,162 @@ fn the_push_flag_requires_the_reply_header() {
         )
     );
 }
+
+const STOCK_OUTPUTS: [&str; 6] = [
+    "stock.h",
+    "stock_nl_policy.h",
+    "stock_nl_family.h",
+    "stock_nl_reply.h",
+    "stock_nl_user.h",
+    "netlinker.h",
+];
+
+fn settings(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--settings", "tests/reply/stock.settings.yaml", "--root"])
+        .arg(root)
+        .args(args)
+        .output()
+        .expect("the tool runs")
+}
+
+#[test]
+fn the_settings_flag_writes_each_output_of_the_file_below_the_root() {
+    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-writes");
+
+    settings(&root, &[]);
+
+    let mut written: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|x| x.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+
+    written.sort();
+
+    let mut expected = STOCK_OUTPUTS.map(str::to_owned).to_vec();
+
+    expected.sort();
+
+    assert_eq!(written, expected);
+}
+
+#[test]
+fn the_settings_flag_gives_the_bytes_of_the_equal_flags() {
+    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-bytes");
+    let flags = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-flags-bytes");
+
+    settings(&root, &[]);
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .arg("tests/reply/stock.yaml")
+        .args(
+            [
+                "--uapi",
+                "--policy",
+                "--family",
+                "--reply",
+                "--user",
+                "--runtime",
+            ]
+            .iter()
+            .zip(STOCK_OUTPUTS)
+            .flat_map(|(flag, name)| [(*flag).into(), flags.join(name).into_os_string()]),
+        )
+        .args([
+            "--optional",
+            "optionals.weight",
+            "--optional",
+            "optionals.note",
+            "--optional",
+            "optionals.extra",
+            "--optional",
+            "optionals.parent",
+            "--optional",
+            "owner.alias",
+            "--optional",
+            "route.wire",
+            "--optional",
+            "route.hops",
+            "--one-of",
+            "route",
+            "--reply-header",
+            "stock_nl_reply.h",
+        ])
+        .output()
+        .expect("the tool runs");
+
+    let read = |dir: &Path| STOCK_OUTPUTS.map(|x| fs::read(dir.join(x)).unwrap());
+
+    assert_eq!(read(&root), read(&flags));
+}
+
+#[test_case(&["tests/reply/stock.yaml"] ; "the spec")]
+#[test_case(&["--uapi", "stock.h"] ; "an output flag")]
+#[test_case(&["--optional", "owner.alias"] ; "a setting flag")]
+#[test_case(&["--parallel-ops"] ; "a switch")]
+fn the_settings_flag_refuses_a_flag_of_the_file(args: &[&str]) {
+    let out = settings(
+        &scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-conflict"),
+        args,
+    );
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .starts_with("error: the argument '--settings <FILE>' cannot be used with")
+        ),
+        (Some(2), true)
+    );
+}
+
+#[test]
+fn check_of_the_settings_file_passes_on_the_files_that_the_tool_wrote() {
+    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-same");
+
+    let codes = [settings(&root, &[]), settings(&root, &["--check"])].map(|x| x.status.code());
+
+    assert_eq!(codes, [Some(0), Some(0)]);
+}
+
+#[test]
+fn check_of_the_settings_file_names_a_stale_file_and_writes_nothing() {
+    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-stale");
+
+    settings(&root, &[]);
+
+    fs::write(root.join("stock_nl_reply.h"), "/* edited */\n").unwrap();
+
+    let out = settings(&root, &["--check"]);
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            fs::read_to_string(root.join("stock_nl_reply.h")).unwrap()
+        ),
+        (
+            Some(1),
+            format!(
+                "{}: line 1: the committed file has \"/* edited */\", the generator gives \"/* SPDX-License-Identifier: MIT */\"\n",
+                root.join("stock_nl_reply.h").display()
+            ),
+            "/* edited */\n".to_owned()
+        )
+    );
+}
+
+#[test]
+fn the_version_flag_prints_the_version_of_the_crate() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg("--version")
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        concat!("netlinker-c ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+}
