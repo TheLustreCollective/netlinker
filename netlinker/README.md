@@ -125,12 +125,14 @@ and attribute bytes you give, unchanged, so you can send a request that the
 generated types cannot express, such as a malformed one. The client only sets
 the length, the sequence number, and the port. `Client::family_id` gives the id
 of a family by name, from the same cache as the typed calls.
+`RawRequest::call` and `RawRequest::dump` set the flags that `call` and `dump`
+send; set the `flags` field yourself for other flags.
 
 ```rust,ignore
 use netlinker::{RawReply, RawRequest};
 
 let family = genl.family_id("gadget").await?;
-let request = RawRequest { family, command: 4, version: 2, flags: REQUEST | ACK, attributes: &bytes };
+let request = RawRequest::call(family, 4, 2, &bytes);
 let mut replies = genl.raw(&request).await?;
 
 while let Some(x) = replies.next().await? {

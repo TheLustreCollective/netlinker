@@ -100,8 +100,9 @@ impl<T: Transport> Client<T> {
     /// Sends one request exactly as `request` gives it and gives a cursor over
     /// each message that answers it, with no decoding.
     ///
-    /// The flags of the request are sent as they are: set `REQUEST` (`0x1`),
-    /// and `ACK` (`0x4`) or `DUMP` (`0x300`), yourself. The client sets the
+    /// The flags of the request are sent as they are: [`RawRequest::call`]
+    /// and [`RawRequest::dump`] set them as [`Client::call`] and
+    /// [`Client::dump`] do, or set the field yourself. The client sets the
     /// length, the sequence number and the port. The attribute bytes go out
     /// unchanged, also when they are not valid attributes.
     ///
@@ -121,13 +122,7 @@ impl<T: Transport> Client<T> {
     /// async fn probe<T: Transport>(client: &mut Client<T>) -> Result<(), Error> {
     ///     let family = client.family_id("gadget").await?;
     ///
-    ///     let request = RawRequest {
-    ///         family,
-    ///         command: 4,
-    ///         version: 2,
-    ///         flags: 0x1 | 0x4,
-    ///         attributes: &[5, 0, 1, 0, 7, 0, 0, 0],
-    ///     };
+    ///     let request = RawRequest::call(family, 4, 2, &[5, 0, 1, 0, 7, 0, 0, 0]);
     ///
     ///     let mut replies = client.raw(&request).await?;
     ///
@@ -405,13 +400,7 @@ impl Encode for Verbatim<'_> {
 /// ```no_run
 /// use netlinker::RawRequest;
 ///
-/// let dump = RawRequest {
-///     family: 0x10,
-///     command: 3,
-///     version: 2,
-///     flags: 0x1 | 0x300,
-///     attributes: &[],
-/// };
+/// let dump = RawRequest::dump(0x10, 3, 2, &[]);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RawRequest<'a> {
@@ -425,6 +414,33 @@ pub struct RawRequest<'a> {
     pub flags: u16,
     /// The attribute bytes after the generic netlink header, sent as they are.
     pub attributes: &'a [u8],
+}
+
+impl<'a> RawRequest<'a> {
+    /// A `do` request that asks for an acknowledgement, with the flags of
+    /// [`Client::call`].
+    #[must_use]
+    pub const fn call(family: u16, command: u8, version: u8, attributes: &'a [u8]) -> Self {
+        Self {
+            family,
+            command,
+            version,
+            flags: REQUEST | ACK,
+            attributes,
+        }
+    }
+
+    /// A dump request, with the flags of [`Client::dump`].
+    #[must_use]
+    pub const fn dump(family: u16, command: u8, version: u8, attributes: &'a [u8]) -> Self {
+        Self {
+            family,
+            command,
+            version,
+            flags: REQUEST | DUMP,
+            attributes,
+        }
+    }
 }
 
 /// One step of the answer to a [`RawRequest`].

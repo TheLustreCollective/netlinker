@@ -119,10 +119,46 @@ async fn read(replies: &mut RawReplies<'_, Wire>, n: usize) -> Vec<Step> {
     steps
 }
 
-async fn steps(client: &mut Client<Wire>, flags: u16, n: usize) -> Result<Vec<Step>, Error> {
+const CALL: RawRequest<'_> = RawRequest::call(GADGET, PEER, 2, &[]);
+
+const DUMP_PEERS: RawRequest<'_> = RawRequest::dump(GADGET, PEER, 2, &[]);
+
+#[test]
+fn a_raw_call_has_the_flags_of_a_do_that_asks_for_an_ack() {
+    assert_eq!(
+        RawRequest::call(GADGET, PEER, 2, &[1]),
+        RawRequest {
+            family: GADGET,
+            command: PEER,
+            version: 2,
+            flags: REQUEST | ACK,
+            attributes: &[1],
+        }
+    );
+}
+
+#[test]
+fn a_raw_dump_has_the_flags_of_a_dump() {
+    assert_eq!(
+        RawRequest::dump(GADGET, PEER, 2, &[1]),
+        RawRequest {
+            family: GADGET,
+            command: PEER,
+            version: 2,
+            flags: REQUEST | DUMP,
+            attributes: &[1],
+        }
+    );
+}
+
+async fn steps(
+    client: &mut Client<Wire>,
+    request: RawRequest<'_>,
+    n: usize,
+) -> Result<Vec<Step>, Error> {
     client.family_id("gadget").await?;
 
-    let mut replies = client.raw(&request(flags, &[])).await?;
+    let mut replies = client.raw(&request).await?;
 
     Ok(read(&mut replies, n).await)
 }
@@ -132,7 +168,7 @@ async fn a_raw_do_gives_its_reply_then_the_ack() {
     let mut client = kernel([[record(2, "a"), status(ERROR, 2, 0, None)].concat()]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | ACK, 3).await,
+        steps(&mut client, CALL, 3).await,
         Ok(vec![peer("a"), Ok(Some(Seen::Ack)), Ok(None)])
     );
 }
@@ -145,7 +181,7 @@ async fn a_raw_dump_gives_its_records_then_the_end() {
     ]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | DUMP, 5).await,
+        steps(&mut client, DUMP_PEERS, 5).await,
         Ok(vec![
             peer("a"),
             peer("b"),
@@ -169,7 +205,7 @@ async fn a_kernel_error_ends_the_raw_answer_with_its_place(
     let mut client = kernel([[record(2, "a"), status(kind, 2, EINVAL, text)].concat()]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | DUMP, 3).await,
+        steps(&mut client, DUMP_PEERS, 3).await,
         Ok(vec![
             peer("a"),
             Err(Error::Kernel {
@@ -193,7 +229,7 @@ async fn the_interrupted_flag_is_an_error_at_its_raw_message() {
     .concat()]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | DUMP, 5).await,
+        steps(&mut client, DUMP_PEERS, 5).await,
         Ok(vec![
             peer("a"),
             Err(Error::Interrupted),
@@ -210,7 +246,7 @@ async fn a_raw_answer_gives_a_message_with_an_event_command() {
         kernel([[generic(GADGET, 0, 2, BEGIN, &[]), status(DONE, 2, 0, None)].concat()]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | DUMP, 2).await,
+        steps(&mut client, DUMP_PEERS, 2).await,
         Ok(vec![
             Ok(Some(Seen::Message(BEGIN, 2, vec![]))),
             Ok(Some(Seen::Done))
@@ -224,7 +260,7 @@ async fn a_raw_answer_skips_a_message_with_another_sequence_number() {
         kernel([[record(7, "old"), record(2, "a"), status(DONE, 2, 0, None)].concat()]);
 
     assert_eq!(
-        steps(&mut client, REQUEST | DUMP, 2).await,
+        steps(&mut client, DUMP_PEERS, 2).await,
         Ok(vec![peer("a"), Ok(Some(Seen::Done))])
     );
 }
@@ -257,13 +293,7 @@ async fn a_left_raw_answer_is_drained_before_the_next_request() {
 
     client.family_id("gadget").await.unwrap();
 
-    client
-        .raw(&request(REQUEST | DUMP, &[]))
-        .await
-        .unwrap()
-        .next()
-        .await
-        .unwrap();
+    client.raw(&DUMP_PEERS).await.unwrap().next().await.unwrap();
 
     assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
 }
@@ -282,13 +312,7 @@ async fn a_left_raw_answer_is_read_to_its_end_before_the_next_request_is_sent() 
 
     client.family_id("gadget").await.unwrap();
 
-    client
-        .raw(&request(REQUEST | DUMP, &[]))
-        .await
-        .unwrap()
-        .next()
-        .await
-        .unwrap();
+    client.raw(&DUMP_PEERS).await.unwrap().next().await.unwrap();
 
     client.call(&SetRequest::from(&device())).await.unwrap();
 
@@ -312,7 +336,7 @@ async fn a_request_after_a_left_raw_answer_is_not_sent_when_the_drain_fails() {
     let mut client = kernel([record(2, "a")]);
 
     client.family_id("gadget").await.unwrap();
-    client.raw(&request(REQUEST | DUMP, &[])).await.unwrap();
+    client.raw(&DUMP_PEERS).await.unwrap();
 
     _ = client.call(&SetRequest::from(&device())).await;
 
@@ -323,7 +347,7 @@ async fn a_request_after_a_left_raw_answer_is_not_sent_when_the_drain_fails() {
 async fn a_typed_call_follows_a_raw_exchange_on_one_client() {
     let mut client = kernel([status(ERROR, 2, 0, None), status(ERROR, 3, 0, None)]);
 
-    steps(&mut client, REQUEST | ACK, 2).await.unwrap();
+    steps(&mut client, CALL, 2).await.unwrap();
 
     assert_eq!(client.call(&SetRequest::from(&device())).await, Ok(()));
 }
@@ -384,7 +408,7 @@ async fn end_after_one_step<T: Transport>(client: &mut Client<T>) -> Result<(), 
 async fn raw_after_an_ended_answer(client: &mut Client<Wire>) -> Result<Vec<Step>, Error> {
     end_after_one_step(client).await?;
 
-    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await?;
+    let mut replies = client.raw(&CALL).await?;
 
     Ok(read(&mut replies, 2).await)
 }
@@ -462,7 +486,7 @@ async fn ending_a_raw_answer_after_its_last_step_is_harmless() {
 
     client.family_id("gadget").await.unwrap();
 
-    let mut replies = client.raw(&request(REQUEST | ACK, &[])).await.unwrap();
+    let mut replies = client.raw(&CALL).await.unwrap();
 
     read(&mut replies, 2).await;
     replies.end();
