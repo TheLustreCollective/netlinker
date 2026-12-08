@@ -133,6 +133,8 @@ jobs:
           --family "$RUNNER_TEMP/module/include/tally/family.h"
           --reply "$RUNNER_TEMP/module/include/tally/reply.h"
           --reply-header tally/reply.h
+          --push walk.tag
+          --push walk.peers
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
   cargo_msrv:
     name: Cargo MSRV

@@ -210,7 +210,7 @@ Each field has the C name of its attribute:
 | `string`                     | `const char *`                                                  |
 | `binary`                     | `struct <family>_nl_binary { const void *data; u16 len; }`      |
 | `nest`                       | `const struct <family>_nl_<set> *`                              |
-| `multi-attr`                 | a list: `struct { int (*next)(void *ctx, T *out); void *ctx; }` |
+| `multi-attr`                 | a list: a step or a pushed list (see Lists below)               |
 
 A put function returns 0, or the first error. A required pointer that is
 `NULL` gives `-EINVAL`. A put that does not fit gives `-EMSGSIZE`; the nest
@@ -219,12 +219,25 @@ message, so the buffer is as it was before the call.
 
 ### Lists
 
-The generated code allocates no memory and holds no array of a list. For each
-item it calls the step function of the list: `next(ctx, &item)` fills the item
-and returns 1, returns 0 at the end of the list, or returns a negative error.
-The put function returns that error. A list with a `NULL` step gives
-`-EINVAL`; an empty list writes no attribute. The item of a list of nests is a
-record, and its lists are steps again:
+A `multi-attr` attribute is a list. A list has one of two forms. In both
+forms the generated code allocates no memory and holds no array of the list.
+`T` is the same in both forms: the record of the nested set, or the C type of
+a scalar, a string or a binary.
+
+| Form            | Field                                                                                          | Use it when                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| step (default)  | `struct { int (*next)(void *ctx, T *out); void *ctx; }`                                        | your handler owns a cursor over the list                       |
+| pushed (`push`) | `struct { int (*each)(void *ctx, int (*put)(void *to, const T *item), void *to); void *ctx; }` | the kernel owns the walk and calls your function for each item |
+
+A walk that the kernel owns (the shape of `idr_for_each` or
+`bus_for_each_dev`) cannot give one item for each call of a step: a step
+must start the walk again for each item, or copy the list first. Use the
+pushed form for such a walk.
+
+**Step.** For each item the put function calls the step function of the list:
+`next(ctx, &item)` fills the item and returns 1, returns 0 at the end of the
+list, or returns a negative error. The put function returns that error. A
+list with a `NULL` step gives `-EINVAL`; an empty list writes no attribute.
 
 ```c
 static int tally_tag_step(void *ctx, u32 *out)
@@ -240,14 +253,58 @@ static int tally_tag_step(void *ctx, u32 *out)
 }
 ```
 
+**Pushed.** The put function calls `each(ctx, put, to)` one time, at the
+place of the attribute in the reply. `put` is a generated function and `to`
+is its state: pass both on and do not look inside them. `put(to, &item)`
+writes one item and returns 0, `-EMSGSIZE` when the item does not fit, or
+`-EINVAL` for a required `NULL` pointer in the item. The contract of `each`:
+
+- call `put` for each item, in order;
+- at the first error from `put`, stop the walk and return that error;
+- at the end of the walk, return 0; or return your own negative error.
+
+The put function of the record returns what `each` returns. A walk with no
+item writes no attribute. A `NULL` `each` gives `-EINVAL`. With
+`push("walk.tag")`, a walk over a table with a callback gives each tag to
+`put`:
+
+```c
+struct tally_tag_to {
+	int (*put)(void *to, const u32 *item);
+	void *to;
+};
+
+static int tally_tag_one(const struct tally_entry *e, void *arg)
+{
+	struct tally_tag_to *x = arg;
+
+	return x->put(x->to, &e->tag);
+}
+
+static int tally_tag_each(void *ctx, int (*put)(void *to, const u32 *item), void *to)
+{
+	struct tally_tag_to x = { put, to };
+
+	return tally_for_each(tally_tag_one, &x);
+}
+
+struct tally_nl_walk_attrs x = { .tag = { tally_tag_each, NULL } };
+```
+
+In both forms, when an item does not fit, the nest function cancels its nest
+and the message function cancels the message, so the buffer is as it was
+before the call. The item of a list of nests is a record, and its lists have
+a form again: the path of a list in a nested set has the set as `<owner>`.
+
 The generated code waits on no lock: it calls only the attribute and message
-functions of the kernel and your step functions. A step function that takes
-a lock decides itself if the handler can sleep.
+functions of the kernel and your `next` and `each` functions. A function of
+yours that takes a lock decides itself if the handler can sleep.
 
 ### Required and optional fields
 
 The settings have the names and the paths of `netlinker-build`. Each attribute
-is required, unless a setting makes it optional:
+is required, unless a setting makes it optional. Each list is a step, unless
+`push` makes it a pushed list:
 
 | Builder method                    | CLI flag                         | Effect                                                          |
 | --------------------------------- | -------------------------------- | --------------------------------------------------------------- |
@@ -255,6 +312,7 @@ is required, unless a setting makes it optional:
 | `optional_request("<op>.<attr>")` | `--optional-request <op>.<attr>` | Optional in requests only: no change to a reply                 |
 | `optional_reply("<op>.<attr>")`   | `--optional-reply <op>.<attr>`   | Optional in the reply record of the operation only              |
 | `one_of("<set>")`                 | `--one-of <set>`                 | The record of the set holds one attribute: a tagged union       |
+| `push("<owner>.<attr>")`          | `--push <owner>.<attr>`          | A pushed list in the record of the set or of the operation      |
 
 An optional pointer (a string, a binary or a nest) is absent when it is
 `NULL`. An optional scalar has a presence bit in `x->present`. A flag is
@@ -350,6 +408,8 @@ The reply header refuses a reply with `sub-type`, a `multi-attr` flag, a nest
 with no `nested-attributes`, an operation with `notify` or `mcgrp`, and a
 family with no reply attributes. A record with no field, or a field named
 `present` or `kind` next to the presence bits or the kind, is an error too.
+A `push` path that names no attribute, or an attribute that is not a
+`multi-attr` attribute of a reply, is an error at generation.
 
 ## User-space header (libnl3)
 
@@ -594,7 +654,7 @@ netlinker-c --runtime netlinker.h
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags and `--reply-header` require `--family`, `--optional`,
-`--optional-request`, `--optional-reply` and `--one-of` require `--reply`,
+`--optional-request`, `--optional-reply`, `--one-of` and `--push` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, and `--runtime` takes no spec.
 

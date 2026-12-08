@@ -3,7 +3,7 @@ use crate::{
     family::{Family, lower, unsupported},
     place::Place,
     policy::{Side, entry, nla::Nla},
-    reply::stem,
+    reply::{setting::Mark, stem},
     text::Ident,
     uapi,
 };
@@ -94,6 +94,13 @@ impl Type {
             Self::Pointer(x) => quote!($x *$name),
         }
     }
+
+    fn constant(&self, name: impl FormatInto<C>) -> c::Tokens {
+        match self {
+            Self::Plain(x) => quote!(const $x *$name),
+            Self::Pointer(x) => quote!($x *const *$name),
+        }
+    }
 }
 
 fn wide(signed: bool) -> &'static str {
@@ -177,6 +184,18 @@ impl Value {
         }
     }
 
+    fn pointed(&self) -> c::Tokens {
+        match self {
+            Self::Nest { .. } => quote!(item),
+            Self::Binary(_) => quote!((*item)),
+            Self::Fixed { .. }
+            | Self::Wide { .. }
+            | Self::Var { .. }
+            | Self::Flag
+            | Self::String => quote!(*item),
+        }
+    }
+
     const fn pointer(&self) -> bool {
         matches!(self, Self::String | Self::Binary(_) | Self::Nest { .. })
     }
@@ -189,11 +208,15 @@ impl Value {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    Pull,
+    Push(Ident),
+}
+
 enum Form {
     Required,
     Optional,
-    List,
+    List(Flow),
 }
 
 pub(super) struct Field {
@@ -300,9 +323,9 @@ fn value(
 impl Field {
     pub(super) fn new(
         x: &Family<'_>,
-        set: &Set<'_, Strict>,
-        a: &Attr<'_, Strict>,
-        optional: bool,
+        (set, a): (&Set<'_, Strict>, &Attr<'_, Strict>),
+        mark: Mark,
+        record: &Ident,
     ) -> Result<Option<Self>, Error> {
         let place = || Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
@@ -319,15 +342,22 @@ impl Field {
             ));
         }
 
+        let name = Ident::new(place(), lower(&a.spec.name))?;
+
+        let form = match (multi, mark) {
+            (true, Mark::Push) => {
+                Form::List(Flow::Push(name.between(&format!("{record}_"), "_push")))
+            }
+            (true, Mark::Plain | Mark::Optional) => Form::List(Flow::Pull),
+            (false, Mark::Optional) => Form::Optional,
+            (false, Mark::Plain | Mark::Push) => Form::Required,
+        };
+
         Ok(Some(Self {
-            name: Ident::new(place(), lower(&a.spec.name))?,
+            name,
             constant: x.prefix(set.spec).name(place(), &a.spec.name)?,
             value: value(x, set, a, rule.nla())?,
-            form: match (multi, optional) {
-                (true, _) => Form::List,
-                (false, true) => Form::Optional,
-                (false, false) => Form::Required,
-            },
+            form,
         }))
     }
 
@@ -335,8 +365,15 @@ impl Field {
         self.value.binary()
     }
 
-    pub(super) fn optional(&self) -> bool {
-        self.form == Form::Optional
+    pub(super) const fn optional(&self) -> bool {
+        matches!(self.form, Form::Optional)
+    }
+
+    pub(super) const fn pusher(&self) -> Option<&Ident> {
+        match &self.form {
+            Form::List(Flow::Push(x)) => Some(x),
+            Form::List(Flow::Pull) | Form::Required | Form::Optional => None,
+        }
     }
 
     pub(super) fn present(&self) -> bool {
@@ -347,12 +384,22 @@ impl Field {
         let name = &self.name;
 
         match self.form {
-            Form::List => {
+            Form::List(Flow::Pull) => {
                 let out = self.value.item().declare(quote!(*out));
 
                 quote! {
                     struct {
                         int (*next)(void *ctx, $out);
+                        void *ctx;
+                    } $name;
+                }
+            }
+            Form::List(Flow::Push(_)) => {
+                let item = self.value.item().constant(quote!(item));
+
+                quote! {
+                    struct {
+                        int (*each)(void *ctx, int (*put)(void *to, $item), void *to);
                         void *ctx;
                     } $name;
                 }
@@ -381,11 +428,39 @@ impl Field {
         }
     }
 
+    pub(super) fn push(&self) -> Option<c::Tokens> {
+        let pusher = self.pusher()?;
+        let v = self.value.pointed();
+
+        let put = match self.value {
+            Value::Nest { .. } => self.value.put(&self.constant, &v),
+            _ => self.required(&v),
+        };
+
+        Some(quote! {
+            static inline int $pusher(void *to, $(self.value.item().constant(quote!(item))))
+            {
+                struct sk_buff *msg = to;
+
+                return $put;
+            }
+        })
+    }
+
     pub(super) fn statement(&self) -> c::Tokens {
         let name = &self.name;
 
-        match self.form {
-            Form::List => {
+        match &self.form {
+            Form::List(Flow::Push(pusher)) => quote! {
+                if (!x->$name.each)
+                    return -EINVAL;
+
+                err = x->$name.each(x->$name.ctx, $pusher, msg);
+
+                if (err < 0)
+                    return err;
+            },
+            Form::List(Flow::Pull) => {
                 let item = quote!(item);
 
                 let v = match self.value {

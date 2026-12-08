@@ -368,3 +368,56 @@ fn the_kernel_include_prefix_requires_a_kernel_header() {
         )
     );
 }
+
+const LISTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply/lists.yaml");
+
+#[test]
+fn the_reply_header_writes_each_list_of_the_push_flags_as_a_pushed_list() {
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-push").join("lists_nl_reply.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(LISTS)
+        .arg("--reply")
+        .arg(&path)
+        .args(["--push", "walk.tag", "--push", "shelf.slot"])
+        .output()
+        .expect("the tool runs");
+
+    let expected = netlinker_c::configure()
+        .push("walk.tag")
+        .push("shelf.slot")
+        .generate(
+            &netlinker_c::Source::read(LISTS).unwrap(),
+            netlinker_c::Output::Reply,
+        )
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn the_push_flag_requires_the_reply_header() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(LISTS)
+        .arg("--uapi")
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-push-requires").join("lists.h"))
+        .args(["--push", "walk.tag"])
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --reply <REPLY>"
+                .to_owned()
+        )
+    );
+}
