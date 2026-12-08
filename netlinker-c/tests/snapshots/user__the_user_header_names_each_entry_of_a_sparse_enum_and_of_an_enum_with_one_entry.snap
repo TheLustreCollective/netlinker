@@ -102,7 +102,7 @@ static inline int names_nl_get_each(struct nlmsghdr *h, void *arg)
 static inline int names_nl_get_do(struct netlinker_sock *s, int family, names_nl_get_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct names_nl_get_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, NAMES_CMD_GET, NAMES_FAMILY_VERSION, 0);
+	struct nl_msg *m = netlinker_message(family, NAMES_CMD_GET, NAMES_FAMILY_VERSION, 0, 0);
 
 	return netlinker_request(s, m, names_nl_get_each, &call, e);
 }
