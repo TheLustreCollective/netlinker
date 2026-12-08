@@ -110,14 +110,20 @@ impl Call {
             (None, _, _) => quote!(NULL, NULL),
         };
 
-        let request = match (reader, self.read) {
-            (Some(_), Read::Sized) => "netlinker_request_sized",
-            _ => "netlinker_request",
+        let run = match (reader, self.read) {
+            (Some(_), Read::Sized) => "netlinker_run_sized",
+            _ => "netlinker_run",
         };
 
-        let flags = match x.mode {
-            Mode::Do => "0",
-            Mode::Dump => "NLM_F_DUMP",
+        let flags = match (x.mode, reader, &self.event) {
+            (Mode::Dump, _, _) => "NLM_F_DUMP",
+            (Mode::Do, Some(_), None) => "NETLINKER_REPLY",
+            (Mode::Do, None, _) | (Mode::Do, Some(_), Some(_)) => "NLM_F_ACK",
+        };
+
+        let size = match &x.request {
+            Some(r) => quote!($(&r.size)(req)),
+            None => quote!(0),
         };
 
         quote! {
@@ -126,18 +132,18 @@ impl Call {
                 if let Some(r) = reader => $[' ']$(&r.callback) *fn, void *arg,) struct netlinker_error *e)
             {
                 $(if let Some(r) = reader => struct $(&r.tag) call = { fn, arg };)
-                $(match &x.request {
-                    Some(r) => {
-                        size_t size = $(&r.size)(req);
-                        struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags, size);
-                        $['\n']
-                        if (!netlinker_fits(size) || (m && $(&r.put)(m, req) < 0))
-                            return netlinker_drop(m, e);
-                    }
-                    None => struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags, 0);
-                })
+                struct nl_msg *m;
+                int err = netlinker_start(s, family, $(&self.command), $(&self.version), $flags, $size, e, &m);
 
-                return $request(s, m, $target, e);
+                if (err < 0)
+                    return err;
+
+                $(if let Some(r) = &x.request {
+                    if ($(&r.put)(m, req) < 0)
+                        return -EMSGSIZE;
+                    $['\n']
+                })
+                return $run(s, $target, e);
             }
         }
     }

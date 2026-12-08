@@ -64,7 +64,7 @@ fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)], args: &[
     let program = dir.join("driver");
 
     let build = Command::new("cc")
-        .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
+        .args(["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror"])
         .arg(format!("-I{}", dir.display()))
         .arg(dir.join("main.c"))
         .arg("-o")
@@ -332,7 +332,33 @@ fn the_generated_reader_reads_the_control_family_of_the_kernel() {
     assert_snapshot!(output);
 }
 
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_do_with_a_reply_gives_the_same_results_with_an_ack() {
+    let driver = include_str!("drivers/nlctrl.c");
+
+    let ack = run(
+        "nlctrl-ack",
+        &[("nlctrl", include_str!("nlctrl.yaml"))],
+        &[("main.c", format!("#define NETLINKER_DO_ACK 1\n{driver}"))],
+        &[],
+    );
+
+    let plain = run(
+        "nlctrl-plain",
+        &[("nlctrl", include_str!("nlctrl.yaml"))],
+        &[("main.c", driver.to_owned())],
+        &[],
+    );
+
+    assert_eq!(ack, plain);
+}
+
 fn sized(case: &str) -> String {
+    sized_with(case, "")
+}
+
+fn sized_with(case: &str, prefix: &str) -> String {
     let source =
         Source::parse("specs/sized.yaml", include_str!("sized.yaml")).expect("a valid spec");
     let header = |x| {
@@ -343,12 +369,15 @@ fn sized(case: &str) -> String {
     };
 
     run(
-        &format!("sized-{case}"),
+        &format!("sized-{case}{}", prefix.len()),
         &[],
         &[
             ("linux/sized.h", header(Output::Uapi)),
             ("sized.h", header(Output::User)),
-            ("main.c", include_str!("drivers/sized.c").to_owned()),
+            (
+                "main.c",
+                format!("{prefix}{}", include_str!("drivers/sized.c")),
+            ),
         ],
         &[case],
     )
@@ -408,6 +437,24 @@ fn a_sock_opens_a_new_socket_after_a_sized_read_with_no_message() {
     );
 }
 
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_reads_a_datagram_above_32_kib_whole_with_a_larger_buffer() {
+    assert_eq!(
+        sized_with("fixed-wide", "#define NETLINKER_BUFFER (2 << 20)\n"),
+        "dump: 0, records: 1, data: 60000 bytes, socket open\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_of_a_datagram_above_the_default_buffer_is_eio() {
+    assert_eq!(
+        sized_with("fixed-wide", "#define NETLINKER_BUFFER 32768\n"),
+        "dump: -5, records: 0, data: 0 bytes, socket closed\n"
+    );
+}
+
 fn request(case: &str) -> String {
     run(
         &format!("request-{case}"),
@@ -459,7 +506,7 @@ fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
         .map(|i| attribute(1, format!("target-{i:013}\0").as_bytes()))
         .collect::<Vec<_>>();
 
-    let bytes = header(5, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
+    let bytes = header(1, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
 
     assert_eq!(
         request("small"),
