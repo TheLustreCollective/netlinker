@@ -119,3 +119,90 @@ fn an_attribute_in_two_request_policies_gets_one_record() {
 fn the_user_header_writes_a_limit_with_the_names_of_stdint(check: &str) {
     assert!(span(Output::User).contains(check));
 }
+
+const PICK: &str = "# SPDX-License-Identifier: MIT
+name: pick
+doc: A family whose integer attributes name a definition.
+definitions:
+  - { name: mode, type: enum, entries: [ idle, busy, gone ] }
+  - { name: level, type: enum, value-start: 2, entries: [ low, high ] }
+  - { name: perm, type: flags, entries: [ read, write ] }
+  - { name: wide, type: enum, value-start: 40000, entries: [ first, last ] }
+  - { name: sparse, type: enum, entries: [ a, { name: b, value: 5 } ] }
+attribute-sets:
+  - name: pick
+    attributes:
+      - { name: mode, type: u8, enum: mode }
+      - { name: level, type: u8, enum: level }
+      - { name: offset, type: s32, enum: mode }
+      - { name: capped, type: u8, enum: level, checks: { max: 2 } }
+      - { name: perm, type: u32, enum: perm }
+      - { name: bits, type: u32, enum: mode, enum-as-flags: true }
+      - { name: wide, type: u32, enum: wide }
+      - { name: sparse, type: u8, enum: sparse }
+      - { name: inner, type: nest, nested-attributes: inner }
+  - name: inner
+    attributes:
+      - { name: mode, type: u8, enum: mode }
+operations:
+  list:
+    - name: get
+      doc: Get.
+      attribute-set: pick
+      do:
+        request:
+          attributes: [ mode, level, offset, capped, perm, bits, wide, inner ]
+        reply:
+          attributes: [ sparse ]
+";
+
+fn pick(text: &str, x: Output) -> Result<String, netlinker_c::Error> {
+    configure().generate(&Source::parse("pick.yaml", text)?, x)
+}
+
+#[test_case("\t[PICK_A_MODE] = NLA_POLICY_MAX(NLA_U8, PICK_MODE_GONE)," ; "an enum from 0 gives its max")]
+#[test_case("\t[PICK_A_LEVEL] = NLA_POLICY_RANGE(NLA_U8, PICK_LEVEL_LOW, PICK_LEVEL_HIGH)," ; "an enum that starts above 0 gives a range")]
+#[test_case("\t[PICK_A_OFFSET] = NLA_POLICY_RANGE(NLA_S32, PICK_MODE_IDLE, PICK_MODE_GONE)," ; "a signed attribute gives a range from the lowest value")]
+#[test_case("\t[PICK_A_CAPPED] = NLA_POLICY_RANGE(NLA_U8, PICK_LEVEL_LOW, 2)," ; "a max of the spec below the highest entry wins and the min comes from the enum")]
+#[test_case("\t[PICK_A_PERM] = NLA_POLICY_MASK(NLA_U32, 0x3)," ; "a flags definition gives its mask")]
+#[test_case("\t[PICK_A_BITS] = NLA_POLICY_MASK(NLA_U32, 0x7)," ; "an enum as flags gives the mask of its bits")]
+#[test_case("\t[PICK_A_WIDE] = NLA_POLICY_FULL_RANGE(NLA_U32, &pick_a_wide_range)," ; "an enum above the short fields gives a record")]
+fn the_policy_entry_of_an_attribute_that_names_a_definition(line: &str) {
+    assert!(
+        pick(PICK, Output::Policy).is_ok_and(|x| x.lines().any(|x| x == line)),
+        "{line}"
+    );
+}
+
+#[test]
+fn the_record_of_an_enum_above_the_short_fields_has_the_names_of_its_entries() {
+    assert!(pick(PICK, Output::Policy).is_ok_and(|x| x.contains(
+        "static const struct netlink_range_validation pick_a_wide_range = {\n\t.min = PICK_WIDE_FIRST,\n\t.max = PICK_WIDE_LAST,\n};"
+    )));
+}
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn the_nested_policy_has_the_rule_of_an_enum(x: Output) {
+    assert!(pick(PICK, x).is_ok_and(|x| {
+        x.lines()
+            .any(|x| x == "\t[PICK_A_INNER_MODE] = NLA_POLICY_MAX(NLA_U8, PICK_MODE_GONE),")
+    }));
+}
+
+#[test]
+fn an_enum_with_a_gap_on_a_request_attribute_is_an_error() {
+    assert_eq!(
+        pick(
+            &PICK.replace("attributes: [ mode, level", "attributes: [ sparse, mode, level"),
+            Output::Policy
+        )
+        .map_err(|x| x.to_string()),
+        Err("attribute `pick.sparse`: the enum `sparse` has a gap between its values, so its range does not make a policy; give the request attribute `checks` with `min` or `max`".to_owned())
+    );
+}
+
+#[test]
+fn an_enum_with_a_gap_on_a_reply_attribute_gives_a_user_header() {
+    assert!(pick(PICK, Output::User).is_ok());
+}

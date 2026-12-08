@@ -19,8 +19,8 @@ source spec. Neither `Policy` nor `Family` uses Linux 6.2's `genl_split_ops`
 (`Policy` emits no op table at all, and `Family` emits `struct genl_ops`).
 
 Note that `NLA_UINT`, `NLA_SINT`, and `NLA_POLICY_MASK` are newer kernel additions,
-so specs using `uint`, `sint`, or `flags-mask` in requests still require a
-kernel that supports them.
+so specs using `uint`, `sint`, `flags-mask`, or an `enum:` that names `flags`
+in requests still require a kernel that supports them.
 
 ## Why not use the kernel's generator?
 
@@ -108,6 +108,11 @@ case before the policies, one for each attribute, and the entry points to it.
 This form needs Linux 5.8 or later. A side that the spec does not give is the
 limit of the type in the record, because the kernel reads both members. Length
 checks take integer literals or constant names and must fit `0..=32767`.
+
+A request attribute that names an `enum` with `enum:` gets the range of its
+entries, and one that names `flags` (or sets `enum-as-flags`) gets their mask; a
+bound in `checks` comes before the derived one. An enum with a gap between its
+values needs `min` or `max` in `checks` on a request attribute.
 
 ## Kernel family header
 

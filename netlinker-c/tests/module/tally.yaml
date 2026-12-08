@@ -2,6 +2,8 @@
 name: tally
 doc: A family that a kernel module build test uses.
 protocol: genetlink
+definitions:
+  - { name: mode, type: enum, value-start: 1, entries: [ idle, busy ] }
 attribute-sets:
   - name: tally
     attributes:
@@ -10,6 +12,7 @@ attribute-sets:
       - { name: peer, type: nest, nested-attributes: peer }
       - { name: limit, type: u64, checks: { min: 100000 } }
       - { name: offset, type: s32, checks: { min: s32-min, max: -40000 } }
+      - { name: mode, type: u8, enum: mode }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
@@ -20,7 +23,7 @@ operations:
       attribute-set: tally
       do:
         request:
-          attributes: [ id, peer, limit, offset ]
+          attributes: [ id, peer, limit, offset, mode ]
         reply:
           attributes: [ id, name ]
       dump:

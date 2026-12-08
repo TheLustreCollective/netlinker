@@ -2,7 +2,7 @@ use crate::{
     Error,
     family::{Family, first_present, lower, unsupported},
     place::Place,
-    policy::{Rule, entry, nla::Nla},
+    policy::{Rule, Side, entry, nla::Nla},
     text::{Ident, unique},
 };
 use genco::{lang::c, prelude::*};
@@ -164,11 +164,12 @@ impl Attribute {
         x: &Family<'_>,
         set: &Set<'_, Strict>,
         a: &Attr<'_, Strict>,
+        side: Side,
     ) -> Result<Slot, Error> {
         let place = || Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
         let constant = x.prefix(set.spec).name(place(), &a.spec.name)?;
 
-        let Some(rule) = entry(x, set, a)? else {
+        let Some(rule) = entry(x, set, a, side)? else {
             return Ok(Slot::Filler(constant));
         };
 

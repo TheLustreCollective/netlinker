@@ -2,6 +2,7 @@ use crate::{
     Error,
     family::Family,
     place::Place,
+    policy::Side,
     text::{Ident, Names},
     user::attribute::{Attribute, Slot, presence},
 };
@@ -113,7 +114,7 @@ impl Reply {
 
         let reads = set
             .attributes()
-            .map(|a| Ok(Read::new(&stem, Attribute::slot(x, set, a)?)))
+            .map(|a| Ok(Read::new(&stem, Attribute::slot(x, set, a, Side::Reply)?)))
             .collect::<Result<Vec<_>, Error>>()?;
 
         let attributes = reads.iter().filter_map(Read::attribute);

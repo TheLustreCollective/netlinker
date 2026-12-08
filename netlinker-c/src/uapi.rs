@@ -6,7 +6,7 @@ use crate::{
     text::{Doc, Ident, Names, Quoted, unique},
 };
 use genco::{lang::c, prelude::*};
-use netlinker_build::spec::{Definition, DefinitionType, Literal, Scope};
+use netlinker_build::spec::{Definition, DefinitionType, Entry, Literal, Scope};
 
 pub(crate) struct Member<'s> {
     pub(crate) name: Ident,
@@ -204,18 +204,33 @@ const INT: Bounds = Bounds {
     max: i32::MAX as i128,
 };
 
+pub(crate) const fn foreign(d: &Definition) -> Option<&'static str> {
+    match (&d.header, d.scope) {
+        (Some(_), _) => Some("a definition with a `header`"),
+        (None, Some(Scope::Kernel | Scope::User)) => Some("a definition out of the uAPI scope"),
+        (None, _) => None,
+    }
+}
+
+fn prefix(x: &Family<'_>, d: &Definition) -> String {
+    format!("{}_{}", x.upper(), upper(&d.name))
+}
+
+pub(crate) fn member(x: &Family<'_>, d: &Definition, entry: &Entry) -> Result<Ident, Error> {
+    Ident::new(
+        Place::Entry(d.name.clone(), entry.name.clone()),
+        format!("{}_{}", prefix(x, d), upper(&entry.name)),
+    )
+}
+
 fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {
     let place = || Place::Definition(d.name.clone());
 
-    if d.header.is_some() {
-        return Err(unsupported(place(), "a definition with a `header`"));
+    if let Some(construct) = foreign(d) {
+        return Err(unsupported(place(), construct));
     }
 
-    if matches!(d.scope, Some(Scope::Kernel | Scope::User)) {
-        return Err(unsupported(place(), "a definition out of the uAPI scope"));
-    }
-
-    let name = format!("{}_{}", x.upper(), upper(&d.name));
+    let name = prefix(x, d);
 
     let render_max = d.render_max == Some(true);
 
@@ -278,7 +293,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
                 let place = Place::Entry(d.name.clone(), entry.name.clone());
 
                 Ok(Member {
-                    name: Ident::new(place.clone(), format!("{name}_{}", upper(&entry.name)))?,
+                    name: member(x, d, entry)?,
                     entry: &entry.name,
                     value,
                     doc: entry

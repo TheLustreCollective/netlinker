@@ -31,7 +31,7 @@ static const struct nla_policy sample_get_do_nl_policy[SAMPLE_A_MAX + 1] = {
 
 /* SAMPLE_CMD_GET - dump */
 static const struct nla_policy sample_get_dump_nl_policy[SAMPLE_A_MAX + 1] = {
-	[SAMPLE_A_MODE] = { .type = NLA_U8, },
+	[SAMPLE_A_MODE] = NLA_POLICY_MAX(NLA_U8, 10),
 	[SAMPLE_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
 };
 
