@@ -14,6 +14,7 @@ attribute-sets:
       - { name: offset, type: s32, checks: { min: s32-min, max: -40000 } }
       - { name: mode, type: u8, enum: mode }
       - { name: tag, type: u32, multi-attr: true }
+      - { name: peers, type: nest, nested-attributes: peer, multi-attr: true }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
@@ -34,6 +35,12 @@ operations:
       doc: Reset each tally.
       flags: [ admin-perm ]
       do: {}
+    - name: walk
+      doc: Dump the tags and peers of a table.
+      attribute-set: tally
+      dump:
+        reply:
+          attributes: [ tag, peers ]
     - name: changed
       doc: Tells that a tally changed.
       attribute-set: tally
