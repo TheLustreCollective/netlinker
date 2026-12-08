@@ -172,7 +172,7 @@ pub(crate) enum Size {
 pub(crate) struct Policy {
     pub(crate) name: Ident,
     comment: Option<(Ident, Mode)>,
-    max: Ident,
+    pub(crate) max: Ident,
     entries: Vec<(Ident, Rule)>,
 }
 
@@ -183,10 +183,6 @@ impl Names for Policy {
 }
 
 impl Policy {
-    pub(crate) const fn max(&self) -> &Ident {
-        &self.max
-    }
-
     pub(crate) fn render(&self) -> c::Tokens {
         quote! {
             $(if let Some((command, mode)) = &self.comment => $OPEN $command - $(mode.key()) $CLOSE)

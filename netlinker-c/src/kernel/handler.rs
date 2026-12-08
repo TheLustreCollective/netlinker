@@ -1,4 +1,4 @@
-use super::{Field, Value};
+use super::entry::{Field, Value};
 use crate::{
     Error,
     family::{Family, Mode, lower},
