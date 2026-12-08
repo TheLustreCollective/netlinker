@@ -1,0 +1,300 @@
+mod field;
+mod message;
+mod record;
+mod setting;
+
+use crate::{
+    Error,
+    family::{self, Family, Mode, first_present, lower, unsupported},
+    nest,
+    place::Place,
+    text::{Ident, Include, Names, unique},
+    uapi,
+};
+use genco::{lang::c, prelude::*};
+pub(crate) use message::Message;
+use netlinker_build::{
+    resolve::{Kind, Op},
+    spec::Strict,
+};
+use record::Record;
+use setting::Settings;
+pub(crate) use setting::{Setting, Sides};
+use std::collections::BTreeSet;
+
+pub(crate) fn stem(x: &Family<'_>, name: &str) -> String {
+    format!("{}_nl_{}", lower(&x.spec().name), lower(name))
+}
+
+pub(crate) enum Sent<T> {
+    Do(T),
+    Dump(T),
+    Event(Option<T>),
+}
+
+impl<T> Sent<T> {
+    const fn target(&self) -> Option<&T> {
+        match self {
+            Self::Do(x) | Self::Dump(x) => Some(x),
+            Self::Event(x) => x.as_ref(),
+        }
+    }
+
+    fn map<U>(self, f: impl FnOnce(T) -> U) -> Sent<U> {
+        match self {
+            Self::Do(x) => Sent::Do(f(x)),
+            Self::Dump(x) => Sent::Dump(f(x)),
+            Self::Event(x) => Sent::Event(x.map(f)),
+        }
+    }
+}
+
+struct Target<'s> {
+    tag: Ident,
+    attributes: &'s [String],
+}
+
+struct Plan<'s> {
+    op: &'s Op<'s, Strict>,
+    sent: Vec<Sent<Target<'s>>>,
+}
+
+fn listed(x: Option<&Vec<String>>) -> Option<&[String]> {
+    x.map(Vec::as_slice).filter(|x| !x.is_empty())
+}
+
+fn plan<'s>(x: &Family<'s>, op: &'s Op<'s, Strict>) -> Result<Option<Plan<'s>>, Error> {
+    let spec = op.spec;
+    let place = || Place::Operation(spec.name.clone());
+
+    first_present(
+        &[
+            ("`notify` in the reply header", spec.notify.is_some()),
+            ("`mcgrp` in the reply header", spec.mcgrp.is_some()),
+        ],
+        |construct| unsupported(place(), construct),
+    )?;
+
+    let reply = |sub: &'s Option<netlinker_build::spec::SubOperation>| {
+        listed(
+            sub.as_ref()
+                .and_then(|x| x.reply.as_ref())
+                .and_then(|x| x.attributes.as_ref()),
+        )
+    };
+
+    let tag = |suffix: &str| Ident::new(place(), format!("{}{suffix}_attrs", stem(x, &spec.name)));
+
+    let sent = match op.kind() {
+        Kind::Notification => return Ok(None),
+        Kind::Event => vec![Sent::Event(
+            listed(spec.event.as_ref().and_then(|x| x.attributes.as_ref()))
+                .map(|attributes| {
+                    Ok::<_, Error>(Target {
+                        tag: tag("")?,
+                        attributes,
+                    })
+                })
+                .transpose()?,
+        )],
+        Kind::Call => {
+            let (doit, dump) = (reply(&spec.r#do), reply(&spec.dump));
+            let split = matches!((doit, dump), (Some(a), Some(b)) if a != b);
+
+            let target = |mode: Mode, attributes| {
+                let suffix = match split {
+                    true => format!("_{mode}"),
+                    false => String::new(),
+                };
+
+                Ok::<_, Error>(Target {
+                    tag: tag(&suffix)?,
+                    attributes,
+                })
+            };
+
+            [
+                doit.map(|x| target(Mode::Do, x).map(Sent::Do)),
+                dump.map(|x| target(Mode::Dump, x).map(Sent::Dump)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Result<Vec<_>, Error>>()?
+        }
+    };
+
+    Ok((!sent.is_empty()).then_some(Plan { op, sent }))
+}
+
+fn plans<'s>(x: &'s Family<'s>) -> Result<Vec<Plan<'s>>, Error> {
+    x.resolved
+        .operations()
+        .filter_map(|op| plan(x, op).transpose())
+        .collect()
+}
+
+pub(crate) fn messages(x: &Family<'_>, family: &Ident) -> Result<Vec<Message>, Error> {
+    let mut out = vec![];
+
+    for plan in plans(x)? {
+        let command = x.commands().name(
+            Place::Operation(plan.op.spec.name.clone()),
+            &plan.op.spec.name,
+        )?;
+
+        for sent in plan.sent {
+            out.push(Message::new(
+                x,
+                &plan.op.spec.name,
+                (family, &command),
+                sent.map(|x| x.tag),
+            )?);
+        }
+    }
+
+    Ok(out)
+}
+
+struct Header<'x> {
+    include: &'x Include,
+    guard: Ident,
+    taken: Vec<Ident>,
+    binary: Option<Ident>,
+    records: Vec<Record>,
+}
+
+impl Names for Header<'_> {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        [self.guard.clone()]
+            .into_iter()
+            .chain(self.taken.iter().cloned())
+            .chain(self.records.iter().flat_map(Names::names))
+    }
+}
+
+impl family::Header for Header<'_> {
+    fn guard(&self) -> &Ident {
+        &self.guard
+    }
+
+    fn body(&self) -> Result<Vec<c::Tokens>, Error> {
+        let includes = quote! {
+            #include <net/genetlink.h>
+            #include <net/netlink.h>
+
+            #include <$(self.include)>
+        };
+
+        let binary = self.binary.as_ref().map(|x| {
+            quote! {
+                struct $x {
+                    const void *data;
+                    u16 len;
+                };
+            }
+        });
+
+        [Ok(includes)]
+            .into_iter()
+            .chain(binary.map(Ok))
+            .chain(self.records.iter().map(Record::render))
+            .collect()
+    }
+}
+
+fn records<'s>(
+    x: &'s Family<'s>,
+    settings: &Settings<'_>,
+    plans: &[Plan<'s>],
+) -> Result<Vec<Record>, Error> {
+    let mut roots = vec![];
+    let mut operations = vec![];
+    let mut seen = BTreeSet::new();
+
+    for plan in plans {
+        let spec = plan.op.spec;
+
+        for target in plan.sent.iter().filter_map(Sent::target) {
+            if !seen.insert(target.tag.to_string()) {
+                continue;
+            }
+
+            let name = spec.attribute_set.as_ref().ok_or_else(|| {
+                unsupported(
+                    Place::Operation(spec.name.clone()),
+                    "a reply with no `attribute-set`",
+                )
+            })?;
+
+            let set = x.set(name)?;
+
+            let attributes = target
+                .attributes
+                .iter()
+                .map(|a| {
+                    set.attribute(a).ok_or_else(|| Error::Reference {
+                        place: Place::Operation(spec.name.clone()).to_string(),
+                        kind: "attribute",
+                        name: a.clone(),
+                    })
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+
+            roots.extend(attributes.iter().filter_map(|a| nest::nested(set, a)));
+            operations.push(Record::operation(
+                x,
+                settings,
+                (&spec.name, target.tag.clone()),
+                set,
+                attributes,
+            )?);
+        }
+    }
+
+    let nested = nest::sets(x, roots)?
+        .into_iter()
+        .map(|(name, nest)| {
+            let tag = Ident::new(Place::Set(name.to_owned()), stem(x, name))?;
+
+            Record::nested(x, settings, tag, nest.set)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+
+    Ok(nested.into_iter().chain(operations).collect())
+}
+
+pub(crate) fn render(
+    x: &Family<'_>,
+    include: &Include,
+    settings: &[(String, Setting)],
+) -> Result<String, Error> {
+    let settings = Settings::new(x, settings)?;
+    let uapi = uapi::header(x, false)?;
+    let records = records(x, &settings, &plans(x)?)?;
+
+    if records.is_empty() {
+        return Err(unsupported(
+            Place::Operations,
+            "a reply header with no reply attributes",
+        ));
+    }
+
+    let binary = records
+        .iter()
+        .flat_map(Record::fields)
+        .find_map(|x| x.binary().cloned());
+
+    unique(
+        uapi.tags()
+            .chain(binary.clone())
+            .chain(records.iter().flat_map(Record::tags)),
+    )?;
+
+    x.file(&Header {
+        include,
+        guard: Family::guard(Place::ReplyGuard, format!("{}_NL_REPLY_H", x.upper()))?,
+        taken: uapi.names().collect(),
+        binary,
+        records,
+    })
+}

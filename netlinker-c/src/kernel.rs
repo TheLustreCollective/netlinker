@@ -5,6 +5,7 @@ use crate::{
     family::{self, BYTE, Family, Mode, first_present, lower, unsupported},
     place::Place,
     policy::{Policies, policies},
+    reply::{self, Message},
     text::{Ident, Include, Macro, Names},
     uapi,
 };
@@ -23,6 +24,7 @@ pub(crate) struct Settings {
     pub(crate) parallel_ops: bool,
     pub(crate) netnsok: bool,
     pub(crate) include_prefix: Option<String>,
+    pub(crate) reply_header: Option<String>,
 }
 
 impl Settings {
@@ -33,6 +35,7 @@ impl Settings {
             parallel_ops: false,
             netnsok: false,
             include_prefix: None,
+            reply_header: None,
         }
     }
 
@@ -319,6 +322,7 @@ struct Header<'x> {
     record: Ident,
     table: Ident,
     entries: Vec<Entry>,
+    reply: Option<(Include, Vec<Message>)>,
 }
 
 impl Names for Header<'_> {
@@ -332,6 +336,11 @@ impl Names for Header<'_> {
             .chain(self.policies.names())
             .chain([self.record.clone(), self.table.clone()])
             .chain(self.entries.iter().flat_map(Names::names))
+            .chain(
+                self.reply
+                    .iter()
+                    .flat_map(|(_, x)| x.iter().flat_map(Names::names)),
+            )
             .chain(
                 self.entries
                     .iter()
@@ -397,6 +406,7 @@ impl family::Header for Header<'_> {
             #include <net/netlink.h>
 
             #include <$(&self.include)>
+            $(if let Some((reply, _)) = &self.reply => #include <$reply>)
         };
 
         let headers = (!self.headers.is_empty()).then(|| {
@@ -417,6 +427,11 @@ impl family::Header for Header<'_> {
                 table(&self.table, &self.entries),
                 self.record()?,
             ])
+            .chain(
+                self.reply
+                    .iter()
+                    .flat_map(|(_, x)| x.iter().map(Message::render)),
+            )
             .collect())
     }
 }
@@ -453,6 +468,17 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let table = Ident::new(Place::Table, format!("{family}_nl_ops"))?;
     let macros = macros(x)?;
 
+    let reply = settings
+        .reply_header
+        .as_ref()
+        .map(|path| {
+            Ok::<_, Error>((
+                Include::setting("reply_header", path.clone())?,
+                reply::messages(x, &record)?,
+            ))
+        })
+        .transpose()?;
+
     let uapi = match uapi::header(x, false) {
         Ok(header) => header.names().collect(),
         Err(_) => macros.iter().cloned().chain(uapi::enums(x)?).collect(),
@@ -471,5 +497,6 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         record,
         table,
         entries,
+        reply,
     })
 }

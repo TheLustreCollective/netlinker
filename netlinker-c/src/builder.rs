@@ -1,4 +1,12 @@
-use crate::{Error, Source, family::Family, kernel, policy, runtime, text::Include, uapi, user};
+use crate::{
+    Error, Source,
+    family::Family,
+    kernel, policy,
+    reply::{self, Setting, Sides},
+    runtime,
+    text::Include,
+    uapi, user,
+};
 use std::{borrow::Cow, path::Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6,6 +14,7 @@ pub enum Output {
     Uapi,
     Policy,
     Family,
+    Reply,
     User,
 }
 
@@ -56,6 +65,7 @@ pub struct Builder {
     kernel: kernel::Settings,
     runtime_header: Cow<'static, str>,
     sized_reads: Vec<String>,
+    settings: Vec<(String, Setting)>,
 }
 
 pub const fn configure() -> Builder {
@@ -65,6 +75,7 @@ pub const fn configure() -> Builder {
         kernel: kernel::Settings::new(),
         runtime_header: Cow::Borrowed("netlinker.h"),
         sized_reads: vec![],
+        settings: vec![],
     }
 }
 
@@ -139,6 +150,39 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub fn reply_header(mut self, path: impl Into<String>) -> Self {
+        self.kernel.reply_header = Some(path.into());
+
+        self
+    }
+
+    fn setting(mut self, path: impl Into<String>, x: Setting) -> Self {
+        self.settings.push((path.into(), x));
+
+        self
+    }
+
+    #[must_use]
+    pub fn optional(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::Optional(Sides::Both))
+    }
+
+    #[must_use]
+    pub fn optional_request(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::Optional(Sides::Request))
+    }
+
+    #[must_use]
+    pub fn optional_reply(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::Optional(Sides::Reply))
+    }
+
+    #[must_use]
+    pub fn one_of(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::OneOf)
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 
@@ -146,6 +190,7 @@ impl Builder {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
             Output::Policy => policy::render(&family, &self.kernel.uapi(&family)?),
             Output::Family => kernel::render(&family, &self.kernel),
+            Output::Reply => reply::render(&family, &self.kernel.uapi(&family)?, &self.settings),
             Output::User => user::render(
                 &family,
                 &Include::setting("runtime_header", self.runtime_header.to_string())?,

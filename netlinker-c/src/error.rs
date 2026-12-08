@@ -80,6 +80,10 @@ pub enum Error {
         "attribute set `{set}` is part of a reply, but it has no attribute other than `pad` and `unused`, so its struct is empty; give the set another attribute"
     )]
     EmptyReply { set: String },
+    #[error(
+        "{place}: a 64-bit attribute in a reply needs a `pad` attribute in its set, for `nla_put_u64_64bit`"
+    )]
+    Pad { place: String },
     #[error("{place}: {what} is {value}, outside {min}..={max}")]
     Range {
         place: String,
