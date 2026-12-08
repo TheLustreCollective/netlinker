@@ -182,7 +182,7 @@ static void round_trip(void)
 	struct reader_nl_peer_req p;
 	struct reader_nl_link_req links[2];
 	struct reader_nl_set_do_req req;
-	struct nl_msg *m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0);
+	struct nl_msg *m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0, 0);
 	int err;
 
 	memset(&p, 0, sizeof(p));
@@ -260,7 +260,7 @@ static void round_trip(void)
 
 	nlmsg_free(m);
 
-	m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0);
+	m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0, 0);
 	memset(&req, 0, sizeof(req));
 	req.present.raw = 1;
 	req.raw.data = large;

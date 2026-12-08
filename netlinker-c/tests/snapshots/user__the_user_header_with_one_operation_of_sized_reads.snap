@@ -84,7 +84,7 @@ static inline int sized_nl_list_each(struct nlmsghdr *h, void *arg)
 static inline int sized_nl_list_do(struct netlinker_sock *s, int family, sized_nl_list_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct sized_nl_list_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, 0);
+	struct nl_msg *m = netlinker_message(family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, 0, 0);
 
 	return netlinker_request_sized(s, m, sized_nl_list_each, &call, e);
 }
@@ -92,7 +92,7 @@ static inline int sized_nl_list_do(struct netlinker_sock *s, int family, sized_n
 static inline int sized_nl_list_dump(struct netlinker_sock *s, int family, sized_nl_list_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct sized_nl_list_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, NLM_F_DUMP);
+	struct nl_msg *m = netlinker_message(family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, NLM_F_DUMP, 0);
 
 	return netlinker_request_sized(s, m, sized_nl_list_each, &call, e);
 }
@@ -118,14 +118,14 @@ static inline int sized_nl_scan_each(struct nlmsghdr *h, void *arg)
 static inline int sized_nl_scan_dump(struct netlinker_sock *s, int family, sized_nl_scan_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct sized_nl_scan_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, SIZED_CMD_SCAN, SIZED_FAMILY_VERSION, NLM_F_DUMP);
+	struct nl_msg *m = netlinker_message(family, SIZED_CMD_SCAN, SIZED_FAMILY_VERSION, NLM_F_DUMP, 0);
 
 	return netlinker_request(s, m, sized_nl_scan_each, &call, e);
 }
 
 static inline int sized_nl_reset_do(struct netlinker_sock *s, int family, struct netlinker_error *e)
 {
-	struct nl_msg *m = netlinker_message(family, SIZED_CMD_RESET, SIZED_FAMILY_VERSION, 0);
+	struct nl_msg *m = netlinker_message(family, SIZED_CMD_RESET, SIZED_FAMILY_VERSION, 0, 0);
 
 	return netlinker_request(s, m, NULL, NULL, e);
 }

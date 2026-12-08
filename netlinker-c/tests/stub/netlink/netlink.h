@@ -76,7 +76,6 @@ int nl_recvmsgs_report(struct nl_sock *sk, struct nl_cb *cb);
 
 struct nl_msg *nlmsg_alloc(void);
 struct nl_msg *nlmsg_alloc_size(size_t max);
-size_t nlmsg_get_max_size(struct nl_msg *msg);
 void nlmsg_free(struct nl_msg *msg);
 struct nlmsghdr *nlmsg_hdr(struct nl_msg *n);
 struct nlmsghdr *nlmsg_put(struct nl_msg *n, uint32_t pid, uint32_t seq, int type, int payload,
@@ -92,6 +91,7 @@ int nla_ok(const struct nlattr *nla, int remaining);
 struct nlattr *nla_next(const struct nlattr *nla, int *remaining);
 int nla_type(const struct nlattr *nla);
 int nla_len(const struct nlattr *nla);
+int nla_total_size(int payload);
 void *nla_data(const struct nlattr *nla);
 int nla_put(struct nl_msg *msg, int attrtype, int datalen, const void *data);
 int nla_put_u32(struct nl_msg *msg, int attrtype, uint32_t value);
