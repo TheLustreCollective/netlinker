@@ -36,6 +36,7 @@ struct genl_info {
 struct netlink_callback {
 	struct sk_buff *skb;
 	const struct nlmsghdr *nlh;
+	long args[6];
 };
 
 struct genl_ops {

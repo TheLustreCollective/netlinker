@@ -13,6 +13,7 @@ attribute-sets:
       - { name: limit, type: u64, checks: { min: 100000 } }
       - { name: offset, type: s32, checks: { min: s32-min, max: -40000 } }
       - { name: mode, type: u8, enum: mode }
+      - { name: tag, type: u32, multi-attr: true }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
@@ -28,8 +29,13 @@ operations:
           attributes: [ id, name ]
       dump:
         reply:
-          attributes: [ id, name ]
+          attributes: [ id, name, tag ]
     - name: reset
       doc: Reset each tally.
       flags: [ admin-perm ]
       do: {}
+    - name: changed
+      doc: Tells that a tally changed.
+      attribute-set: tally
+      event:
+        attributes: [ id ]
