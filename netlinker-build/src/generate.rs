@@ -836,6 +836,7 @@ operations:
             [
                 "pub(crate) enum Sample {}",
                 "pub(crate) enum Hue {",
+                "pub(crate) const fn name(self) -> &'static str {",
                 "pub(crate) struct Inner {",
                 "pub(crate) x: Hue,",
                 "pub(crate) struct Get {",

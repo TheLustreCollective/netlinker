@@ -19,7 +19,7 @@ For each selected operation, the generator emits:
 | Request              | Struct named after the operation plus `Request`, implementing `netlinker::Encode` and `netlinker::Request`  |
 | `do` / `dump`        | `netlinker::Do` and `netlinker::Dump` marker traits                                                         |
 | Nested attribute set | Struct for the nested set (also implements `Encode` if used in a request)                                   |
-| Enum definition      | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire`                                                   |
+| Enum definition      | `pub enum` with `TryFrom<wire>`, `From<Enum> for wire`, and `const fn name` that gives the entry name       |
 | Operations           | Client named after the family plus `Client`, with async methods for each operation and mode                 |
 
 Type names are the spec name in PascalCase, so the operation `zone-get` gives

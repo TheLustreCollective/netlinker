@@ -170,6 +170,14 @@ fn the_lenient_family_has_the_name_of_the_strict_family() {
 }
 
 #[test]
+fn each_mode_gives_the_name_that_the_spec_writes() {
+    assert_eq!(
+        [Mode::Idle, Mode::Busy, Mode::Gone, Mode::OutOfService].map(Mode::name),
+        ["idle", "busy", "gone", "out-of-service"]
+    );
+}
+
+#[test]
 fn a_lenient_enum_refuses_an_unknown_value() {
     assert!(lenient::Mode::try_from(4_u8).is_err());
 }

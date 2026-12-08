@@ -5,7 +5,7 @@ definitions:
   - name: mode
     type: enum
     value-start: 1
-    entries: [idle, busy, gone]
+    entries: [idle, busy, gone, { name: out-of-service, value: 20 }]
   - name: caps
     type: flags
     entries: [read, write]

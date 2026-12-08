@@ -53,6 +53,18 @@ pub enum Mode {
     Idle,
     Busy,
     Gone,
+    OutOfService,
+}
+impl Mode {
+    /// The name of the entry as the spec writes it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Busy => "busy",
+            Self::Gone => "gone",
+            Self::OutOfService => "out-of-service",
+        }
+    }
 }
 impl ::core::convert::TryFrom<u8> for Mode {
     type Error = u8;
@@ -61,6 +73,7 @@ impl ::core::convert::TryFrom<u8> for Mode {
             1 => ::core::result::Result::Ok(Self::Idle),
             2 => ::core::result::Result::Ok(Self::Busy),
             3 => ::core::result::Result::Ok(Self::Gone),
+            20 => ::core::result::Result::Ok(Self::OutOfService),
             x => ::core::result::Result::Err(x),
         }
     }
@@ -71,6 +84,7 @@ impl ::core::convert::From<Mode> for u8 {
             Mode::Idle => 1,
             Mode::Busy => 2,
             Mode::Gone => 3,
+            Mode::OutOfService => 20,
         }
     }
 }
