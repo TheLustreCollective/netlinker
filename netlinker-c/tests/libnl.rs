@@ -52,38 +52,25 @@ fn compile(compiler: &str, std: &str, dir: &str, files: &[(&str, String)]) -> (b
     )
 }
 
-#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
-fn the_runtime_header_is_valid_c(compiler: &str, std: &str) {
+const PLAIN: (&str, &str) = ("runtime", "#include <netlinker.h>\n");
+
+const SETTINGS: (&str, &str) = (
+    "settings",
+    "#define NETLINKER_BUFFER 65536\n#define NETLINKER_CAP_ACK 0\n#include <netlinker.h>\n",
+);
+
+#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"], [PLAIN, SETTINGS])]
+fn the_runtime_header_is_valid_c(compiler: &str, std: &str, (label, main): (&str, &str)) {
     let files = [
         (
             "netlinker.h",
             configure().runtime().expect("a runtime header"),
         ),
-        ("main.c", "#include <netlinker.h>\n".to_owned()),
+        ("main.c", main.to_owned()),
     ];
 
     assert_eq!(
-        compile(compiler, std, &format!("runtime-{compiler}{std}"), &files),
-        (true, String::new())
-    );
-}
-
-#[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
-fn the_runtime_header_with_its_settings_changed_is_valid_c(compiler: &str, std: &str) {
-    let files = [
-        (
-            "netlinker.h",
-            configure().runtime().expect("a runtime header"),
-        ),
-        (
-            "main.c",
-            "#define NETLINKER_BUFFER 65536\n#define NETLINKER_CAP_ACK 0\n#include <netlinker.h>\n"
-                .to_owned(),
-        ),
-    ];
-
-    assert_eq!(
-        compile(compiler, std, &format!("settings-{compiler}{std}"), &files),
+        compile(compiler, std, &format!("{label}-{compiler}{std}"), &files),
         (true, String::new())
     );
 }
