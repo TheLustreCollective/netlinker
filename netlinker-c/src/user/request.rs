@@ -15,6 +15,12 @@ use netlinker_build::{
     spec::Strict,
 };
 
+struct Nest {
+    tag: Ident,
+    nest: Ident,
+    size: Ident,
+}
+
 enum Put {
     Fixed,
     Be16,
@@ -22,11 +28,7 @@ enum Put {
     Flag,
     String,
     Binary,
-    Nest {
-        tag: Ident,
-        nest: Ident,
-        size: Ident,
-    },
+    Nest(Box<Nest>),
 }
 
 #[derive(Clone, Copy)]
@@ -61,11 +63,11 @@ impl Field {
             (Nla::Flag, _) => Put::Flag,
             (Nla::NulString, _) => Put::String,
             (Nla::Binary, _) => Put::Binary,
-            (Nla::Nested, Some(set)) => Put::Nest {
+            (Nla::Nested, Some(set)) => Put::Nest(Box::new(Nest {
                 tag: Ident::new(place.clone(), format!("{}_req", stem(x, set)))?,
                 nest: Ident::new(place.clone(), format!("{}_nest", stem(x, set)))?,
                 size: Ident::new(place, format!("{}_size", stem(x, set)))?,
-            },
+            })),
             (Nla::Nested, None) => {
                 return Err(unsupported(
                     place,
@@ -79,7 +81,7 @@ impl Field {
 
     fn kind(&self) -> Option<Type> {
         match &self.put {
-            Put::Nest { tag, .. } => Some(Type::Request(tag.clone())),
+            Put::Nest(x) => Some(Type::Request(x.tag.clone())),
             _ => self.attribute.nla().reply(),
         }
     }
@@ -119,7 +121,7 @@ impl Field {
                 quote!(netlinker_put(m, $constant, $v.data, $v.len)),
                 quote!($v.len),
             ),
-            Put::Nest { nest, size, .. } => (quote!($nest(m, $constant, $v)), quote!($size($v))),
+            Put::Nest(x) => (quote!($(&x.nest)(m, $constant, $v)), quote!($(&x.size)($v))),
         }
     }
 
@@ -129,7 +131,7 @@ impl Field {
 
         let value = match (self.attribute.multi, &self.put) {
             (false, _) => quote!(req->$field),
-            (true, Put::Nest { .. }) => quote!(&req->$field.items[i]),
+            (true, Put::Nest(_)) => quote!(&req->$field.items[i]),
             (true, _) => quote!(req->$field.items[i]),
         };
 
