@@ -25,30 +25,35 @@ static int each(const struct batch_nl_target *x, void *arg)
 	return 0;
 }
 
-static int any_sequence(struct nl_msg *msg, void *arg)
-{
-	(void)msg;
-	(void)arg;
-
-	return NL_OK;
-}
-
 static void pair_open(struct pair *p)
 {
 	p->s.sk = nl_socket_alloc();
-	p->s.cb = nl_cb_alloc(NL_CB_DEFAULT);
+	p->s.io = NULL;
 	p->peer = nl_socket_alloc();
 
-	if (!p->s.sk || !p->s.cb || !p->peer || nl_connect(p->s.sk, NETLINK_USERSOCK) < 0 ||
-	    nl_connect(p->peer, NETLINK_USERSOCK) < 0 ||
-	    nl_socket_set_msg_buf_size(p->s.sk, NETLINKER_BUFFER) < 0 ||
-	    nl_cb_set(p->s.cb, NL_CB_SEQ_CHECK, NL_CB_CUSTOM, any_sequence, NULL) < 0) {
+	if (!p->s.sk || !p->peer || nl_connect(p->s.sk, NETLINK_USERSOCK) < 0 ||
+	    nl_connect(p->peer, NETLINK_USERSOCK) < 0) {
 		fprintf(stderr, "no socket pair\n");
 		exit(1);
 	}
 
-	nl_socket_disable_msg_peek(p->s.sk);
 	nl_socket_set_peer_port(p->s.sk, nl_socket_get_local_port(p->peer));
+
+	if (netlinker_open(&p->s) < 0) {
+		fprintf(stderr, "no buffers\n");
+		exit(1);
+	}
+}
+
+/* The peer answers the next request of the socket, as the kernel does. */
+static uint32_t port(const struct pair *p)
+{
+	return nl_socket_get_local_port(p->s.sk);
+}
+
+static uint32_t next(const struct pair *p)
+{
+	return p->s.io->seq + 1;
 }
 
 static void pair_close(struct pair *p)
@@ -82,8 +87,9 @@ static void send_message(struct pair *p, struct nl_msg *m)
 static void send_ack(struct pair *p)
 {
 	struct nl_msg *m = nlmsg_alloc();
-	struct nlmsghdr *h =
-		m ? nlmsg_put(m, 0, 0, NLMSG_ERROR, sizeof(struct nlmsgerr), NLM_F_CAPPED) : NULL;
+	struct nlmsghdr *h = m ? nlmsg_put(m, port(p), next(p), NLMSG_ERROR,
+				     sizeof(struct nlmsgerr), NLM_F_CAPPED)
+			       : NULL;
 
 	if (h)
 		memset(nlmsg_data(h), 0, sizeof(struct nlmsgerr));
@@ -95,7 +101,7 @@ static void send_done(struct pair *p, int code, int flags)
 {
 	struct nl_msg *m = nlmsg_alloc();
 	struct nlmsghdr *h =
-		m ? nlmsg_put(m, 0, 0, NLMSG_DONE, sizeof(code), NLM_F_MULTI | flags) : NULL;
+		m ? nlmsg_put(m, port(p), next(p), NLMSG_DONE, sizeof(code), NLM_F_MULTI | flags) : NULL;
 
 	if (h)
 		memcpy(nlmsg_data(h), &code, sizeof(code));

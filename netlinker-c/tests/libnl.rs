@@ -60,7 +60,7 @@ const PLAIN: (&str, &str) = ("runtime", "#include <netlinker.h>\n");
 
 const SETTINGS: (&str, &str) = (
     "settings",
-    "#define NETLINKER_BUFFER 65536\n#define NETLINKER_CAP_ACK 0\n#include <netlinker.h>\n",
+    "#define NETLINKER_BUFFER 65536\n#define NETLINKER_CAP_ACK 0\n#define NETLINKER_DO_ACK 1\n#include <netlinker.h>\n",
 );
 
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"], [PLAIN, SETTINGS])]

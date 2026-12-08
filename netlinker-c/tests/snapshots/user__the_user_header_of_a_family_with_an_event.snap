@@ -129,28 +129,39 @@ static inline int watch_nl_get_each(struct nlmsghdr *h, void *arg)
 static inline int watch_nl_get_do(struct netlinker_sock *s, int family, const struct watch_nl_get_do_req *req, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct watch_nl_get_call call = { fn, arg };
-	size_t size = watch_nl_get_do_size(req);
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, 0, size);
+	struct nl_msg *m;
+	int err = netlinker_start(s, family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_ACK, watch_nl_get_do_size(req), e, &m);
 
-	if (!netlinker_fits(size) || (m && watch_nl_get_do_put(m, req) < 0))
-		return netlinker_drop(m, e);
+	if (err < 0)
+		return err;
 
-	return netlinker_request(s, m, watch_nl_get_each, &call, e);
+	if (watch_nl_get_do_put(m, req) < 0)
+		return -EMSGSIZE;
+
+	return netlinker_run(s, watch_nl_get_each, &call, e);
 }
 
 static inline int watch_nl_get_dump(struct netlinker_sock *s, int family, watch_nl_get_fn *fn, void *arg, struct netlinker_error *e)
 {
 	struct watch_nl_get_call call = { fn, arg };
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0);
+	struct nl_msg *m;
+	int err = netlinker_start(s, family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0, e, &m);
 
-	return netlinker_request(s, m, watch_nl_get_each, &call, e);
+	if (err < 0)
+		return err;
+
+	return netlinker_run(s, watch_nl_get_each, &call, e);
 }
 
 static inline int watch_nl_scan_dump(struct netlinker_sock *s, int family, struct netlinker_error *e)
 {
-	struct nl_msg *m = netlinker_message(family, WATCH_CMD_SCAN, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0);
+	struct nl_msg *m;
+	int err = netlinker_start(s, family, WATCH_CMD_SCAN, WATCH_FAMILY_VERSION, NLM_F_DUMP, 0, e, &m);
 
-	return netlinker_request(s, m, watch_nl_event, NULL, e);
+	if (err < 0)
+		return err;
+
+	return netlinker_run(s, watch_nl_event, NULL, e);
 }
 
 #endif /* _WATCH_NL_USER_H */
