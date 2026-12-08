@@ -1,0 +1,381 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "generate(&stock(), STOCK, Output::Family).expect(\"a header\")"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/stock.yaml by netlinker-c. Do not edit. */
+
+#ifndef _STOCK_NL_FAMILY_H
+#define _STOCK_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/stock.h>
+#include <stock_nl_reply.h>
+
+/* STOCK_CMD_GET - do */
+static const struct nla_policy stock_get_nl_policy[STOCK_A_ITEM_MAX + 1] = {
+	[STOCK_A_ITEM_ID] = { .type = NLA_U32, },
+};
+
+static struct genl_family stock_nl_family;
+
+static int stock_nl_widths_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_varied_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_states_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_flags_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_texts_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_orders_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_owners_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_optionals_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_routes_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_lists_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int stock_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int stock_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+static const struct genl_ops stock_nl_ops[] = {
+	{
+		.cmd = STOCK_CMD_WIDTHS,
+		.dumpit = stock_nl_widths_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_VARIED,
+		.dumpit = stock_nl_varied_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_STATES,
+		.dumpit = stock_nl_states_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_FLAGS,
+		.dumpit = stock_nl_flags_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_TEXTS,
+		.dumpit = stock_nl_texts_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_ORDERS,
+		.dumpit = stock_nl_orders_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_OWNERS,
+		.dumpit = stock_nl_owners_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_OPTIONALS,
+		.dumpit = stock_nl_optionals_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_ROUTES,
+		.dumpit = stock_nl_routes_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_LISTS,
+		.dumpit = stock_nl_lists_dumpit,
+	},
+	{
+		.cmd = STOCK_CMD_GET,
+		.doit = stock_nl_get_doit,
+		.dumpit = stock_nl_get_dumpit,
+	},
+};
+
+static struct genl_family stock_nl_family = {
+	.name = STOCK_FAMILY_NAME,
+	.version = STOCK_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.ops = stock_nl_ops,
+	.n_ops = ARRAY_SIZE(stock_nl_ops),
+	.resv_start_op = __STOCK_CMD_MAX,
+};
+
+static inline int stock_nl_widths_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_widths_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_WIDTHS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_widths_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_varied_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_varied_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_VARIED);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_varied_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_states_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_states_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_STATES);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_states_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_flags_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_flags_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_FLAGS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_flags_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_texts_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_texts_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_TEXTS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_texts_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_orders_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_orders_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_ORDERS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_orders_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_owners_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_owners_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_OWNERS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_owners_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_optionals_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_optionals_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_OPTIONALS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_optionals_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_routes_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_routes_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_ROUTES);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_routes_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_lists_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_lists_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_LISTS);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_lists_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_get_do_reply(struct genl_info *info, const struct stock_nl_get_attrs *x)
+{
+	struct sk_buff *msg = genlmsg_new(NLMSG_DEFAULT_SIZE, GFP_KERNEL);
+	void *hdr;
+	int err;
+
+	if (!msg)
+		return -ENOMEM;
+
+	hdr = genlmsg_put_reply(msg, info, &stock_nl_family, 0, STOCK_CMD_GET);
+	err = hdr ? stock_nl_get_attrs_put(msg, x) : -EMSGSIZE;
+
+	if (err < 0) {
+		nlmsg_free(msg);
+
+		return err;
+	}
+
+	genlmsg_end(msg, hdr);
+
+	return genlmsg_reply(msg, info);
+}
+
+static inline int stock_nl_get_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_get_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_GET);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_get_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_begin_event(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_BEGIN);
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+static inline int stock_nl_notice_event(struct sk_buff *skb, struct netlink_callback *cb, const struct stock_nl_notice_attrs *x)
+{
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &stock_nl_family, NLM_F_MULTI, STOCK_CMD_NOTICE);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = stock_nl_notice_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return 0;
+}
+
+#endif /* _STOCK_NL_FAMILY_H */

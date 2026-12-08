@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Family, first_present, lower, unsupported},
+    family::{Family, lower, unsupported},
     place::Place,
     policy::{Side, entry, nla::Nla},
     reply::stem,
@@ -312,19 +312,12 @@ impl Field {
 
         let multi = a.property(|x| x.multi_attr.as_ref()) == Some(&true);
 
-        first_present(
-            &[
-                (
-                    "`sub-type` in the reply header",
-                    a.property(|x| x.sub_type.as_ref()).is_some(),
-                ),
-                (
-                    "a `multi-attr` flag in the reply header",
-                    multi && matches!(rule.nla(), Nla::Flag),
-                ),
-            ],
-            |construct| unsupported(place(), construct),
-        )?;
+        if multi && matches!(rule.nla(), Nla::Flag) {
+            return Err(unsupported(
+                place(),
+                "a `multi-attr` flag in the reply header",
+            ));
+        }
 
         Ok(Some(Self {
             name: Ident::new(place(), lower(&a.spec.name))?,

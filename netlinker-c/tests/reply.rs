@@ -1,0 +1,106 @@
+use insta::assert_snapshot;
+use netlinker_c::{Builder, Error, Output, Source, configure};
+use test_case::test_case;
+
+const STOCK: &str = include_str!("reply/stock.yaml");
+
+fn stock() -> Builder {
+    [
+        "optionals.weight",
+        "optionals.note",
+        "optionals.extra",
+        "optionals.parent",
+        "owner.alias",
+        "route.wire",
+        "route.hops",
+    ]
+    .into_iter()
+    .fold(configure(), Builder::optional)
+    .one_of("route")
+    .reply_header("stock_nl_reply.h")
+}
+
+fn generate(builder: &Builder, text: &str, x: Output) -> Result<String, Error> {
+    builder.generate(&Source::parse("tests/reply/stock.yaml", text)?, x)
+}
+
+#[test]
+fn the_reply_header_of_the_stock_spec() {
+    assert_snapshot!(generate(&stock(), STOCK, Output::Reply).expect("a header"));
+}
+
+#[test]
+fn the_family_header_with_a_reply_header() {
+    assert_snapshot!(generate(&stock(), STOCK, Output::Family).expect("a header"));
+}
+
+#[test]
+fn a_reply_header_path_that_adds_a_line_of_c_is_refused() {
+    let x = generate(
+        &configure().reply_header("x.h>\nint x;"),
+        STOCK,
+        Output::Family,
+    )
+    .map_err(|e| e.to_string());
+
+    assert_eq!(
+        x,
+        Err("the `reply_header` setting gives the header `x.h>\nint x;`, but only a plain relative path of letters, digits and `. / _ -` is accepted".to_owned())
+    );
+}
+
+const TINY: &str = "# SPDX-License-Identifier: MIT
+name: tiny
+doc: A tiny family.
+attribute-sets:
+  - name: tiny
+    attributes:
+      - { name: id, type: u32 }
+      - { name: name, type: string }
+      - { name: live, type: flag }
+      - { name: size, type: u64 }
+      - { name: owner, type: nest, nested-attributes: owner }
+  - name: owner
+    attributes:
+      - { name: uid, type: u32 }
+      - { name: gid, type: u32 }
+operations:
+  list:
+    - { name: get, doc: Get., attribute-set: tiny, do: { reply: { attributes: [ id, name, owner ] } } }
+";
+
+const REPLY: &str = "do: { reply: { attributes: [ id, name, owner ] } }";
+const LIST: &str = "id, name, owner ]";
+
+#[test_case(configure().one_of("owner"), &[], "attribute `owner.uid`: one_of on an attribute that is not optional is not supported" ; "one_of on a set with a required attribute")]
+#[test_case(configure().optional("get.live"), &[], "setting `get.live`: optional needs an attribute that is not a flag or multi-attr" ; "optional on a flag")]
+#[test_case(configure().optional_reply("owner.uid"), &[], "setting `owner.uid`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a one-side optional on a set")]
+#[test_case(configure().optional("a.b.c"), &[], "setting `a.b.c`: a path is `<set|op>` or `<set|op>.<attribute>`" ; "a path of three parts")]
+#[test_case(configure().optional("nope.id"), &[], "setting `nope.id`: no attribute set or operation `nope`" ; "an owner that does not exist")]
+#[test_case(configure().optional("get.nope"), &[], "setting `get.nope`: no attribute `nope`" ; "an attribute that does not exist")]
+#[test_case(configure().optional("get"), &[], "setting `get`: this setting needs a `<set|op>.<attribute>` path" ; "optional with no attribute")]
+#[test_case(configure().one_of("owner.uid"), &[], "setting `owner.uid`: this setting needs the path of an attribute set" ; "one_of on an attribute")]
+#[test_case(configure().one_of("nope"), &[], "setting `nope`: no attribute set `nope`" ; "one_of on a set that does not exist")]
+#[test_case(configure(), &[(LIST, "id, size ]")], "attribute `tiny.size`: a 64-bit attribute in a reply needs a `pad` attribute in its set, for `nla_put_u64_64bit`" ; "a 64-bit attribute with no pad")]
+#[test_case(configure(), &[(REPLY, "notify: get")], "operation `get`: `notify` in the reply header is not supported" ; "a notify operation")]
+#[test_case(configure(), &[(REPLY, "do: { request: { attributes: [ id ] } }")], "the operations: a reply header with no reply attributes is not supported" ; "a family with no reply")]
+#[test_case(configure(), &[(LIST, "live ]"), ("type: flag", "type: flag, multi-attr: true")], "attribute `tiny.live`: a `multi-attr` flag in the reply header is not supported" ; "a multi-attr flag")]
+#[test_case(configure(), &[("type: nest, nested-attributes: owner", "type: nest")], "attribute `tiny.owner`: a nest with no `nested-attributes` in the reply header is not supported" ; "a nest with no set")]
+#[test_case(configure(), &[(LIST, "live ]"), ("type: flag", "type: pad")], "attribute set `tiny` is part of a reply, but it has no attribute other than `pad` and `unused`, so its struct is empty; give the set another attribute" ; "a reply of a pad")]
+#[test_case(configure(), &[("name: owner\n", "name: get-attrs\n"), ("nested-attributes: owner", "nested-attributes: get-attrs")], "attribute set `get-attrs` and operation `get` give the same C name `tiny_nl_get_attrs`" ; "a set record with the name of a reply record")]
+#[test_case(configure().optional("get.id").optional("get.present"), &[(LIST, "id, present ]"), ("name: name, type: string", "name: present, type: u32")], "the presence bits of attribute set `tiny` and attribute `tiny.present` give the same C name `present`" ; "an attribute named present")]
+#[test_case(configure().optional("owner.uid").optional("owner.kind").one_of("owner"), &[("name: gid", "name: kind")], "the variant kind of attribute set `owner` and attribute `owner.kind` give the same C name `kind`" ; "an attribute named kind in a one_of set")]
+fn a_reply_header_that_cannot_be_made_names_the_place(
+    builder: Builder,
+    edits: &[(&str, &str)],
+    message: &str,
+) {
+    let text = edits
+        .iter()
+        .fold(TINY.to_owned(), |text, (from, to)| text.replace(from, to));
+
+    assert_eq!(
+        generate(&builder, &text, Output::Reply).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}

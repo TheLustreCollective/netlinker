@@ -43,7 +43,7 @@ fn path(text: &str) -> Result<Path<'_>, Error> {
         }
         _ => Err(problem(
             text,
-            "a path is `.`, `<set|op>` or `<set|op>.<attribute>`",
+            "a path is `<set|op>` or `<set|op>.<attribute>`",
         )),
     }
 }
