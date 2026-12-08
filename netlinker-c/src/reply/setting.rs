@@ -20,6 +20,24 @@ pub(crate) enum Sides {
 pub(crate) enum Setting {
     Optional(Sides),
     OneOf,
+    Push,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Plain,
+    Optional,
+    Push,
+}
+
+impl Mark {
+    const fn new(optional: bool, push: bool) -> Self {
+        match (optional, push) {
+            (_, true) => Self::Push,
+            (true, false) => Self::Optional,
+            (false, false) => Self::Plain,
+        }
+    }
 }
 
 enum Path<'t> {
@@ -62,9 +80,15 @@ struct Optional<'b> {
     sides: Sides,
 }
 
+struct Pushed<'b> {
+    owner: &'b str,
+    attribute: &'b str,
+}
+
 pub(crate) struct Settings<'b> {
     optional: Vec<Optional<'b>>,
     one_of: Vec<&'b str>,
+    push: Vec<Pushed<'b>>,
 }
 
 fn flag_or_list(a: &Attr<'_, Strict>) -> bool {
@@ -73,10 +97,15 @@ fn flag_or_list(a: &Attr<'_, Strict>) -> bool {
 }
 
 impl<'b> Settings<'b> {
-    pub(crate) fn new(x: &Family<'_>, list: &'b [(String, Setting)]) -> Result<Self, Error> {
+    pub(crate) fn new(
+        x: &Family<'_>,
+        list: &'b [(String, Setting)],
+        replied: impl Fn(&str, &str) -> bool,
+    ) -> Result<Self, Error> {
         let mut out = Self {
             optional: vec![],
             one_of: vec![],
+            push: vec![],
         };
 
         for (text, setting) in list {
@@ -85,7 +114,10 @@ impl<'b> Settings<'b> {
                     out.optional
                         .push(optional(x, text, (owner, attribute), *sides)?);
                 }
-                (Setting::Optional(_), Path::Item(_)) => {
+                (Setting::Push, Path::Field(owner, attribute)) => {
+                    out.push.push(push(x, text, (owner, attribute), &replied)?);
+                }
+                (Setting::Optional(_) | Setting::Push, Path::Item(_)) => {
                     return Err(problem(
                         text,
                         "this setting needs a `<set|op>.<attribute>` path",
@@ -114,7 +146,7 @@ impl<'b> Settings<'b> {
     fn choice(&self, set: &Set<'_, Strict>) -> Result<(), Error> {
         let fixed = set.attributes().find(|a| {
             !matches!(Shape::new(a), Some(Shape::Filler))
-                && !self.nested(&set.spec.name, &a.spec.name)
+                && self.nested(&set.spec.name, &a.spec.name) != Mark::Optional
         });
 
         match fixed {
@@ -126,25 +158,69 @@ impl<'b> Settings<'b> {
         }
     }
 
-    pub(crate) fn nested(&self, set: &str, attribute: &str) -> bool {
-        self.optional
+    fn pushed(&self, owners: &[&str], attribute: &str) -> bool {
+        self.push
             .iter()
-            .any(|x| x.attribute == attribute && x.owner == set && x.sides == Sides::Both)
+            .any(|x| x.attribute == attribute && owners.contains(&x.owner))
     }
 
-    pub(crate) fn reply(&self, op: &str, set: &str, attribute: &str) -> bool {
-        self.optional.iter().any(|x| {
+    pub(crate) fn nested(&self, set: &str, attribute: &str) -> Mark {
+        let optional = self
+            .optional
+            .iter()
+            .any(|x| x.attribute == attribute && x.owner == set && x.sides == Sides::Both);
+
+        Mark::new(optional, self.pushed(&[set], attribute))
+    }
+
+    pub(crate) fn reply(&self, op: &str, set: &str, attribute: &str) -> Mark {
+        let optional = self.optional.iter().any(|x| {
             x.attribute == attribute
                 && match x.sides {
                     Sides::Both => x.owner == op || x.owner == set,
                     Sides::Reply => x.owner == op,
                     Sides::Request => false,
                 }
-        })
+        });
+
+        Mark::new(optional, self.pushed(&[op, set], attribute))
     }
 
     pub(crate) fn one_of(&self, set: &str) -> bool {
         self.one_of.contains(&set)
+    }
+}
+
+struct Owner<'x, 's> {
+    op: bool,
+    sets: [Option<&'x Set<'s, Strict>>; 2],
+}
+
+impl<'x, 's> Owner<'x, 's> {
+    fn new(x: &'x Family<'s>, text: &str, owner: &str) -> Result<Self, Error> {
+        let op = x.resolved.operation(owner);
+        let set = x.resolved.set(owner);
+
+        if op.is_none() && set.is_none() {
+            return Err(reference(text, "attribute set or operation", owner));
+        }
+
+        let of_op = op
+            .and_then(|op| op.spec.attribute_set.as_deref())
+            .and_then(|name| x.resolved.set(name));
+
+        Ok(Self {
+            op: op.is_some(),
+            sets: [set, of_op],
+        })
+    }
+
+    fn attribute(&self, text: &str, attribute: &str) -> Result<&'x Attr<'s, Strict>, Error> {
+        self.sets
+            .into_iter()
+            .flatten()
+            .find_map(|set| set.attribute(attribute))
+            .ok_or_else(|| reference(text, "attribute", attribute))
     }
 }
 
@@ -154,29 +230,16 @@ fn optional<'b>(
     (owner, attribute): (&'b str, &'b str),
     sides: Sides,
 ) -> Result<Optional<'b>, Error> {
-    let op = x.resolved.operation(owner);
-    let set = x.resolved.set(owner);
+    let found = Owner::new(x, text, owner)?;
 
-    if op.is_none() && set.is_none() {
-        return Err(reference(text, "attribute set or operation", owner));
-    }
-
-    if op.is_none() && sides != Sides::Both {
+    if !found.op && sides != Sides::Both {
         return Err(problem(
             text,
             "a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies",
         ));
     }
 
-    let of_op = op
-        .and_then(|op| op.spec.attribute_set.as_deref())
-        .and_then(|name| x.resolved.set(name));
-
-    let found = [set, of_op]
-        .into_iter()
-        .flatten()
-        .find_map(|set| set.attribute(attribute))
-        .ok_or_else(|| reference(text, "attribute", attribute))?;
+    let found = found.attribute(text, attribute)?;
 
     match flag_or_list(found) {
         true => Err(problem(
@@ -188,5 +251,22 @@ fn optional<'b>(
             attribute,
             sides,
         }),
+    }
+}
+
+fn push<'b>(
+    x: &Family<'_>,
+    text: &str,
+    (owner, attribute): (&'b str, &'b str),
+    replied: impl Fn(&str, &str) -> bool,
+) -> Result<Pushed<'b>, Error> {
+    let found = Owner::new(x, text, owner)?.attribute(text, attribute)?;
+
+    match found.property(|x| x.multi_attr.as_ref()) == Some(&true) && replied(owner, attribute) {
+        true => Ok(Pushed { owner, attribute }),
+        false => Err(problem(
+            text,
+            "push needs a `multi-attr` attribute of a reply",
+        )),
     }
 }

@@ -14,9 +14,10 @@ use crate::{
 use genco::{lang::c, prelude::*};
 pub(crate) use message::Message;
 use netlinker_build::{
-    resolve::{Kind, Op},
+    resolve::{Attr, Kind, Op, Set},
     spec::Strict,
 };
+use ordermap::OrderMap;
 use record::Record;
 use setting::Settings;
 pub(crate) use setting::{Setting, Sides};
@@ -202,65 +203,112 @@ impl family::Header for Header<'_> {
     }
 }
 
-fn records<'s>(
-    x: &'s Family<'s>,
-    settings: &Settings<'_>,
-    plans: &[Plan<'s>],
-) -> Result<Vec<Record>, Error> {
-    let mut roots = vec![];
-    let mut operations = vec![];
-    let mut seen = BTreeSet::new();
+struct Replied<'s> {
+    op: &'s str,
+    tag: Ident,
+    set: &'s Set<'s, Strict>,
+    attributes: Vec<&'s Attr<'s, Strict>>,
+}
 
-    for plan in plans {
-        let spec = plan.op.spec;
+struct Tree<'s> {
+    operations: Vec<Replied<'s>>,
+    nested: OrderMap<&'s str, nest::Nest<'s>>,
+}
 
-        for target in plan.sent.iter().filter_map(Sent::target) {
-            if !seen.insert(target.tag.to_string()) {
-                continue;
-            }
+impl<'s> Tree<'s> {
+    fn new(x: &'s Family<'s>, plans: &[Plan<'s>]) -> Result<Self, Error> {
+        let mut operations = vec![];
+        let mut seen = BTreeSet::new();
 
-            let name = spec.attribute_set.as_ref().ok_or_else(|| {
-                unsupported(
-                    Place::Operation(spec.name.clone()),
-                    "a reply with no `attribute-set`",
-                )
-            })?;
+        for plan in plans {
+            let spec = plan.op.spec;
 
-            let set = x.set(name)?;
+            for target in plan.sent.iter().filter_map(Sent::target) {
+                if !seen.insert(target.tag.to_string()) {
+                    continue;
+                }
 
-            let attributes = target
-                .attributes
-                .iter()
-                .map(|a| {
-                    set.attribute(a).ok_or_else(|| Error::Reference {
-                        place: Place::Operation(spec.name.clone()).to_string(),
-                        kind: "attribute",
-                        name: a.clone(),
+                let name = spec.attribute_set.as_ref().ok_or_else(|| {
+                    unsupported(
+                        Place::Operation(spec.name.clone()),
+                        "a reply with no `attribute-set`",
+                    )
+                })?;
+
+                let set = x.set(name)?;
+
+                let attributes = target
+                    .attributes
+                    .iter()
+                    .map(|a| {
+                        set.attribute(a).ok_or_else(|| Error::Reference {
+                            place: Place::Operation(spec.name.clone()).to_string(),
+                            kind: "attribute",
+                            name: a.clone(),
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
+                    .collect::<Result<Vec<_>, Error>>()?;
 
-            roots.extend(attributes.iter().filter_map(|a| nest::nested(set, a)));
-            operations.push(Record::operation(
-                x,
-                settings,
-                (&spec.name, target.tag.clone()),
-                set,
-                attributes,
-            )?);
+                operations.push(Replied {
+                    op: &spec.name,
+                    tag: target.tag.clone(),
+                    set,
+                    attributes,
+                });
+            }
         }
+
+        let roots = operations
+            .iter()
+            .flat_map(|o| o.attributes.iter().filter_map(|a| nest::nested(o.set, a)))
+            .collect::<Vec<_>>();
+
+        Ok(Self {
+            nested: nest::sets(x, roots)?,
+            operations,
+        })
     }
 
-    let nested = nest::sets(x, roots)?
-        .into_iter()
-        .map(|(name, nest)| {
-            let tag = Ident::new(Place::Set(name.to_owned()), stem(x, name))?;
+    fn has(&self, owner: &str, attribute: &str) -> bool {
+        let operation = self.operations.iter().any(|o| {
+            (o.op == owner || o.set.spec.name == owner)
+                && o.attributes.iter().any(|a| a.spec.name == attribute)
+        });
 
-            Record::nested(x, settings, tag, nest.set)
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
+        operation
+            || self
+                .nested
+                .get(owner)
+                .is_some_and(|n| n.set.attribute(attribute).is_some())
+    }
 
-    Ok(nested.into_iter().chain(operations).collect())
+    fn records(&self, x: &Family<'_>, settings: &Settings<'_>) -> Result<Vec<Record>, Error> {
+        let operations = self
+            .operations
+            .iter()
+            .map(|o| {
+                Record::operation(
+                    x,
+                    settings,
+                    (o.op, o.tag.clone()),
+                    o.set,
+                    o.attributes.iter().copied(),
+                )
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+
+        let nested = self
+            .nested
+            .iter()
+            .map(|(name, nest)| {
+                let tag = Ident::new(Place::Set((*name).to_owned()), stem(x, name))?;
+
+                Record::nested(x, settings, tag, nest.set)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+
+        Ok(nested.into_iter().chain(operations).collect())
+    }
 }
 
 pub(crate) fn render(
@@ -268,9 +316,11 @@ pub(crate) fn render(
     include: &Include,
     settings: &[(String, Setting)],
 ) -> Result<String, Error> {
-    let settings = Settings::new(x, settings)?;
+    let plans = plans(x)?;
+    let tree = Tree::new(x, &plans)?;
+    let settings = Settings::new(x, settings, |owner, attribute| tree.has(owner, attribute))?;
     let uapi = uapi::header(x, false)?;
-    let records = records(x, &settings, &plans(x)?)?;
+    let records = tree.records(x, &settings)?;
 
     if records.is_empty() {
         return Err(unsupported(

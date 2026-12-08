@@ -2,7 +2,10 @@ use crate::{
     Error,
     family::{Family, upper},
     place::Place,
-    reply::{field::Field, setting::Settings},
+    reply::{
+        field::Field,
+        setting::{Mark, Settings},
+    },
     text::{Ident, Names, unique},
 };
 use genco::{lang::c, prelude::*};
@@ -32,14 +35,14 @@ pub(super) struct Record {
 
 fn fields<'a, 's: 'a>(
     x: &Family<'s>,
-    set: &Set<'s, Strict>,
+    (tag, set): (&Ident, &Set<'s, Strict>),
     attributes: impl IntoIterator<Item = &'a Attr<'s, Strict>>,
-    optional: impl Fn(&str) -> bool,
+    mark: impl Fn(&str) -> Mark,
 ) -> Result<Vec<Field>, Error> {
     let mut out = vec![];
 
     for a in attributes {
-        if let Some(field) = Field::new(x, set, a, optional(&a.spec.name))? {
+        if let Some(field) = Field::new(x, (set, a), mark(&a.spec.name), tag)? {
             out.push(field);
         }
     }
@@ -68,7 +71,9 @@ impl Record {
         set: &Set<'s, Strict>,
     ) -> Result<Self, Error> {
         let name = &set.spec.name;
-        let fields = fields(x, set, set.attributes(), |a| settings.nested(name, a))?;
+        let fields = fields(x, (&tag, set), set.attributes(), |a| {
+            settings.nested(name, a)
+        })?;
 
         let body = match settings.one_of(name) {
             true => {
@@ -111,7 +116,7 @@ impl Record {
         attributes: impl IntoIterator<Item = &'a Attr<'s, Strict>>,
     ) -> Result<Self, Error> {
         let name = &set.spec.name;
-        let fields = fields(x, set, attributes, |a| settings.reply(op, name, a))?;
+        let fields = fields(x, (&tag, set), attributes, |a| settings.reply(op, name, a))?;
 
         Ok(Self {
             set: name.clone(),
@@ -246,6 +251,7 @@ impl Record {
         Ok(quote! {
             $(self.declare()?)
 
+            $(for x in self.fields().filter_map(Field::push) => $x$['\n'])
             $(self.put())
             $(if let Some(nest) = self.nest() => $['\n']$nest)
         })
@@ -263,5 +269,6 @@ impl Names for Record {
             .into_iter()
             .chain(self.nest.clone())
             .chain(variants)
+            .chain(self.fields().filter_map(Field::pusher).cloned())
     }
 }

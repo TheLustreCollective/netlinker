@@ -183,6 +183,11 @@ impl Builder {
         self.setting(path, Setting::OneOf)
     }
 
+    #[must_use]
+    pub fn push(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::Push)
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.licence.as_deref())?;
 

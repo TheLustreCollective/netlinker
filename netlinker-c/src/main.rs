@@ -92,6 +92,13 @@ struct Args {
     #[arg(
         long,
         value_name = "PATH",
+        requires = "reply",
+        help = "Write the reply list `<set|op>.<attribute>` as a pushed list: the handler walks the items and gives each one to a generated function; repeat it for more lists"
+    )]
+    push: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
         requires = "user",
         help = "The include path of the runtime header in the user header [default: netlinker.h]"
     )]
@@ -156,11 +163,12 @@ fn run(args: &Args) -> Result<bool, Error> {
         }),
     ];
 
-    let paths: [(&Vec<String>, Setting); 4] = [
+    let paths: [(&Vec<String>, Setting); 5] = [
         (&args.optional, |b, x| b.optional(x)),
         (&args.optional_request, |b, x| b.optional_request(x)),
         (&args.optional_reply, |b, x| b.optional_reply(x)),
         (&args.one_of, |b, x| b.one_of(x)),
+        (&args.push, |b, x| b.push(x)),
     ];
 
     let builder = paths
