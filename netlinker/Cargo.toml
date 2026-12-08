@@ -28,11 +28,11 @@ transport = [
 
 [dependencies]
 thiserror.workspace = true
+tokio = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true, optional = true }
 netlink-sys = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true

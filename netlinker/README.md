@@ -13,7 +13,7 @@ use the encode/decode traits directly with your own socket loop.
 Optional features:
 
 - `transport`: Linux generic netlink socket transport (`Client::connect`).
-- `record`: Linux session recorder (`Record`).
+- `record`: session recorder (`Record`), on each platform.
 - `replay`: cross-platform capture playback (`Replay::from_capture`).
 - `capture`: enables both `record` and `replay` (intended for tests).
 
@@ -202,7 +202,7 @@ everywhere.
 ## Record and replay
 
 `Record` wraps a transport and streams
-every sent and received datagram to a Tokio `AsyncWrite` sink without buffering the session in memory (Linux Only).
+every sent and received datagram to a Tokio `AsyncWrite` sink without buffering the session in memory, on each platform.
 
 `Record::start` writes the file header, and
 `Record::finish` flushes the sink and returns both the inner transport and the
