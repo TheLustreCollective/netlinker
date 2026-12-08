@@ -1,6 +1,7 @@
 use insta::assert_snapshot;
 use netlinker_c::{Output, Source, configure};
-use std::{fs, path::PathBuf, process::Command};
+use netlinker_fixtures::scratch;
+use std::{fs, process::Command};
 
 const GET: u8 = 1;
 const BEGIN: u8 = 2;
@@ -32,7 +33,7 @@ fn headers(family: &str, spec: &str) -> [(String, String); 2] {
 }
 
 fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)], args: &[&str]) -> String {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("linux-{name}"));
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("linux-{name}"));
 
     let runtime = (
         "netlinker.h".to_owned(),

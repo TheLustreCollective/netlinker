@@ -1,3 +1,5 @@
+mod spec;
+
 use netlinker_c::{Error, Output, Source, configure};
 use test_case::test_case;
 
@@ -20,7 +22,7 @@ operations:
 ";
 
 fn generate(text: &str, x: Output) -> Result<String, Error> {
-    configure().generate(&Source::parse("tiny.yaml", text)?, x)
+    spec::generate(&configure(), "tiny.yaml", text, x)
 }
 
 fn uapi(text: &str) -> Result<String, Error> {
@@ -595,10 +597,7 @@ fn a_kernel_include_prefix_that_is_no_plain_path_is_refused(prefix: &str, x: Out
 #[test_case(configure().validate_guard("1HAVE"), "the validate guard: `1HAVE` cannot be part of a C identifier" ; "a validate guard with a digit first")]
 #[test_case(configure().resv_start_op_guard("HAVE\n#define X"), "the resv_start_op guard: `HAVE\n#define X` cannot be part of a C identifier" ; "a resv_start_op guard with a line break")]
 fn a_guard_that_is_no_c_identifier_is_refused(builder: netlinker_c::Builder, message: &str) {
-    let x = builder.generate(
-        &Source::parse("tiny.yaml", RELAY).expect("a valid spec"),
-        Output::Family,
-    );
+    let x = spec::generate(&builder, "tiny.yaml", RELAY, Output::Family);
 
     assert_eq!(x.map_err(|e| e.to_string()), Err(message.to_owned()));
 }

@@ -4,4 +4,5 @@ exclude_files = [
   "netlinker-fixtures/gadget/*.rs",
   "netlinker-fixtures/nlctrl/*.rs",
   "netlinker-fixtures/relay/*.rs",
+  "netlinker-fixtures/stock/*.rs",
 ]

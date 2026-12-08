@@ -22,6 +22,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+netlinker-fixtures = { path = "../netlinker-fixtures" }
 proptest.workspace = true
 test-case.workspace = true
 
