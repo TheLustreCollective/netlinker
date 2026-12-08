@@ -45,7 +45,8 @@ fn driver() -> &'static Path {
 
     DRIVER.get_or_init(|| {
         let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("reply-driver");
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("reply-driver-{}", std::process::id()));
 
         let source = Source::parse("tests/reply/stock.yaml", include_str!("reply/stock.yaml"))
             .expect("a valid spec");
