@@ -6,13 +6,14 @@ plain `genetlink` protocol level.
 
 It uses the spec parser from [`netlinker-build`](https://docs.rs/netlinker-build).
 
-| Output             | What it generates                                                                                           |
-| ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `Output::Uapi`     | uAPI header: family name/version macros, constants and enums, attribute set enums, and command enum         |
-| `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array for each request                      |
-| `Output::Family`   | Single-TU kernel header with the policies, `genl_ops` table, and `genl_family` struct                       |
-| `Output::User`     | libnl3 user-space header: reply structs/parsers, request structs/serializers, and `do`/`dump` call wrappers |
-| `Builder::runtime` | Shared libnl3 runtime header included by generated user headers (no spec needed)                            |
+| Output             | What it generates                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `Output::Uapi`     | uAPI header: family name/version macros, constants and enums, attribute set enums, and command enum             |
+| `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array for each request                          |
+| `Output::Family`   | Single-TU kernel header with the policies, `genl_ops` table, and `genl_family` struct                           |
+| `Output::Reply`    | Kernel header with a record and a put function for each reply, so that a handler fills a struct, not attributes |
+| `Output::User`     | libnl3 user-space header: reply structs/parsers, request structs/serializers, and `do`/`dump` call wrappers     |
+| `Builder::runtime` | Shared libnl3 runtime header included by generated user headers (no spec needed)                                |
 
 Every generated file starts with the spec's SPDX line and a comment naming the
 source spec. Neither `Policy` nor `Family` uses Linux 6.2's `genl_split_ops`
@@ -150,6 +151,7 @@ generation fails.
 | `parallel_ops(true)`                | `--parallel-ops`                   | Set `.parallel_ops = true` on `genl_family`                               |
 | `netnsok(true)`                     | `--netnsok`                        | Set `.netnsok = true` (allow the family in all network namespaces)        |
 | `kernel_include_prefix("<PREFIX>")` | `--kernel-include-prefix <PREFIX>` | Write `<PREFIX>` before the uAPI include of the policy and family headers |
+| `reply_header("<PATH>")`            | `--reply-header <PATH>`            | Include the reply header and write a message function for each reply      |
 
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
@@ -163,7 +165,7 @@ family header does not use the `mcgrp` of an event operation.
 
 Your hand-written kernel `.c` file still handles:
 
-- Filling replies
+- Filling replies (or the records of the reply header, see below)
 - Parsing requests using the generated policies
 - Implementing each handler plus any `pre`/`post` hooks
 - Registering and unregistering `<family>_nl_family`
@@ -177,6 +179,177 @@ family or uAPI header (include guards, policies, handlers, family/ops records,
 uAPI macros, and enum constants). Multiple operations can share the same `pre`
 or `post` function; enum tags and kernel macros like `current` or `NULL` aren't
 checked.
+
+## Kernel reply header
+
+The reply header holds the writers of the replies. For each reply it has a
+record (a struct) and a put function that writes the record as attributes.
+A handler fills the record and calls one function; it does not call
+`nla_put` for each attribute. The header includes `<net/genetlink.h>`,
+`<net/netlink.h>` and the uAPI header, and it does not need the family
+record.
+
+| Spec item                                | Record                                     | Functions                                                               |
+| ---------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------- |
+| reply of `do` and `dump` of an operation | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
+| `do` and `dump` replies with other lists | `<family>_nl_<op>_do_attrs`, `_dump_attrs` | one put function for each                                               |
+| `event` with attributes                  | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
+| attribute set that a reply nests         | `struct <family>_nl_<set>`                 | `<family>_nl_<set>_put(msg, x)`, `<family>_nl_<set>_nest(msg, type, x)` |
+
+A record of an operation holds the attributes of its reply list. A record of
+a nested set holds each attribute of the set, other than `pad` and `unused`.
+Each field has the C name of its attribute:
+
+| Attribute                    | Field                                                           |
+| ---------------------------- | --------------------------------------------------------------- |
+| `u8` to `u32`, `s8` to `s32` | `u8` to `s32`; the enum type when `enum:` names an enum         |
+| `u64`, `s64`                 | `u64`, `s64`                                                    |
+| `uint`, `sint`               | `u64`, `s64`: 4 bytes on the wire when the value fits, else 8   |
+| `byte-order: big-endian`     | a host-order value; the put function changes the order          |
+| `flag`                       | `bool`                                                          |
+| `string`                     | `const char *`                                                  |
+| `binary`                     | `struct <family>_nl_binary { const void *data; u16 len; }`      |
+| `nest`                       | `const struct <family>_nl_<set> *`                              |
+| `multi-attr`                 | a list: `struct { int (*next)(void *ctx, T *out); void *ctx; }` |
+
+A put function returns 0, or the first error. A required pointer that is
+`NULL` gives `-EINVAL`. A put that does not fit gives `-EMSGSIZE`; the nest
+function then cancels its nest, and the message function cancels the
+message, so the buffer is as it was before the call.
+
+### Lists
+
+The generated code allocates no memory and holds no array of a list. For each
+item it calls the step function of the list: `next(ctx, &item)` fills the item
+and returns 1, returns 0 at the end of the list, or returns a negative error.
+The put function returns that error. A list with a `NULL` step gives
+`-EINVAL`; an empty list writes no attribute. The item of a list of nests is a
+record, and its lists are steps again:
+
+```c
+static int tally_tag_step(void *ctx, u32 *out)
+{
+	size_t *i = ctx;
+
+	if (*i == ARRAY_SIZE(tally_tags))
+		return 0;
+
+	*out = tally_tags[(*i)++];
+
+	return 1;
+}
+```
+
+The generated code waits on no lock: it calls only the attribute and message
+functions of the kernel and your step functions. A step function that takes
+a lock decides itself if the handler can sleep.
+
+### Required and optional fields
+
+The settings have the names and the paths of `netlinker-build`. Each attribute
+is required, unless a setting makes it optional:
+
+| Builder method                    | CLI flag                         | Effect                                                          |
+| --------------------------------- | -------------------------------- | --------------------------------------------------------------- |
+| `optional("<owner>.<attr>")`      | `--optional <owner>.<attr>`      | Optional in the record of the set or of the operation `<owner>` |
+| `optional_request("<op>.<attr>")` | `--optional-request <op>.<attr>` | Optional in requests only: no change to a reply                 |
+| `optional_reply("<op>.<attr>")`   | `--optional-reply <op>.<attr>`   | Optional in the reply record of the operation only              |
+| `one_of("<set>")`                 | `--one-of <set>`                 | The record of the set holds one attribute: a tagged union       |
+
+An optional pointer (a string, a binary or a nest) is absent when it is
+`NULL`. An optional scalar has a presence bit in `x->present`. A flag is
+absent when it is `false`, and a list is absent when it is empty, so neither
+can be optional. A `one_of` set needs each attribute optional. Its record has
+`enum <family>_nl_<set>_kind kind` (the variants start at 1) and an anonymous
+union; a kind that names no variant gives `-EINVAL`.
+
+### 64-bit values
+
+A `u64` or `s64` attribute uses `nla_put_u64_64bit` with the first `pad`
+attribute of its set, so that the value is aligned on a host that needs it. A
+set with a 64-bit attribute in a reply and no `pad` attribute is an error at
+generation.
+
+### Message functions
+
+With `reply_header("<path>")`, the family header includes the reply header
+after its own includes, and writes a message function for each reply after
+the family record:
+
+| Function                                  | Use it in  | Kernel functions                                                   |
+| ----------------------------------------- | ---------- | ------------------------------------------------------------------ |
+| `<family>_nl_<op>_do_reply(info, x)`      | a `doit`   | `genlmsg_new`, `genlmsg_put_reply`, `genlmsg_end`, `genlmsg_reply` |
+| `<family>_nl_<op>_dump_reply(skb, cb, x)` | a `dumpit` | `genlmsg_put` with `NLM_F_MULTI`, `genlmsg_end`, `genlmsg_cancel`  |
+| `<family>_nl_<op>_event(skb, cb[, x])`    | a `dumpit` | as the dump reply, with the command of the event                   |
+
+A do reply makes its message with `genlmsg_new(NLMSG_DEFAULT_SIZE,
+GFP_KERNEL)`, so the caller must be able to sleep: do not hold a spinlock
+when you call it. A reply that is larger than `NLMSG_DEFAULT_SIZE` gives
+`-EMSGSIZE`. A dump reply writes into the buffer of the dump and returns
+`-EMSGSIZE` when the buffer is full: your `dumpit` then returns `skb->len`
+and continues from that item at its next call. Without `reply_header`, the family header is as
+before.
+
+Before, a handler wrote each attribute:
+
+```c
+static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
+{
+	struct sk_buff *msg = genlmsg_new(NLMSG_DEFAULT_SIZE, GFP_KERNEL);
+	void *hdr;
+
+	if (!msg)
+		return -ENOMEM;
+
+	hdr = genlmsg_put_reply(msg, info, &tally_nl_family, 0, TALLY_CMD_GET);
+
+	if (!hdr || nla_put_u32(msg, TALLY_A_ID, 1) ||
+	    nla_put_string(msg, TALLY_A_NAME, "one")) {
+		nlmsg_free(msg);
+
+		return -EMSGSIZE;
+	}
+
+	genlmsg_end(msg, hdr);
+
+	return genlmsg_reply(msg, info);
+}
+```
+
+With the reply header, it fills the record:
+
+```c
+static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
+{
+	struct tally_nl_get_do_attrs x = { .id = 1, .name = "one" };
+
+	return tally_nl_get_do_reply(info, &x);
+}
+```
+
+### Kernel functions
+
+| Kernel function                                                | Since |
+| -------------------------------------------------------------- | ----- |
+| `nla_put`, `nla_put_u8`, `nla_put_u16`, `nla_put_u32`          | < 3.0 |
+| `nla_put_be16`, `nla_put_be32`, `cpu_to_be16`, `cpu_to_be32`   | < 3.0 |
+| `nla_put_flag`, `nla_put_string`                               | < 3.0 |
+| `nla_nest_start`, `nla_nest_end`, `nla_nest_cancel`            | < 3.0 |
+| `genlmsg_new`, `genlmsg_put`, `genlmsg_put_reply`              | < 3.0 |
+| `genlmsg_end`, `genlmsg_cancel`, `genlmsg_reply`, `nlmsg_free` | < 3.0 |
+| `NETLINK_CB(skb).portid`                                       | 3.7   |
+| `nla_put_u64_64bit`                                            | 4.7   |
+
+The reply header needs Linux 4.7 when a reply has a 64-bit attribute, else
+Linux 3.7. `uint` and `sint` do not use `nla_put_uint` (Linux 6.7): the put
+function writes 4 or 8 bytes with `nla_put_u32` or `nla_put`. From Linux 5.2,
+`nla_nest_start` sets `NLA_F_NESTED` on each nest; an older kernel writes the
+nest without that flag.
+
+The reply header refuses a reply with `sub-type`, a `multi-attr` flag, a nest
+with no `nested-attributes`, an operation with `notify` or `mcgrp`, and a
+family with no reply attributes. A record with no field, or a field named
+`present` or `kind` next to the presence bits or the kind, is an error too.
 
 ## User-space header (libnl3)
 
@@ -411,6 +584,7 @@ cargo install netlinker-c --features cli
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
+netlinker-c specs/tiny.yaml --reply tiny_nl_reply.h --optional get.name --family tiny_nl_family.h --reply-header tiny_nl_reply.h
 netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
 netlinker-c specs/tiny.yaml --user tiny.h --sized-read get-stats --sized-read get-routes
 netlinker-c --runtime netlinker.h
@@ -419,8 +593,9 @@ netlinker-c --runtime netlinker.h
 `--check` writes nothing; it prints every out-of-date file and exits `1` (other
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
-flags require `--family`, `--kernel-include-prefix` requires `--policy` or
-`--family`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
+flags and `--reply-header` require `--family`, `--optional`,
+`--optional-request`, `--optional-reply` and `--one-of` require `--reply`,
+`--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, and `--runtime` takes no spec.
 
 ## Running the tests
@@ -431,6 +606,10 @@ generates random specs and compiles every output with `clang` under `-std=c99`,
 `-std=gnu11`, and `-std=c23`.
 
 Runtime and user-header tests compile against stub headers on all platforms.
+The reply tests in `tests/put.rs` compile the reply and family headers
+against a user-space stand-in for the kernel functions in `tests/standin`,
+run a driver, and compare each message with the bytes of the `netlinker`
+encoder of the same spec.
 The ignored integration tests in `tests/linux.rs` link against real libnl3 (and
 one queries the running kernel for its generic netlink families), so they
 require Linux, libnl3, and `pkg-config`:
