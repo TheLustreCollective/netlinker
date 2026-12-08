@@ -203,7 +203,8 @@ Each `do` or `dump` request with attributes gets
 `<family>_nl_<op>_<mode>_size` gives the number of bytes that the put adds.
 Strings are `const char *`, binaries are pointer and length, `multi-attr` fields
 are pointer and count, and nests point to `struct <family>_nl_<set>_req`
-(written with `NLA_F_NESTED`).
+(written with `NLA_F_NESTED`). A request nest with no attribute goes out as its
+header alone.
 
 Each operation mode gets a wrapper function:
 

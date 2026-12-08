@@ -316,6 +316,38 @@ static void put_wide(const char *what, const struct batch_nl_put_do_req *req)
 	pair_close(&p);
 }
 
+static void put_show(const struct batch_nl_put_do_req *req)
+{
+	struct pair p;
+	struct netlinker_error e;
+	int err;
+
+	pair_open(&p);
+	send_ack(&p);
+
+	err = batch_nl_put_do(&p.s, FAMILY, req, &e);
+	printf("do: %d, error: %d\n", err, e.code);
+
+	show(&p);
+	pair_close(&p);
+}
+
+static void empty_nest(void)
+{
+	static const struct batch_nl_inner_req empty;
+	const struct batch_nl_put_do_req req = { .present.inner = 1, .inner = &empty };
+
+	put_show(&req);
+}
+
+static void empty_multi_nest(void)
+{
+	static const struct batch_nl_inner_req empty;
+	const struct batch_nl_put_do_req req = { .present.inners = 1, .inners = { &empty, 1 } };
+
+	put_show(&req);
+}
+
 static void wrap(void)
 {
 	static const unsigned char blob[1];
@@ -341,6 +373,8 @@ static const struct {
 	{ "at-bound", at_bound },
 	{ "above-bound", above_bound },
 	{ "wrap", wrap },
+	{ "empty-nest", empty_nest },
+	{ "empty-multi-nest", empty_multi_nest },
 };
 
 int main(int argc, char **argv)

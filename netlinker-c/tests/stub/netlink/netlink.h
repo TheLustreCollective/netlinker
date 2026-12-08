@@ -98,7 +98,7 @@ int nla_put_u32(struct nl_msg *msg, int attrtype, uint32_t value);
 int nla_put_flag(struct nl_msg *msg, int attrtype);
 int nla_put_string(struct nl_msg *msg, int attrtype, const char *str);
 struct nlattr *nla_nest_start(struct nl_msg *msg, int attrtype);
-int nla_nest_end(struct nl_msg *msg, struct nlattr *start);
+int nla_nest_end_keep_empty(struct nl_msg *msg, struct nlattr *start);
 
 int genl_connect(struct nl_sock *sk);
 int genl_ctrl_resolve(struct nl_sock *sk, const char *name);

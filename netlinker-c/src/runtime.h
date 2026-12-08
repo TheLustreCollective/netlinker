@@ -637,7 +637,7 @@ static inline struct nlattr *netlinker_nest(struct nl_msg *m, int type)
 
 static inline int netlinker_nest_end(struct nl_msg *m, struct nlattr *a)
 {
-	return nla_nest_end(m, a) < 0 ? -EMSGSIZE : 0;
+	return nla_nest_end_keep_empty(m, a) < 0 ? -EMSGSIZE : 0;
 }
 
 #endif /* NETLINKER_H */

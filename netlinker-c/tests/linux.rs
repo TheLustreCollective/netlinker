@@ -4,6 +4,9 @@ use std::{fs, path::PathBuf, process::Command};
 
 const GET: u8 = 1;
 const BEGIN: u8 = 2;
+const PUT: u8 = 2;
+const INNER: u16 = 8;
+const INNERS: u16 = 10;
 
 fn libnl() -> Vec<String> {
     let x = Command::new("pkg-config")
@@ -444,9 +447,36 @@ fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
 
     let bytes = header(5, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
 
-    let hex = bytes.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    assert_eq!(
+        request("small"),
+        format!("do: 0, error: 0\n{}\n", hex(&bytes))
+    );
+}
 
-    assert_eq!(request("small"), format!("do: 0, error: 0\n{hex}\n"));
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn empty_nest(kind: u16) -> String {
+    let mut body = vec![PUT, 1, 0, 0];
+
+    netlinker::Nest::begin(&mut body, kind)
+        .end(&mut body)
+        .expect("an empty nest");
+
+    format!("do: 0, error: 0\n{}\n", hex(&header(5, 0, &body)))
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn an_empty_request_nest_goes_out_as_its_header_alone() {
+    assert_eq!(request("empty-nest"), empty_nest(INNER));
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn an_empty_item_of_a_multi_nest_goes_out_as_its_header_alone() {
+    assert_eq!(request("empty-multi-nest"), empty_nest(INNERS));
 }
 
 #[test]
