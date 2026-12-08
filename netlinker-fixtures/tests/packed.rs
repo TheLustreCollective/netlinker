@@ -194,3 +194,45 @@ async fn a_capture_of_a_packed_dump_replays_its_records() {
 
     assert_eq!(ends(xs), (50, Some("p0".into()), Some("p49".into())));
 }
+
+fn refused<T>(x: Result<T, Error>) -> Option<String> {
+    x.err().map(|e| e.to_string())
+}
+
+fn oversize() -> String {
+    "x".repeat(usize::from(u16::MAX))
+}
+
+#[test]
+fn a_reply_with_a_record_that_does_not_encode_is_refused() {
+    let long = oversize();
+
+    assert_eq!(
+        refused(Replay::default().reply(&peer(&long))),
+        Some("link.peer: length 65540 does not fit in 16 bits".into())
+    );
+}
+
+#[test]
+fn a_packed_dump_with_a_record_that_does_not_encode_is_refused() {
+    let long = oversize();
+
+    assert_eq!(
+        refused(Replay::default().dump_packed(&[peer(&long)], 4096)),
+        Some("link.peer: length 65540 does not fit in 16 bits".into())
+    );
+}
+
+#[tokio::test]
+async fn a_dump_end_with_a_message_above_its_attribute_size_is_refused() {
+    let mut kernel = Replay::default();
+
+    kernel
+        .dump_error(&[] as &[&[PeerDump<'_>]], 1, Some(&oversize()))
+        .expect("records that encode");
+
+    assert_eq!(
+        refused(kernel.send(&generic(GADGET, REQUEST | DUMP, 1, &[])).await),
+        Some("extended ack.msg: length 65540 does not fit in 16 bits".into())
+    );
+}
