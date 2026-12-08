@@ -2,6 +2,20 @@ pub enum Nlctrl {}
 impl ::netlinker::Family for Nlctrl {
     const NAME: &'static str = "nlctrl";
     const VERSION: u8 = 2;
+    const OPERATIONS: &'static [::netlinker::Operation] = &[
+        ::netlinker::Operation {
+            name: "getfamily",
+            command: 3,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "getfamily",
+            command: 3,
+            kind: ::netlinker::OperationKind::Dump,
+            permission: ::netlinker::Permission::None,
+        },
+    ];
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Getfamily<'a> {

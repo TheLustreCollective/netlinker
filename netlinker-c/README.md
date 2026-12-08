@@ -178,7 +178,13 @@ checked.
 The user header targets programs using libnl3 3.5 or newer. It includes the
 libnl3 headers, the uAPI header, and the runtime header (configured with
 `runtime_header("<path>")`, default `netlinker.h`). All generated identifiers
-start with `<family>_nl_`.
+start with `<family>_nl_`, except the name functions of the enums.
+
+For each enum definition, the user header has
+`static inline const char *<family>_<enum>_str(enum <family>_<enum> x)`: the
+tag of the enum in the uAPI header, then `_str`. It gives the entry name as the
+spec writes it, or `NULL` for a value with no entry. Of two entries with the
+same value, it gives the first. A flags definition gets no such function.
 
 For every reply attribute set (and anything it nests), the generator emits
 `struct <family>_nl_<set>` and `<family>_nl_<set>_parse`:

@@ -1,0 +1,110 @@
+---
+source: netlinker-c/tests/user.rs
+expression: "configure().generate(&source, Output::User).unwrap()"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/names.yaml by netlinker-c. Do not edit. */
+
+#ifndef _NAMES_NL_USER_H
+#define _NAMES_NL_USER_H
+
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <linux/netlink.h>
+#include <netlink/attr.h>
+#include <netlink/msg.h>
+
+#include <linux/names.h>
+#include <netlinker.h>
+
+static inline const char *names_link_state_str(enum names_link_state x)
+{
+	switch (x) {
+	case NAMES_LINK_STATE_UP:
+		return "up";
+	case NAMES_LINK_STATE_GOING_DOWN:
+		return "going-down";
+	case NAMES_LINK_STATE_DORMANT:
+		return "dormant";
+	default:
+		return NULL;
+	}
+}
+
+static inline const char *names_lone_str(enum names_lone x)
+{
+	switch (x) {
+	case NAMES_LONE_ONLY:
+		return "only";
+	default:
+		return NULL;
+	}
+}
+
+struct names_nl_item {
+	struct {
+		unsigned int state : 1;
+	} present;
+	uint8_t state;
+};
+
+static inline int names_nl_item_attr(const struct nlattr *a, int rest, void *arg)
+{
+	struct names_nl_item *x = arg;
+
+	(void)rest;
+
+	switch (nla_type(a)) {
+	case NAMES_A_ITEM_STATE:
+		x->present.state = 1;
+
+		return netlinker_fixed(a, &x->state, sizeof(x->state)) < 0 ? -EPROTO : 0;
+	default:
+		return -EPROTO;
+	}
+}
+
+static inline int names_nl_item_parse(const struct nlmsghdr *h, struct names_nl_item *x)
+{
+	memset(x, 0, sizeof(*x));
+
+	return netlinker_parse(h, names_nl_item_attr, x);
+}
+
+static inline int names_nl_item_parse_nest(const struct nlattr *nest, struct names_nl_item *x)
+{
+	memset(x, 0, sizeof(*x));
+
+	return netlinker_parse_nest(nest, names_nl_item_attr, x);
+}
+
+typedef int names_nl_get_fn(const struct names_nl_item *x, void *arg);
+
+struct names_nl_get_call {
+	names_nl_get_fn *fn;
+	void *arg;
+};
+
+static inline int names_nl_get_each(struct nlmsghdr *h, void *arg)
+{
+	const struct names_nl_get_call *call = arg;
+	struct names_nl_item x;
+
+	if (names_nl_item_parse(h, &x) < 0)
+		return -EPROTO;
+
+	return call->fn(&x, call->arg);
+}
+
+static inline int names_nl_get_do(struct netlinker_sock *s, int family, names_nl_get_fn *fn, void *arg, struct netlinker_error *e)
+{
+	struct names_nl_get_call call = { fn, arg };
+	struct nl_msg *m = netlinker_message(family, NAMES_CMD_GET, NAMES_FAMILY_VERSION, 0);
+
+	return netlinker_request(s, m, names_nl_get_each, &call, e);
+}
+
+#endif /* _NAMES_NL_USER_H */

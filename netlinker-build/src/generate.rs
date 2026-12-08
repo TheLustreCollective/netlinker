@@ -1,6 +1,7 @@
 mod client;
 mod encode;
 mod enums;
+mod family;
 mod names;
 mod record;
 mod request;
@@ -20,7 +21,7 @@ use crate::{
     resolve::{Kind, Op, Resolved, Set},
     spec::{Extension, Message, Operation, Spec},
 };
-use proc_macro2::{Ident, Literal, TokenStream};
+use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
 pub(crate) struct Settings<'b> {
@@ -119,14 +120,6 @@ fn command<X: Extension>(family: &Resolved<'_, X>, op: &Op<'_, X>) -> Result<u8,
     }
 
     byte(spec, op.request)
-}
-
-fn events<X: Extension>(family: &Resolved<'_, X>) -> Result<Vec<u8>, Error> {
-    family
-        .operations()
-        .filter(|x| x.kind() == Kind::Event)
-        .map(|x| byte(x.spec, x.reply))
-        .collect()
 }
 
 struct Context<'r, 's, X: Extension> {
@@ -292,15 +285,7 @@ pub(crate) fn generate<X: Extension>(
         .unzip();
 
     let marker = rules.family().map_or_else(|| pascal(&spec.name), Ok)?;
-    let name = &spec.name;
-    let version = Literal::u8_unsuffixed(spec.version.unwrap_or(1));
-    let events = events(&family)?;
-
-    let events = (!events.is_empty()).then(|| {
-        let events = events.iter().copied().map(Literal::u8_unsuffixed);
-
-        quote!(const EVENTS: &'static [u8] = &[#(#events),*];)
-    });
+    let impl_family = family::emit(&family, &marker)?;
     let client = settings.client.then(|| format_ident!("{marker}Client"));
 
     let methods = client
@@ -326,11 +311,7 @@ pub(crate) fn generate<X: Extension>(
     let file = quote! {
         #vis enum #marker {}
 
-        impl ::netlinker::Family for #marker {
-            const NAME: &'static str = #name;
-            const VERSION: u8 = #version;
-            #events
-        }
+        #impl_family
 
         #(#enums)*
         #records
@@ -855,6 +836,7 @@ operations:
             [
                 "pub(crate) enum Sample {}",
                 "pub(crate) enum Hue {",
+                "pub(crate) const fn name(self) -> &'static str {",
                 "pub(crate) struct Inner {",
                 "pub(crate) x: Hue,",
                 "pub(crate) struct Get {",

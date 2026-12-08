@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+name: names
+doc: A family whose enums have a sparse entry, two entries with one value, and one entry only.
+protocol: genetlink
+definitions:
+  - name: link-state
+    type: enum
+    entries: [ up, { name: going-down, value: 7 }, { name: down, value: 7 }, dormant ]
+  - { name: lone, type: enum, entries: [ only ] }
+  - { name: perm, type: flags, entries: [ read, write ] }
+attribute-sets:
+  - name: item
+    attributes:
+      - { name: state, type: u8, enum: link-state }
+operations:
+  list:
+    - name: get
+      doc: Get one item.
+      attribute-set: item
+      do:
+        reply:
+          attributes: [ state ]
