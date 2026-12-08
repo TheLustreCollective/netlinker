@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+name: lists
+doc: A family that the pushed list tests use.
+protocol: genetlink
+attribute-sets:
+  - name: item
+    attributes:
+      - { name: tag, type: u32, multi-attr: true }
+      - { name: label, type: string, multi-attr: true }
+      - { name: owner, type: nest, nested-attributes: owner, multi-attr: true }
+      - { name: shelf, type: nest, nested-attributes: shelf, multi-attr: true }
+  - name: owner
+    attributes:
+      - { name: uid, type: u32 }
+  - name: shelf
+    attributes:
+      - { name: row, type: u16 }
+      - { name: slot, type: u32, multi-attr: true }
+operations:
+  list:
+    - name: walk
+      doc: Dump each item.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ tag, label, owner, shelf ]

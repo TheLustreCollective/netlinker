@@ -1,0 +1,223 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "lists(&configure().push(\"walk.tag\"))"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/lists.yaml by netlinker-c. Do not edit. */
+
+#ifndef _LISTS_NL_REPLY_H
+#define _LISTS_NL_REPLY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/lists.h>
+
+struct lists_nl_owner {
+	u32 uid;
+};
+
+static inline int lists_nl_owner_put(struct sk_buff *msg, const struct lists_nl_owner *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, LISTS_A_OWNER_UID, x->uid);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int lists_nl_owner_nest(struct sk_buff *msg, int type, const struct lists_nl_owner *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = lists_nl_owner_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct lists_nl_shelf {
+	u16 row;
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} slot;
+};
+
+static inline int lists_nl_shelf_put(struct sk_buff *msg, const struct lists_nl_shelf *x)
+{
+	int err;
+
+	err = nla_put_u16(msg, LISTS_A_SHELF_ROW, x->row);
+
+	if (err < 0)
+		return err;
+
+	if (!x->slot.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->slot.next(x->slot.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, LISTS_A_SHELF_SLOT, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int lists_nl_shelf_nest(struct sk_buff *msg, int type, const struct lists_nl_shelf *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = lists_nl_shelf_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct lists_nl_walk_attrs {
+	struct {
+		int (*each)(void *ctx, int (*put)(void *to, const u32 *item), void *to);
+		void *ctx;
+	} tag;
+	struct {
+		int (*next)(void *ctx, const char **out);
+		void *ctx;
+	} label;
+	struct {
+		int (*next)(void *ctx, struct lists_nl_owner *out);
+		void *ctx;
+	} owner;
+	struct {
+		int (*next)(void *ctx, struct lists_nl_shelf *out);
+		void *ctx;
+	} shelf;
+};
+
+static inline int lists_nl_walk_attrs_tag_push(void *to, const u32 *item)
+{
+	struct sk_buff *msg = to;
+
+	return nla_put_u32(msg, LISTS_A_ITEM_TAG, *item);
+}
+
+static inline int lists_nl_walk_attrs_put(struct sk_buff *msg, const struct lists_nl_walk_attrs *x)
+{
+	int err;
+
+	if (!x->tag.each)
+		return -EINVAL;
+
+	err = x->tag.each(x->tag.ctx, lists_nl_walk_attrs_tag_push, msg);
+
+	if (err < 0)
+		return err;
+
+	if (!x->label.next)
+		return -EINVAL;
+
+	for (;;) {
+		const char *item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->label.next(x->label.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = item ? nla_put_string(msg, LISTS_A_ITEM_LABEL, item) : -EINVAL;
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->owner.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct lists_nl_owner item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->owner.next(x->owner.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = lists_nl_owner_nest(msg, LISTS_A_ITEM_OWNER, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->shelf.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct lists_nl_shelf item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->shelf.next(x->shelf.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = lists_nl_shelf_nest(msg, LISTS_A_ITEM_SHELF, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+#endif /* _LISTS_NL_REPLY_H */

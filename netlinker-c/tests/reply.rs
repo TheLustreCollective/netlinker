@@ -5,6 +5,11 @@ use netlinker_c::{Builder, Output, configure};
 use test_case::test_case;
 
 const STOCK: &str = include_str!("reply/stock.yaml");
+const LISTS: &str = include_str!("reply/lists.yaml");
+
+fn lists(builder: &Builder) -> String {
+    spec::generate(builder, "tests/reply/lists.yaml", LISTS, Output::Reply).expect("a header")
+}
 
 fn stock() -> Builder {
     [
@@ -34,6 +39,39 @@ fn the_family_header_with_a_reply_header() {
     assert_snapshot!(
         spec::generate(&stock(), "tests/reply/stock.yaml", STOCK, Output::Family)
             .expect("a header")
+    );
+}
+
+#[test]
+fn a_pushed_scalar_list() {
+    assert_snapshot!(lists(&configure().push("walk.tag")));
+}
+
+#[test]
+fn a_pushed_string_list() {
+    assert_snapshot!(lists(&configure().push("walk.label")));
+}
+
+#[test]
+fn a_pushed_nest_list() {
+    assert_snapshot!(lists(&configure().push("walk.owner")));
+}
+
+#[test]
+fn a_pushed_list_in_the_item_of_a_pulled_nest_list() {
+    assert_snapshot!(lists(&configure().push("shelf.slot")));
+}
+
+#[test]
+fn a_pulled_list_in_the_item_of_a_pushed_nest_list() {
+    assert_snapshot!(lists(&configure().push("item.shelf")));
+}
+
+#[test]
+fn a_push_path_given_twice_is_a_push_path_given_once() {
+    assert_eq!(
+        lists(&configure().push("walk.tag").push("walk.tag")),
+        lists(&configure().push("walk.tag"))
     );
 }
 
@@ -74,6 +112,10 @@ operations:
 ";
 
 const REPLY: &str = "do: { reply: { attributes: [ id, name, owner ] } }";
+const TAG: (&str, &str) = (
+    "      - { name: size, type: u64 }\n",
+    "      - { name: size, type: u64 }\n      - { name: tag, type: u32, multi-attr: true }\n",
+);
 const LIST: &str = "id, name, owner ]";
 
 #[test_case(configure().one_of("owner"), &[], "attribute `owner.uid`: one_of on an attribute that is not optional is not supported" ; "one_of on a set with a required attribute")]
@@ -94,6 +136,11 @@ const LIST: &str = "id, name, owner ]";
 #[test_case(configure(), &[("name: owner\n", "name: get-attrs\n"), ("nested-attributes: owner", "nested-attributes: get-attrs")], "attribute set `get-attrs` and operation `get` give the same C name `tiny_nl_get_attrs`" ; "a set record with the name of a reply record")]
 #[test_case(configure().optional("get.id").optional("get.present"), &[(LIST, "id, present ]"), ("name: name, type: string", "name: present, type: u32")], "the presence bits of attribute set `tiny` and attribute `tiny.present` give the same C name `present`" ; "an attribute named present")]
 #[test_case(configure().optional("owner.uid").optional("owner.kind").one_of("owner"), &[("name: gid", "name: kind")], "the variant kind of attribute set `owner` and attribute `owner.kind` give the same C name `kind`" ; "an attribute named kind in a one_of set")]
+#[test_case(configure().push("get.nope"), &[], "setting `get.nope`: no attribute `nope`" ; "a push path that names no attribute")]
+#[test_case(configure().push("get"), &[], "setting `get`: this setting needs a `<set|op>.<attribute>` path" ; "a push path with no attribute")]
+#[test_case(configure().push("get.id"), &[], "setting `get.id`: push needs a `multi-attr` attribute of a reply" ; "a push of an attribute that is not multi-attr")]
+#[test_case(configure().push("get.tag"), &[TAG], "setting `get.tag`: push needs a `multi-attr` attribute of a reply" ; "a push of an operation attribute that is not in the reply")]
+#[test_case(configure().push("tiny.tag"), &[TAG], "setting `tiny.tag`: push needs a `multi-attr` attribute of a reply" ; "a push of a set attribute that is not in a reply")]
 fn a_reply_header_that_cannot_be_made_names_the_place(
     builder: Builder,
     edits: &[(&str, &str)],
