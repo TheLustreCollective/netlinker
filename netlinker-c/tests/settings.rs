@@ -41,6 +41,7 @@ fn each_setter_of_the_builder_has_a_key() {
     let keys: BTreeSet<String> = keys::<Records>()
         .into_iter()
         .chain(keys::<C>())
+        .flatten()
         .filter(|x| x != "outputs")
         .collect();
 

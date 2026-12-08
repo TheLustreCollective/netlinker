@@ -8,20 +8,23 @@ use std::collections::BTreeSet;
 #[derive(Debug)]
 enum Stop {
     Fields(&'static [&'static str]),
-    Other(String),
+    Other,
 }
 
 impl core::fmt::Display for Stop {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Fields(x) => write!(f, "the keys {x:?}"),
+            Self::Other => f.write_str("not a struct"),
+        }
     }
 }
 
 impl std::error::Error for Stop {}
 
 impl de::Error for Stop {
-    fn custom<T: core::fmt::Display>(x: T) -> Self {
-        Self::Other(x.to_string())
+    fn custom<T: core::fmt::Display>(_: T) -> Self {
+        Self::Other
     }
 }
 
@@ -31,7 +34,7 @@ impl<'de> Deserializer<'de> for Fields {
     type Error = Stop;
 
     fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Stop> {
-        Err(Stop::Other("not a struct".to_owned()))
+        Err(Stop::Other)
     }
 
     fn deserialize_struct<V: Visitor<'de>>(
@@ -50,11 +53,10 @@ impl<'de> Deserializer<'de> for Fields {
     }
 }
 
-pub fn keys<'de, T: Deserialize<'de>>() -> BTreeSet<String> {
+pub fn keys<'de, T: Deserialize<'de>>() -> Option<BTreeSet<String>> {
     match T::deserialize(Fields) {
-        Err(Stop::Fields(x)) => x.iter().map(|x| (*x).to_owned()).collect(),
-        Err(Stop::Other(x)) => panic!("{} is not a struct: {x}", core::any::type_name::<T>()),
-        Ok(_) => panic!("{} reads no key", core::any::type_name::<T>()),
+        Err(Stop::Fields(x)) => Some(x.iter().map(|x| (*x).to_owned()).collect()),
+        Err(Stop::Other) | Ok(_) => None,
     }
 }
 

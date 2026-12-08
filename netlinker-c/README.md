@@ -638,8 +638,8 @@ freshness test).
 `from_settings(file)` reads a [settings file](#settings-file) and gives the
 configured builder with its outputs: `write(root)` writes each output below
 `root`, and `check(root)` gives each output that differs from its file.
-`Builder::settings(&records, &c)` applies the `records` and `c` sections of a
-file to a builder.
+`configure_with(&records, &c)` gives a builder with the `records` and `c`
+sections of a file.
 
 ## CLI
 

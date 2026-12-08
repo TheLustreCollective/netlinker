@@ -1,6 +1,6 @@
 use clap::{ArgGroup, Parser};
 use netlinker_build::settings::{C, Outputs, Records};
-use netlinker_c::{Difference, Error, Output, Source, configure, from_settings};
+use netlinker_c::{Difference, Error, Output, Source, configure_with, from_settings};
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -207,7 +207,7 @@ fn settings(file: &Path, root: &Path, check: bool) -> Result<bool, Error> {
 fn flags(args: &Args) -> Result<bool, Error> {
     let source = args.spec.as_ref().map(Source::read).transpose()?;
     let (records, c) = sections(args);
-    let builder = configure().settings(&records, &c);
+    let builder = configure_with(&records, &c);
 
     let outputs = source.iter().flat_map(|source| {
         [
@@ -275,11 +275,12 @@ mod tests {
             .filter(|x| !["settings", "root", "check"].contains(&x.as_str()))
             .collect();
 
-        let keys: BTreeSet<String> = ["spec".to_owned()]
+        let keys: BTreeSet<String> = keys::<Records>()
             .into_iter()
-            .chain(keys::<Records>())
             .chain(keys::<C>())
             .chain(keys::<Outputs>())
+            .flatten()
+            .chain(["spec".to_owned()])
             .filter(|x| x != "outputs")
             .collect();
 

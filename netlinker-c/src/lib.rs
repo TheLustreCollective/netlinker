@@ -21,6 +21,6 @@ pub use crate::{
     builder::{Builder, Difference, Output, compare, configure},
     error::Error,
     family::Mode,
-    settings::{Configured, from_settings},
+    settings::{Configured, configure_with, from_settings},
     source::Source,
 };

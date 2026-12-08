@@ -126,14 +126,14 @@ impl File {
     }
 
     fn builder(&self) -> Builder {
-        let records: [(&Vec<String>, Record); 4] = [
+        let records: &[(&Vec<String>, Record)] = &[
             (&self.records.optional, |b, x| b.optional(x)),
             (&self.records.optional_request, |b, x| b.optional_request(x)),
             (&self.records.optional_reply, |b, x| b.optional_reply(x)),
             (&self.records.one_of, |b, x| b.one_of(x)),
         ];
 
-        let rules: [(&OrderMap<String, String>, Rule); 5] = [
+        let rules: &[(&OrderMap<String, String>, Rule)] = &[
             (&self.rust.rename, |b, path, x| b.rename(path, x)),
             (&self.rust.field_type, |b, path, x| b.field_type(path, x)),
             (&self.rust.type_attribute, |b, path, x| {
@@ -146,13 +146,13 @@ impl File {
         ];
 
         let builder = records
-            .into_iter()
-            .flat_map(|(xs, set)| xs.iter().map(move |x| (x, set)))
+            .iter()
+            .flat_map(|&(xs, set)| xs.iter().map(move |x| (x, set)))
             .fold(configure(), |b, (x, set)| set(b, x));
 
         let builder = rules
-            .into_iter()
-            .flat_map(|(xs, set)| xs.iter().map(move |(path, x)| (path, x, set)))
+            .iter()
+            .flat_map(|&(xs, set)| xs.iter().map(move |(path, x)| (path, x, set)))
             .fold(builder, |b, (path, x, set)| set(b, path, x));
 
         let builder = self
@@ -230,6 +230,7 @@ mod tests {
         let found: BTreeSet<String> = keys::<Rust>()
             .into_iter()
             .chain(keys::<Records>())
+            .flatten()
             .collect();
 
         assert_eq!(found, expected);
