@@ -66,3 +66,20 @@ impl fmt::Display for Place {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+    use crate::family::Mode;
+    use test_case::test_case;
+
+    #[test_case(Place::Call(Mode::Dump, "get".to_owned()), "the `dump` call of operation `get`"; "a call")]
+    #[test_case(Place::UapiGuard("tiny.h".to_owned()), "the include guard of `tiny.h`"; "the uapi guard")]
+    #[test_case(Place::PolicyGuard, "the include guard of the policy header"; "the policy guard")]
+    #[test_case(Place::FamilyGuard, "the include guard of the family header"; "the family guard")]
+    #[test_case(Place::UserGuard, "the include guard of the user header"; "the user guard")]
+    #[test_case(Place::ReplyGuard, "the include guard of the reply header"; "the reply guard")]
+    fn a_place_names_itself(place: Place, text: &str) {
+        assert_eq!(place.to_string(), text);
+    }
+}
