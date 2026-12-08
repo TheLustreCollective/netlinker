@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+name: batch
+doc: A family whose requests name a list of targets.
+protocol: genetlink
+attribute-sets:
+  - name: target
+    doc: The targets of a request.
+    attributes:
+      - { name: name, type: string, multi-attr: true }
+      - { name: id, type: u32 }
+operations:
+  list:
+    - name: get
+      doc: Get each named target, or dump each named target.
+      attribute-set: target
+      do:
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id ]
+      dump:
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id ]

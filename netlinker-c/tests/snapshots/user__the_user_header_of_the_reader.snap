@@ -547,8 +547,9 @@ static inline int reader_nl_get_do(struct netlinker_sock *s, int family, const s
 	struct reader_nl_get_call call = { fn, arg };
 	struct nl_msg *m = netlinker_message(family, READER_CMD_GET, READER_FAMILY_VERSION, 0);
 
-	if (m && reader_nl_get_do_put(m, req) < 0)
-		return netlinker_drop(m, e);
+	while (m && reader_nl_get_do_put(m, req) < 0)
+		if (netlinker_grow(&m) < 0)
+			return netlinker_drop(m, e);
 
 	return netlinker_request(s, m, reader_nl_get_each, &call, e);
 }
@@ -558,8 +559,9 @@ static inline int reader_nl_get_dump(struct netlinker_sock *s, int family, const
 	struct reader_nl_get_call call = { fn, arg };
 	struct nl_msg *m = netlinker_message(family, READER_CMD_GET, READER_FAMILY_VERSION, NLM_F_DUMP);
 
-	if (m && reader_nl_get_dump_put(m, req) < 0)
-		return netlinker_drop(m, e);
+	while (m && reader_nl_get_dump_put(m, req) < 0)
+		if (netlinker_grow(&m) < 0)
+			return netlinker_drop(m, e);
 
 	return netlinker_request(s, m, reader_nl_get_each, &call, e);
 }
@@ -568,8 +570,9 @@ static inline int reader_nl_set_do(struct netlinker_sock *s, int family, const s
 {
 	struct nl_msg *m = netlinker_message(family, READER_CMD_SET, READER_FAMILY_VERSION, 0);
 
-	if (m && reader_nl_set_do_put(m, req) < 0)
-		return netlinker_drop(m, e);
+	while (m && reader_nl_set_do_put(m, req) < 0)
+		if (netlinker_grow(&m) < 0)
+			return netlinker_drop(m, e);
 
 	return netlinker_request(s, m, NULL, NULL, e);
 }

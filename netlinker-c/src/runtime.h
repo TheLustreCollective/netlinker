@@ -29,6 +29,8 @@
 
 #define NETLINKER_TEXT 256
 
+#define NETLINKER_REQUEST 32768
+
 #ifndef NETLINKER_BUFFER
 #define NETLINKER_BUFFER 32768
 #endif
@@ -182,11 +184,9 @@ static inline int netlinker_family(struct netlinker_sock *s, const char *name)
 	return id;
 }
 
-static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint8_t version,
-					       int flags)
+static inline struct nl_msg *netlinker_head(struct nl_msg *msg, int family, uint8_t command,
+					    uint8_t version, int flags)
 {
-	struct nl_msg *msg = nlmsg_alloc();
-
 	if (msg && !genlmsg_put(msg, NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, command, version)) {
 		nlmsg_free(msg);
 
@@ -194,6 +194,33 @@ static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint
 	}
 
 	return msg;
+}
+
+static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint8_t version,
+					       int flags)
+{
+	return netlinker_head(nlmsg_alloc(), family, command, version, flags);
+}
+
+static inline int netlinker_grow(struct nl_msg **m)
+{
+	const struct nlmsghdr *h = nlmsg_hdr(*m);
+	const struct genlmsghdr *g = nlmsg_data(h);
+	size_t size = nlmsg_get_max_size(*m);
+	struct nl_msg *n;
+
+	if (size >= NETLINKER_REQUEST)
+		return -EMSGSIZE;
+
+	size = size < NETLINKER_REQUEST / 2 ? size * 2 : NETLINKER_REQUEST;
+	n = netlinker_head(nlmsg_alloc_size(size), h->nlmsg_type, g->cmd, g->version,
+			   h->nlmsg_flags);
+
+	nlmsg_free(*m);
+
+	*m = n;
+
+	return 0;
 }
 
 static inline void netlinker_text(struct netlinker_error *e, const struct nlattr *a)

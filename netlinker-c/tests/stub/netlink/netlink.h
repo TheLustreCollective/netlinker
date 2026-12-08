@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include <linux/netlink.h>
@@ -74,6 +75,8 @@ int nl_send_auto(struct nl_sock *sk, struct nl_msg *msg);
 int nl_recvmsgs_report(struct nl_sock *sk, struct nl_cb *cb);
 
 struct nl_msg *nlmsg_alloc(void);
+struct nl_msg *nlmsg_alloc_size(size_t max);
+size_t nlmsg_get_max_size(struct nl_msg *msg);
 void nlmsg_free(struct nl_msg *msg);
 struct nlmsghdr *nlmsg_hdr(struct nl_msg *n);
 struct nlmsghdr *nlmsg_put(struct nl_msg *n, uint32_t pid, uint32_t seq, int type, int payload,

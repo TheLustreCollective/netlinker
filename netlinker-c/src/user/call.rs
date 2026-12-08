@@ -119,8 +119,9 @@ impl Call {
                 struct nl_msg *m = netlinker_message(family, $(&self.command), $(&self.version), $flags);
 
                 $(if let Some((_, put)) = &x.request {
-                    if (m && $put(m, req) < 0)
-                        return netlinker_drop(m, e);
+                    while (m && $put(m, req) < 0)
+                        if (netlinker_grow(&m) < 0)
+                            return netlinker_drop(m, e);
                     $['\n']
                 })
                 return $request(s, m, $target, e);

@@ -121,8 +121,9 @@ static inline int watch_nl_get_do(struct netlinker_sock *s, int family, const st
 	struct watch_nl_get_call call = { fn, arg };
 	struct nl_msg *m = netlinker_message(family, WATCH_CMD_GET, WATCH_FAMILY_VERSION, 0);
 
-	if (m && watch_nl_get_do_put(m, req) < 0)
-		return netlinker_drop(m, e);
+	while (m && watch_nl_get_do_put(m, req) < 0)
+		if (netlinker_grow(&m) < 0)
+			return netlinker_drop(m, e);
 
 	return netlinker_request(s, m, watch_nl_get_each, &call, e);
 }

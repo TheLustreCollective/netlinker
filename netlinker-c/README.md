@@ -285,6 +285,11 @@ acks are enabled, libnl3's sequence and port checks stay on, and it only uses
 APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
 (`pkg-config --libs libnl-genl-3.0`).
 
+Each call puts its request in a message of one page. When the request does not
+fit, the call puts it again in a message of twice the size, up to
+`NETLINKER_REQUEST` (32768 bytes, the send buffer that libnl3 gives a socket by
+default); a larger request ends the call with `-EMSGSIZE`.
+
 The reader reads each datagram one time. `netlinker_open` turns off the
 look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
 receive buffer of `NETLINKER_BUFFER` bytes with `nl_socket_set_msg_buf_size`.
