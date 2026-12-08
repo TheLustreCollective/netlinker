@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "libc",
  "netlink-sys",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-bench"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "clap",
  "hotpath",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-build"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "insta",
  "netlinker-fixtures",
@@ -616,7 +616,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-c"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "clap",
  "genco",
@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-examples"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "netlinker",
  "netlinker-build",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-fixtures"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "libc",
  "netlink-sys",
