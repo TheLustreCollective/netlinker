@@ -109,6 +109,11 @@ This form needs Linux 5.8 or later. A side that the spec does not give is the
 limit of the type in the record, because the kernel reads both members. Length
 checks take integer literals or constant names and must fit `0..=32767`.
 
+A request attribute that names an `enum` with `enum:` gets the range of its
+entries, and one that names `flags` (or sets `enum-as-flags`) gets their mask; a
+bound in `checks` comes before the derived one. An enum with a gap between its
+values needs `min` or `max` in `checks` on a request attribute.
+
 ## Kernel family header
 
 The family header includes everything from the policy header, followed by a
