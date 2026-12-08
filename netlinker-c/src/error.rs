@@ -41,6 +41,10 @@ pub enum Error {
     },
     #[error("{place}: the check `{check}` does not apply to this attribute type")]
     Check { place: String, check: &'static str },
+    #[error(
+        "{place}: the enum `{definition}` has a gap between its values, so its range does not make a policy; give the request attribute `checks` with `min` or `max`"
+    )]
+    Gap { place: String, definition: String },
     #[error("attribute set `{set}` nests itself")]
     Cycle { set: String },
     #[error("{first} and {second} give the same C name `{name}`")]

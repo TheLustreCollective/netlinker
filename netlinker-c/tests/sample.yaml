@@ -32,7 +32,7 @@ attribute-sets:
       - { name: blob, type: binary, checks: { max-len: limit } }
       - { name: uint, type: uint, checks: { max: 100 } }
       - { name: sint, type: sint, checks: { min: -5, max: 5 } }
-      - { name: mode, type: u8, enum: mode }
+      - { name: mode, type: u8, enum: mode, checks: { max: 10 } }
       - { name: port, type: u16, byte-order: big-endian }
       - { name: id, type: u32, checks: { min: 1 } }
       - { name: bytes, type: u64, doc: The bytes that the device moved. }

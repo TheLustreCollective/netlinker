@@ -11,7 +11,7 @@ use crate::{
     text::{Ident, Include, Names},
     uapi,
 };
-pub(crate) use entry::entry;
+pub(crate) use entry::{Side, entry};
 use genco::{lang::c, prelude::*};
 use limit::Limit;
 use netlinker_build::{
@@ -208,7 +208,7 @@ fn policy<'s>(
     let mut entries = vec![];
 
     for a in attributes {
-        if let Some(rule) = entry(x, set, a)? {
+        if let Some(rule) = entry(x, set, a, Side::Request)? {
             entries.push((prefix.name(place(a), &a.spec.name)?, rule));
         }
     }

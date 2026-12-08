@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    family::{Bounds, Family, first_present, flags, unsupported, upper},
+    family::{Bounds, Family, first_present, flags, unsupported, upper, values},
     nest::Shape,
     place::Place,
     policy::{
@@ -10,11 +10,34 @@ use crate::{
         nla::{Nla, scalar},
     },
     text::Ident,
+    uapi,
 };
 use netlinker_build::{
     resolve::{Attr, Set},
-    spec::{AttrSet, AttrType, Checks, DefinitionType, Literal, Strict},
+    spec::{AttrSet, AttrType, Checks, Definition, DefinitionType, Entry, Literal, Strict},
 };
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Side {
+    Request,
+    Reply,
+}
+
+enum Mask<'a> {
+    Named(&'a str),
+    Definition(&'a Definition),
+}
+
+enum Derived<'a> {
+    Nothing,
+    Mask(&'a Definition),
+    Range {
+        min: Option<(i128, Bound)>,
+        max: (i128, Bound),
+    },
+    Gap(&'a str),
+}
 
 const UNSIGNED: Bounds = Bounds {
     min: 0,
@@ -28,12 +51,13 @@ const SHORT: Bounds = Bounds {
 
 struct Check<'a> {
     family: &'a Family<'a>,
+    side: Side,
     set: &'a AttrSet<Strict>,
     attribute: &'a str,
     place: Place,
 }
 
-impl Check<'_> {
+impl<'a> Check<'a> {
     fn misplaced(&self, check: &'static str) -> Error {
         Error::Check {
             place: self.place.to_string(),
@@ -121,28 +145,125 @@ impl Check<'_> {
         })
     }
 
-    fn mask(&self, name: &str) -> Result<i64, Error> {
-        match self.family.resolved.definition(name) {
-            Some(d) if d.r#type == DefinitionType::Flags => {
-                Ok(flags(d)?.iter().fold(0, |mask, (_, bit)| mask | bit))
-            }
-            _ => Err(Error::Reference {
-                place: self.place.to_string(),
-                kind: "flags definition",
-                name: name.to_owned(),
-            }),
+    fn mask(&self, x: &Mask<'_>) -> Result<i64, Error> {
+        let d = match *x {
+            Mask::Definition(d) => d,
+            Mask::Named(name) => self
+                .family
+                .resolved
+                .definition(name)
+                .filter(|d| d.r#type == DefinitionType::Flags)
+                .ok_or_else(|| Error::Reference {
+                    place: self.place.to_string(),
+                    kind: "flags definition",
+                    name: name.to_owned(),
+                })?,
+        };
+
+        Ok(flags(d)?.iter().fold(0, |mask, (_, bit)| mask | bit))
+    }
+
+    fn entry(
+        &self,
+        what: &'static str,
+        d: &Definition,
+        entries: &[(&Entry, i64)],
+        value: i64,
+        bounds: &Bounds,
+    ) -> Result<(i128, Bound), Error> {
+        let named = entries
+            .iter()
+            .rev()
+            .find(|(_, x)| *x == value)
+            .filter(|_| uapi::foreign(d).is_none());
+
+        match named {
+            Some((entry, _)) => Ok((
+                bounds.check(self.place.clone(), what, value)?.into(),
+                Bound::Name(uapi::member(self.family, d, entry)?),
+            )),
+            None => self.literal(what, &Literal::Int(value), bounds),
         }
     }
 
-    fn integer(&self, nla: Nla, int: Int, checks: &Checks) -> Result<Rule, Error> {
+    fn range<'d>(
+        &self,
+        d: &'d Definition,
+        nla: Nla,
+        bounds: &Bounds,
+    ) -> Result<Derived<'d>, Error> {
+        let entries = values(d)?;
+        let distinct: BTreeSet<i64> = entries.iter().map(|(_, x)| *x).collect();
+
+        let gap = distinct
+            .iter()
+            .zip(distinct.iter().skip(1))
+            .any(|(a, b)| i128::from(*b) - i128::from(*a) > 1);
+
+        let (Some(low), Some(high)) = (distinct.first(), distinct.last()) else {
+            return Ok(Derived::Nothing);
+        };
+
+        if gap {
+            return Ok(Derived::Gap(&d.name));
+        }
+
+        Ok(Derived::Range {
+            min: (*low != 0 || nla.signed())
+                .then(|| self.entry("min", d, &entries, *low, bounds))
+                .transpose()?,
+            max: self.entry("max", d, &entries, *high, bounds)?,
+        })
+    }
+
+    fn derived(
+        &self,
+        a: &Attr<'_, Strict>,
+        nla: Nla,
+        bounds: &Bounds,
+    ) -> Result<Derived<'a>, Error> {
+        let Some(d) = a
+            .property(|x| x.r#enum.as_ref())
+            .and_then(|x| self.family.resolved.definition(x))
+        else {
+            return Ok(Derived::Nothing);
+        };
+
+        let as_flags = a.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+
+        match (d.r#type, as_flags) {
+            (DefinitionType::Flags, _) | (DefinitionType::Enum, true) => Ok(Derived::Mask(d)),
+            (DefinitionType::Enum, false) => self.range(d, nla, bounds),
+            (DefinitionType::Const | DefinitionType::Struct, _) => Ok(Derived::Nothing),
+        }
+    }
+
+    fn integer(
+        &self,
+        a: &Attr<'_, Strict>,
+        nla: Nla,
+        int: Int,
+        checks: &Checks,
+    ) -> Result<Rule, Error> {
+        let bounds = int.bounds();
+
+        let derived = match (self.side, &checks.flags_mask) {
+            (Side::Request, None) => self.derived(a, nla, &bounds)?,
+            (Side::Reply, _) | (Side::Request, Some(_)) => Derived::Nothing,
+        };
+
+        let mask = match (&checks.flags_mask, &derived) {
+            (Some(name), _) => Some(Mask::Named(name)),
+            (None, Derived::Mask(d)) => Some(Mask::Definition(d)),
+            (None, _) => None,
+        };
+
         self.forbid(&[
             ("min-len", checks.min_len.is_some()),
             ("max-len", checks.max_len.is_some()),
             ("exact-len", checks.exact_len.is_some()),
-            ("flags-mask", nla.signed() && checks.flags_mask.is_some()),
+            ("flags-mask", nla.signed() && mask.is_some()),
         ])?;
-
-        let bounds = int.bounds();
 
         let min = checks
             .min
@@ -155,6 +276,21 @@ impl Check<'_> {
             .as_ref()
             .map(|x| self.bound("max", x, &bounds))
             .transpose()?;
+
+        let (min, max) = match derived {
+            Derived::Nothing | Derived::Mask(_) => (min, max),
+            Derived::Range {
+                min: low,
+                max: high,
+            } => (min.or(low), max.or(Some(high))),
+            Derived::Gap(name) if min.is_none() && max.is_none() => {
+                return Err(Error::Gap {
+                    place: self.place.to_string(),
+                    definition: name.to_owned(),
+                });
+            }
+            Derived::Gap(_) => (min, max),
+        };
 
         if let (Some((low, _)), Some((high, _))) = (&min, &max) {
             Bounds {
@@ -171,13 +307,8 @@ impl Check<'_> {
 
         let limit = |end| Bound::Limit(Limit { int, end });
 
-        match (
-            &checks.flags_mask,
-            min.map(|(_, x)| x),
-            max.map(|(_, x)| x),
-            short,
-        ) {
-            (Some(name), None, None, _) => Ok(Rule::Mask(nla, self.mask(name)?)),
+        match (mask, min.map(|(_, x)| x), max.map(|(_, x)| x), short) {
+            (Some(mask), None, None, _) => Ok(Rule::Mask(nla, self.mask(&mask)?)),
             (Some(_), _, _, _) => Err(unsupported(
                 self.place.clone(),
                 "`flags-mask` with `min` or `max`",
@@ -265,9 +396,11 @@ pub(crate) fn entry(
     x: &Family<'_>,
     set: &Set<'_, Strict>,
     a: &Attr<'_, Strict>,
+    side: Side,
 ) -> Result<Option<Rule>, Error> {
     let check = Check {
         family: x,
+        side,
         set: set.spec,
         attribute: &a.spec.name,
         place: Place::Attribute(set.spec.name.clone(), a.spec.name.clone()),
@@ -304,7 +437,7 @@ pub(crate) fn entry(
             let (nla, int) = scalar(ty, order)
                 .ok_or_else(|| unsupported(check.place.clone(), "this `byte-order`"))?;
 
-            check.integer(nla, int, checks)?
+            check.integer(a, nla, int, checks)?
         }
     };
 
