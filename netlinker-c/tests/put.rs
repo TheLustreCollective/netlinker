@@ -43,62 +43,73 @@ const GET: u8 = 11;
 const BEGIN: u8 = 12;
 const NOTICE: u8 = 13;
 
+const PUSH: [&str; 4] = ["lists.tag", "lists.label", "lists.shelf", "shelf.bin"];
+
+fn stock() -> Builder {
+    OPTIONAL
+        .into_iter()
+        .fold(configure(), Builder::optional)
+        .one_of("route")
+        .reply_header("stock_nl_reply.h")
+}
+
+fn build(name: &str, builder: &Builder) -> PathBuf {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let dir = scratch(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("{name}-driver-{}", std::process::id()),
+    );
+
+    let source = Source::parse("tests/reply/stock.yaml", include_str!("reply/stock.yaml"))
+        .expect("a valid spec");
+
+    for (path, x) in [
+        ("linux/stock.h", Output::Uapi),
+        ("stock_nl_reply.h", Output::Reply),
+        ("stock_nl_family.h", Output::Family),
+    ] {
+        let path = dir.join(path);
+
+        fs::create_dir_all(path.parent().expect("a parent directory"))
+            .expect("a scratch directory");
+        fs::write(path, builder.generate(&source, x).expect("a header")).expect("a scratch file");
+    }
+
+    let program = dir.join("driver");
+
+    let build = Command::new("cc")
+        .args(["-std=gnu11", "-pedantic", "-Wall", "-Wextra", "-Werror"])
+        .arg(format!("-I{}", dir.display()))
+        .arg(format!("-I{}", tests.join("standin").display()))
+        .arg(tests.join(format!("drivers/{name}.c")))
+        .arg("-o")
+        .arg(&program)
+        .output()
+        .expect("the C compiler runs");
+
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    program
+}
+
 fn driver() -> &'static Path {
     static DRIVER: OnceLock<PathBuf> = OnceLock::new();
 
-    DRIVER.get_or_init(|| {
-        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-        let dir = scratch(
-            env!("CARGO_TARGET_TMPDIR"),
-            &format!("reply-driver-{}", std::process::id()),
-        );
-
-        let source = Source::parse("tests/reply/stock.yaml", include_str!("reply/stock.yaml"))
-            .expect("a valid spec");
-
-        let builder = OPTIONAL
-            .into_iter()
-            .fold(configure(), Builder::optional)
-            .one_of("route")
-            .reply_header("stock_nl_reply.h");
-
-        for (path, x) in [
-            ("linux/stock.h", Output::Uapi),
-            ("stock_nl_reply.h", Output::Reply),
-            ("stock_nl_family.h", Output::Family),
-        ] {
-            let path = dir.join(path);
-
-            fs::create_dir_all(path.parent().expect("a parent directory"))
-                .expect("a scratch directory");
-            fs::write(path, builder.generate(&source, x).expect("a header"))
-                .expect("a scratch file");
-        }
-
-        let program = dir.join("driver");
-
-        let build = Command::new("cc")
-            .args(["-std=gnu11", "-pedantic", "-Wall", "-Wextra", "-Werror"])
-            .arg(format!("-I{}", dir.display()))
-            .arg(format!("-I{}", tests.join("standin").display()))
-            .arg(tests.join("drivers/reply.c"))
-            .arg("-o")
-            .arg(&program)
-            .output()
-            .expect("the C compiler runs");
-
-        assert!(
-            build.status.success(),
-            "{}",
-            String::from_utf8_lossy(&build.stderr)
-        );
-
-        program
-    })
+    DRIVER.get_or_init(|| build("reply", &stock()))
 }
 
-fn run(case: &str, room: usize, strict: bool) -> String {
-    let x = Command::new(driver())
+fn pusher() -> &'static Path {
+    static DRIVER: OnceLock<PathBuf> = OnceLock::new();
+
+    DRIVER.get_or_init(|| build("push", &PUSH.into_iter().fold(stock(), Builder::push)))
+}
+
+fn drive(driver: &Path, case: &str, room: usize, strict: bool) -> String {
+    let x = Command::new(driver)
         .args([case, &room.to_string(), &u8::from(strict).to_string()])
         .output()
         .expect("the driver runs");
@@ -106,6 +117,14 @@ fn run(case: &str, room: usize, strict: bool) -> String {
     assert!(x.status.success(), "the driver does not know `{case}`");
 
     String::from_utf8(x.stdout).expect("the driver writes text")
+}
+
+fn run(case: &str, room: usize, strict: bool) -> String {
+    drive(driver(), case, room, strict)
+}
+
+fn push(case: &str, room: usize) -> String {
+    drive(pusher(), case, room, false)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -331,4 +350,40 @@ fn the_rust_decoder_reads_the_padded_record() {
     let bytes = payload(&run("widths", ROOM, true));
 
     assert_eq!(Widths::decode(&bytes), Ok(widths()));
+}
+
+#[test_case("lists" ; "items")]
+#[test_case("lists:empty" ; "no item")]
+fn a_pushed_list_has_the_bytes_of_the_pulled_list(case: &str) {
+    assert_eq!(push(case, ROOM), run(case, ROOM, false));
+}
+
+#[test_case("lists", lists() ; "items")]
+#[test_case("lists:empty", vec![] ; "no item")]
+fn a_pushed_list_has_the_bytes_of_the_rust_encoder(case: &str, body: Vec<u8>) {
+    assert_eq!(push(case, ROOM), shown("0", &dump(LISTS, &body)));
+}
+
+const TAG: usize = 8;
+const LABELS: usize = 16;
+const BIN: usize = 12;
+const SHELF: usize = 4 + 8 + 8;
+
+#[test_case(TAG + 7 ; "the second scalar item")]
+#[test_case(3 * TAG + LABELS + SHELF + BIN + 11 ; "the second item of a list in a pushed item")]
+#[test_case(lists().len() - 1 ; "the last nest item")]
+fn a_pushed_item_that_does_not_fit_is_emsgsize_and_leaves_the_buffer_as_it_was(body: usize) {
+    let room = begin().len() + 20 + body;
+
+    assert_eq!(push("lists", room), shown("EMSGSIZE", &begin()));
+}
+
+#[test]
+fn the_error_of_each_is_returned_and_leaves_the_buffer_as_it_was() {
+    assert_eq!(push("lists:fail", ROOM), shown("EIO", &begin()));
+}
+
+#[test]
+fn a_pushed_list_with_no_each_is_einval_and_leaves_the_buffer_as_it_was() {
+    assert_eq!(push("lists:null", ROOM), shown("EINVAL", &begin()));
 }
