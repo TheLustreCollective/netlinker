@@ -2,6 +2,14 @@ pub enum Relay {}
 impl ::netlinker::Family for Relay {
     const NAME: &'static str = "relay";
     const VERSION: u8 = 1;
+    const OPERATIONS: &'static [::netlinker::Operation] = &[
+        ::netlinker::Operation {
+            name: "get",
+            command: 1,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+    ];
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wire {

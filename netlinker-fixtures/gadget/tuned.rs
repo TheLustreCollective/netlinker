@@ -3,6 +3,50 @@ impl ::netlinker::Family for Widget {
     const NAME: &'static str = "gadget";
     const VERSION: u8 = 2;
     const EVENTS: &'static [u8] = &[5];
+    const OPERATIONS: &'static [::netlinker::Operation] = &[
+        ::netlinker::Operation {
+            name: "get",
+            command: 1,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "get",
+            command: 1,
+            kind: ::netlinker::OperationKind::Dump,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "stat",
+            command: 2,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "peer",
+            command: 3,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "peer",
+            command: 3,
+            kind: ::netlinker::OperationKind::Dump,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "set",
+            command: 4,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+        ::netlinker::Operation {
+            name: "begin",
+            command: 5,
+            kind: ::netlinker::OperationKind::Event,
+            permission: ::netlinker::Permission::None,
+        },
+    ];
 }
 #[derive(Clone, Debug, PartialEq)]
 #[derive(Eq)]

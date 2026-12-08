@@ -2,6 +2,14 @@ pub(crate) enum Beacon {}
 impl ::netlinker::Family for Beacon {
     const NAME: &'static str = "beacon";
     const VERSION: u8 = 3;
+    const OPERATIONS: &'static [::netlinker::Operation] = &[
+        ::netlinker::Operation {
+            name: "flash",
+            command: 1,
+            kind: ::netlinker::OperationKind::Do,
+            permission: ::netlinker::Permission::None,
+        },
+    ];
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FlashRequest {

@@ -27,7 +27,7 @@ pub use crate::{
     attrs::{Attr, Attrs},
     client::{Client, RawReplies, RawReply, RawRequest, Replies, Transport},
     error::{Error, Fault, Place, convert},
-    family::{Decode, Do, Dump, Encode, Family, Request},
+    family::{Decode, Do, Dump, Encode, Family, Operation, OperationKind, Permission, Request},
     slot::{List, Slot},
     write::{Nest, put, put_sint, put_str, put_uint},
 };

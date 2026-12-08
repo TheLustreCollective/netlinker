@@ -28,7 +28,7 @@ cargo add --build netlinker-build
 
 | Trait        | Implemented on                                              | Provides                                                                             |
 | ------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `Family`     | Family marker type                                          | `NAME` and `VERSION` for the genetlink header                                        |
+| `Family`     | Family marker type                                          | `NAME` and `VERSION` for the genetlink header, `EVENTS`, `OPERATIONS`                |
 | `Decode<'a>` | Reply structs                                               | Single-pass `decode(payload) -> Result<Self, Error>`, borrowing strings and binaries |
 | `Encode`     | Requests (and replies when `build_server(true)` is enabled) | `encode(&self, &mut Vec<u8>) -> Result<(), Error>`                                   |
 | `Request`    | Request structs                                             | Associated `Family`, `COMMAND`, and `Reply<'a>` types                                |

@@ -12,15 +12,15 @@ you plug in.
 
 For each selected operation, the generator emits:
 
-| YNL construct        | Generated Rust                                                                                             |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Family               | Empty `pub enum` named after the family, implementing `netlinker::Family` (`NAME`, `VERSION`)              |
-| Reply                | Struct named after the operation, with single-pass `netlinker::Decode`                                     |
-| Request              | Struct named after the operation plus `Request`, implementing `netlinker::Encode` and `netlinker::Request` |
-| `do` / `dump`        | `netlinker::Do` and `netlinker::Dump` marker traits                                                        |
-| Nested attribute set | Struct for the nested set (also implements `Encode` if used in a request)                                  |
-| Enum definition      | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire`                                                  |
-| Operations           | Client named after the family plus `Client`, with async methods for each operation and mode                |
+| YNL construct        | Generated Rust                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Family               | Empty `pub enum` named after the family, implementing `netlinker::Family` (`NAME`, `VERSION`, `OPERATIONS`) |
+| Reply                | Struct named after the operation, with single-pass `netlinker::Decode`                                      |
+| Request              | Struct named after the operation plus `Request`, implementing `netlinker::Encode` and `netlinker::Request`  |
+| `do` / `dump`        | `netlinker::Do` and `netlinker::Dump` marker traits                                                         |
+| Nested attribute set | Struct for the nested set (also implements `Encode` if used in a request)                                   |
+| Enum definition      | `pub enum` with `TryFrom<wire>` and `From<Enum> for wire`                                                   |
+| Operations           | Client named after the family plus `Client`, with async methods for each operation and mode                 |
 
 Type names are the spec name in PascalCase, so the operation `zone-get` gives
 the structs `ZoneGet` and `ZoneGetRequest`, and the family `netdev` gives
@@ -226,7 +226,11 @@ An event operation has `event`, and no `do`, `dump` or `notify`. It is a message
 own command number. A dump that can wait sends one as its first message, so
 that the first read returns at once. The generated family lists the command of
 each event operation in `Family::EVENTS`, and a dump skips a message with one
-of these commands. An event operation gives no request or reply type, and
+of these commands. `Family::OPERATIONS` has one `netlinker::Operation` for
+each mode of each operation of the spec, in spec order, also for an operation
+that `operations(...)` leaves out: its name, command, kind (`Do`, `Dump`, or
+`Event` for an `event` or `notify` operation) and permission (from `flags`).
+An event operation gives no request or reply type, and
 naming it in `operations(...)` is not an error. An event is skipped by the
 readers today; its attributes are not given to a caller yet. The client joins
 no multicast group, so the `mcgrp` of an event operation is not used.
