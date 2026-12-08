@@ -261,25 +261,18 @@ impl Replay {
                 }
 
                 self.datagrams.push_back(end);
+
+                Ok(())
             }
-            Layout::Packed { records, datagram } => {
-                let messages = records
-                    .iter()
-                    .map(|x| {
-                        let mut buf = vec![];
+            Layout::Packed { records, datagram } => records
+                .iter()
+                .try_fold(vec![], |xs, x| {
+                    let mut buf = vec![];
 
-                        data(&mut buf, to, MULTI, x)?;
-
-                        Ok(buf)
-                    })
-                    .chain([Ok(end)])
-                    .collect::<Result<Vec<_>, Error>>()?;
-
-                self.datagrams.extend(pack(messages, datagram));
-            }
+                    data(&mut buf, to, MULTI, x).map(|()| pack(xs, buf, datagram))
+                })
+                .map(|xs| self.datagrams.extend(pack(xs, end, datagram))),
         }
-
-        Ok(())
     }
 
     fn datagram(&mut self, f: impl FnOnce(&mut Vec<u8>) -> Result<(), Error>) -> Result<(), Error> {
@@ -301,17 +294,13 @@ fn payload(x: &impl Encode) -> Result<Vec<u8>, Error> {
     Ok(buf)
 }
 
-fn pack(messages: Vec<Vec<u8>>, datagram: usize) -> Vec<Vec<u8>> {
-    messages
-        .into_iter()
-        .fold(vec![], |mut xs: Vec<Vec<u8>>, x| {
-            match xs.last_mut() {
-                Some(last) if last.len().saturating_add(x.len()) <= datagram => last.extend(x),
-                _ => xs.push(x),
-            }
+fn pack(mut xs: Vec<Vec<u8>>, x: Vec<u8>, datagram: usize) -> Vec<Vec<u8>> {
+    match xs.last_mut() {
+        Some(last) if last.len().saturating_add(x.len()) <= datagram => last.extend(x),
+        _ => xs.push(x),
+    }
 
-            xs
-        })
+    xs
 }
 
 fn data(buf: &mut Vec<u8>, to: &To, flags: u16, payload: &[u8]) -> Result<(), Error> {
