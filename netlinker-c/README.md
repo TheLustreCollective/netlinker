@@ -796,25 +796,54 @@ it across every user header in your project.
 It provides `struct netlinker_sock` (zero-initialized means closed;
 `netlinker_close` frees it), `struct netlinker_error`, `netlinker_family` for
 resolving family IDs by name, the request loop, and attribute helpers. Extended
-acks are enabled, libnl3's sequence and port checks stay on, and it only uses
-APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
-(`pkg-config --libs libnl-genl-3.0`).
+acks are enabled, and it only uses APIs available since libnl3 3.5. Link with
+`libnl-3` and `libnl-genl-3` (`pkg-config --libs libnl-genl-3.0`).
 
-Each call computes the size of its request first and puts the request one time
-in a message of exactly that size. A message larger than `NETLINKER_REQUEST`
-(32768 bytes, the send buffer that libnl3 gives a socket by default) ends the
-call with `-EMSGSIZE` before any allocation.
+`netlinker_open` makes one request message of `NETLINKER_REQUEST` bytes and one
+receive buffer (`struct netlinker_io`, pointed to by the socket), and each
+request uses them again: a call allocates nothing on the heap. The receive
+buffer has the `NETLINKER_BUFFER` of the file that opened the socket, so files
+with different values can share one socket. The runtime sends the request and
+reads its replies itself, not with `nl_send_auto` and `nl_recvmsgs`; libnl3
+still opens the socket and resolves families. Each datagram must come from the
+peer port of the socket (the kernel, unless the caller set another one), and
+each message must carry the sequence number of the request and the port of the
+socket, or the call fails with `-EIO`. A socket that the caller connected
+itself (`s.sk` set, `s.io` `NULL`) gets the buffers on its first call.
 
-The reader reads each datagram one time. `netlinker_open` turns off the
-look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
-receive buffer of `NETLINKER_BUFFER` bytes with `nl_socket_set_msg_buf_size`.
-The default is 32768: the kernel sizes each datagram of a dump from the largest
-buffer that the reader gave, up to 32 KiB, so a larger buffer gains nothing for
-a dump. A single (`do`) reply has the size that its kernel handler chose, and a
-reply that is larger than the buffer is an error (`-EIO`), not a silent cut. If
-a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
-value before the runtime header is included. A datagram of 0 bytes is removed
-and the read goes on.
+Each call computes the size of its request first. A request larger than
+`NETLINKER_REQUEST` (32768 bytes, the send buffer that libnl3 gives a socket by
+default) ends the call with `-EMSGSIZE` before anything is sent, and the socket
+serves the next call.
+
+A `do` whose operation has reply attributes does not ask for an ACK. The
+kernel sends the reply, or an error message, and nothing after it, so the call
+ends at the first reply message that is not part of a multipart reply. This
+saves one message for each call. A `do` with no reply attributes still asks
+for the ACK, because without it a success sends nothing. In a family with event
+operations every `do` asks for the ACK, so that an event message that the
+reader skips does not end the call. If a kernel handler can return success
+without a reply, the call would wait: define `NETLINKER_DO_ACK` to `1` before
+the runtime header is included, and each `do` asks for the ACK again. A dump
+does not ask for an ACK: the kernel ends a dump with its done message.
+
+`netlinker_message`, `netlinker_call`, `netlinker_request`,
+`netlinker_request_sized` and `netlinker_drop` stay for user headers from
+netlinker-c 0.7.3 to 0.8.0: such a request has its own message and asks for
+the ACK. Generate the user headers again to get the calls above.
+
+The reader reads each datagram one time, into the receive buffer.
+`netlinker_open` also turns off the look-ahead read of libnl3
+(`nl_socket_disable_msg_peek`) and sets the same size with
+`nl_socket_set_msg_buf_size`, for the reads that libnl3 makes itself. The
+default is 32768: the kernel sizes each datagram of a dump from the largest
+buffer that the reader gave, up to 32 KiB, unless the dump asks for more with
+`min_dump_alloc` in its kernel handler. A single (`do`) reply has the size that
+its kernel handler chose. A datagram that is larger than the buffer is an error
+(`-EIO`) that closes the socket, not a silent cut. If a family sends larger
+datagrams, define `NETLINKER_BUFFER` to a larger value before the runtime
+header is included in the file that opens the socket. A datagram with no
+message is skipped and the read goes on.
 
 `NETLINKER_BUFFER` sets one size for each read of each operation. When only a
 few operations send a single record with no size bound at compile time (for
@@ -827,9 +856,10 @@ let builder = netlinker_c::configure().sized_reads(["get-stats", "get-routes"]);
 ```
 
 Each reader of a named operation (`do` and `dump`) calls
-`netlinker_request_sized`. It turns the look-ahead read of libnl3 on for the
-call, so each read has the size of its datagram, and turns it off again when
-the call returns. The other operations keep the fixed buffer. Use
+`netlinker_run_sized`. It looks at the size of each datagram first
+(`MSG_PEEK | MSG_TRUNC`), and reads a datagram larger than the receive buffer
+into a buffer of its own size, which it frees after the messages of the
+datagram are read. The other operations keep the fixed buffer. Use
 `NETLINKER_BUFFER` when each reply of the family has a known bound, and
 `sized_reads` when one or two operations have no bound. A sized read of a
 datagram with no message, for example a datagram of 0 bytes, ends the call with
