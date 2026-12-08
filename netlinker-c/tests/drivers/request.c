@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -215,6 +216,119 @@ static void small(void)
 	pair_close(&p);
 }
 
+static void measure(const char *kind, const struct batch_nl_put_do_req *req)
+{
+	struct nl_msg *m = nlmsg_alloc();
+	uint32_t before = m ? nlmsg_hdr(m)->nlmsg_len : 0;
+
+	if (!m || batch_nl_put_do_put(m, req) < 0) {
+		fprintf(stderr, "no put\n");
+		exit(1);
+	}
+
+	printf("%s: %zu %" PRIu32 "\n", kind, batch_nl_put_do_size(req),
+	       nlmsg_hdr(m)->nlmsg_len - before);
+
+	nlmsg_free(m);
+}
+
+static void sizes(void)
+{
+	static const unsigned char blob[] = { 1, 2, 3, 4, 5 };
+	static const uint32_t tags[] = { 7, 8, 9 };
+	static const struct batch_nl_inner_req inner = { { 1 }, 6 };
+	static const struct batch_nl_inner_req inners[] = { { { 1 }, 1 }, { { 0 }, 0 } };
+	struct batch_nl_put_do_req each = {
+		.present = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+		.name = { names(2), 2 },
+		.id = 4,
+		.port = 443,
+		.addr = 0x7f000001U,
+		.label = "a label",
+		.blob = { blob, sizeof(blob) },
+		.inner = &inner,
+		.tags = { tags, 3 },
+		.inners = { inners, 2 },
+	};
+	const struct {
+		const char *kind;
+		struct batch_nl_put_do_req req;
+	} one[] = {
+		{ "fixed", { .present.id = 1, .id = each.id } },
+		{ "be16", { .present.port = 1, .port = each.port } },
+		{ "be32", { .present.addr = 1, .addr = each.addr } },
+		{ "flag", { .present.flag = 1 } },
+		{ "string", { .present.label = 1, .label = each.label } },
+		{ "binary", { .present.blob = 1, .blob = each.blob } },
+		{ "nest", { .present.inner = 1, .inner = each.inner } },
+		{ "multi string", { .present.name = 1, .name = { each.name.items, each.name.count } } },
+		{ "multi scalar", { .present.tags = 1, .tags = { each.tags.items, each.tags.count } } },
+		{ "multi nest", { .present.inners = 1, .inners = { each.inners.items, each.inners.count } } },
+	};
+
+	for (size_t i = 0; i < sizeof(one) / sizeof(one[0]); i++)
+		measure(one[i].kind, &one[i].req);
+
+	measure("each", &each);
+}
+
+static void put_blob(size_t len)
+{
+	static unsigned char blob[NETLINKER_REQUEST];
+	struct pair p;
+	struct batch_nl_put_do_req req = { .present.blob = 1, .blob = { blob, len } };
+	struct netlinker_error e;
+	int err;
+
+	pair_open(&p);
+	send_ack(&p);
+
+	err = batch_nl_put_do(&p.s, FAMILY, &req, &e);
+	printf("do: %d, error: %d\n", err, e.code);
+	printf("sent: %zd\n", receive(&p));
+
+	pair_close(&p);
+}
+
+static void at_bound(void)
+{
+	put_blob(NETLINKER_REQUEST - NLMSG_HDRLEN - GENL_HDRLEN - NLA_HDRLEN);
+}
+
+static void above_bound(void)
+{
+	put_blob(NETLINKER_REQUEST - NLMSG_HDRLEN - GENL_HDRLEN - NLA_HDRLEN + NLA_ALIGNTO);
+}
+
+static void put_wide(const char *what, const struct batch_nl_put_do_req *req)
+{
+	struct pair p;
+	struct netlinker_error e;
+	int err;
+
+	pair_open(&p);
+	send_ack(&p);
+
+	err = batch_nl_put_do(&p.s, FAMILY, req, &e);
+	printf("%s: size above the bound: %d, do: %d, error: %d, sent: %zd\n", what,
+	       batch_nl_put_do_size(req) > NETLINKER_REQUEST, err, e.code, receive(&p));
+
+	pair_close(&p);
+}
+
+static void wrap(void)
+{
+	static const unsigned char blob[1];
+	static const uint32_t tags[1];
+	const struct batch_nl_put_do_req length = { .present.blob = 1,
+						    .blob = { blob, SIZE_MAX - 2 } };
+	const struct batch_nl_put_do_req count = { .present.tags = 1,
+						   .tags = { tags, SIZE_MAX / 8 + 1 } };
+
+	put_wide("length", &length);
+	put_wide("count", &count);
+}
+
 static const struct {
 	const char *name;
 	void (*run)(void);
@@ -223,6 +337,10 @@ static const struct {
 	{ "dump-long", dump_long },
 	{ "too-wide", too_wide },
 	{ "small", small },
+	{ "sizes", sizes },
+	{ "at-bound", at_bound },
+	{ "above-bound", above_bound },
+	{ "wrap", wrap },
 };
 
 int main(int argc, char **argv)

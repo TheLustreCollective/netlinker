@@ -8,6 +8,18 @@ attribute-sets:
     attributes:
       - { name: name, type: string, multi-attr: true }
       - { name: id, type: u32 }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: flag, type: flag }
+      - { name: label, type: string }
+      - { name: blob, type: binary }
+      - { name: inner, type: nest, nested-attributes: inner }
+      - { name: tags, type: u32, multi-attr: true }
+      - { name: inners, type: nest, nested-attributes: inner, multi-attr: true }
+  - name: inner
+    doc: One part of a target.
+    attributes:
+      - { name: id, type: u32 }
 operations:
   list:
     - name: get
@@ -23,3 +35,9 @@ operations:
           attributes: [ name ]
         reply:
           attributes: [ id ]
+    - name: put
+      doc: Put a target with each kind of attribute.
+      attribute-set: target
+      do:
+        request:
+          attributes: [ name, id, port, addr, flag, label, blob, inner, tags, inners ]

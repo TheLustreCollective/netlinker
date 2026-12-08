@@ -448,3 +448,35 @@ fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
 
     assert_eq!(request("small"), format!("do: 0, error: 0\n{hex}\n"));
 }
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_size_function_gives_the_bytes_that_the_put_adds_for_each_kind() {
+    assert_eq!(
+        request("sizes"),
+        "fixed: 8 8\nbe16: 8 8\nbe32: 8 8\nflag: 4 4\nstring: 12 12\nbinary: 12 12\nnest: 12 12\n\
+         multi string: 56 56\nmulti scalar: 24 24\nmulti nest: 16 16\neach: 160 160\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_of_exactly_the_bound_goes_out() {
+    assert_eq!(request("at-bound"), "do: 0, error: 0\nsent: 32768\n");
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_request_one_aligned_step_above_the_bound_is_emsgsize() {
+    assert_eq!(request("above-bound"), "do: -90, error: 0\nsent: -1\n");
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_length_or_a_count_that_would_wrap_is_emsgsize() {
+    assert_eq!(
+        request("wrap"),
+        "length: size above the bound: 1, do: -90, error: 0, sent: -1\n\
+         count: size above the bound: 1, do: -90, error: 0, sent: -1\n"
+    );
+}
