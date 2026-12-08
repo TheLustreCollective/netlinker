@@ -167,6 +167,37 @@ impl Replay {
         &self.requests
     }
 
+    /// True while a `recv` gives a datagram of the answer to the last request;
+    /// false before the first request and once that answer is read to its end.
+    ///
+    /// ```no_run
+    /// use netlinker::{Error, Replay, Transport};
+    ///
+    /// struct Watch {
+    ///     replay: Replay,
+    ///     ends: usize,
+    /// }
+    ///
+    /// impl Transport for Watch {
+    ///     async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+    ///         self.replay.send(datagram).await
+    ///     }
+    ///
+    ///     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+    ///         self.replay.recv(buf).await?;
+    ///
+    ///         if !self.replay.is_pending() {
+    ///             self.ends += 1;
+    ///         }
+    ///
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
+    pub fn is_pending(&self) -> bool {
+        self.capture.is_pending() || !self.datagrams.is_empty()
+    }
+
     fn answer(&mut self, x: Answer, to: &To) -> Result<(), Error> {
         match x {
             Answer::Family(id) => {

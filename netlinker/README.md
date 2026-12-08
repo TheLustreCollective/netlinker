@@ -114,7 +114,8 @@ Error mapping:
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of
 responses (family IDs, typed replies, acks, kernel errors, or chunked dumps)
-that also records every request it saw.
+that also records every request it saw. `Replay::is_pending` says whether a
+`recv` still gives a datagram of the answer to the last request.
 
 Scripting typed replies requires reply encoders, which you can enable with `build_server(true)` in `netlinker-build`.
 

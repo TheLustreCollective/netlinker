@@ -149,6 +149,10 @@ impl Capture {
         })
     }
 
+    pub(super) fn is_pending(&self) -> bool {
+        self.seq.is_some() && matches!(next(&self.bytes, self.at, Direction::Received), Some(Ok(_)))
+    }
+
     pub(super) fn recv(&mut self, buf: &mut Vec<u8>) -> Option<Result<(), Error>> {
         let Self { bytes, at, seq } = self;
 
