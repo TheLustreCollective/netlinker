@@ -431,6 +431,13 @@ const STOCK_OUTPUTS: [&str; 6] = [
     "netlinker.h",
 ];
 
+fn fresh(name: &str) -> std::path::PathBuf {
+    scratch(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("{name}-{}", std::process::id()),
+    )
+}
+
 fn settings(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -443,9 +450,9 @@ fn settings(root: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn the_settings_flag_writes_each_output_of_the_file_below_the_root() {
-    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-writes");
+    let root = fresh("cli-settings-writes");
 
-    settings(&root, &[]);
+    let code = settings(&root, &[]).status.code();
 
     let mut written: Vec<String> = fs::read_dir(&root)
         .unwrap()
@@ -458,13 +465,13 @@ fn the_settings_flag_writes_each_output_of_the_file_below_the_root() {
 
     expected.sort();
 
-    assert_eq!(written, expected);
+    assert_eq!((code, written), (Some(0), expected));
 }
 
 #[test]
 fn the_settings_flag_gives_the_bytes_of_the_equal_flags() {
-    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-bytes");
-    let flags = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-flags-bytes");
+    let root = fresh("cli-settings-bytes");
+    let flags = fresh("cli-flags-bytes");
 
     settings(&root, &[]);
 
@@ -534,7 +541,7 @@ fn the_settings_flag_refuses_a_flag_of_the_file(args: &[&str]) {
 
 #[test]
 fn check_of_the_settings_file_passes_on_the_files_that_the_tool_wrote() {
-    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-same");
+    let root = fresh("cli-settings-same");
 
     let codes = [settings(&root, &[]), settings(&root, &["--check"])].map(|x| x.status.code());
 
@@ -543,7 +550,7 @@ fn check_of_the_settings_file_passes_on_the_files_that_the_tool_wrote() {
 
 #[test]
 fn check_of_the_settings_file_names_a_stale_file_and_writes_nothing() {
-    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-settings-stale");
+    let root = fresh("cli-settings-stale");
 
     settings(&root, &[]);
 
