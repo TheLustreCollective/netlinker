@@ -1,4 +1,8 @@
-use netlinker_build::{Builder, Unknown, Visibility, configure, spec::Spec};
+use netlinker_build::{
+    Builder, Unknown, Visibility, configure, from_settings,
+    spec::{Spec, Strict},
+};
+use netlinker_fixtures::scratch;
 use std::{env, fs, path::Path};
 use test_case::test_case;
 
@@ -60,5 +64,26 @@ fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file
         fs::read_to_string(&path).is_ok_and(|x| x == fresh),
         "{} is stale: run `NETLINKER_REFRESH=1 cargo test -p netlinker-fixtures --test fresh`",
         path.display()
+    );
+}
+
+#[test]
+fn the_settings_file_of_the_stock_spec_gives_the_output_of_the_equal_builder_calls() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../netlinker-c/tests/reply");
+
+    let spec: Spec = fs::read_to_string(dir.join("stock.yaml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    let file = from_settings(dir.join("stock.settings.yaml"))
+        .unwrap()
+        .out_dir(scratch(env!("CARGO_TARGET_TMPDIR"), "stock-settings"))
+        .compile::<Strict>()
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(file).unwrap(),
+        stock().generate(&spec).unwrap()
     );
 }

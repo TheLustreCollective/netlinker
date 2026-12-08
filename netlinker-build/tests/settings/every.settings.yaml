@@ -1,0 +1,42 @@
+spec: sample.yaml
+records:
+  optional: [top.name]
+  optional-request: [get.id]
+  optional-reply: [get.name]
+  one-of: [choice]
+rust:
+  operations: [get]
+  build-client: false
+  build-server: true
+  unknown-attributes: ignore
+  visibility: crate
+  rename:
+    top.id: ident
+    get: Fetch
+  field-type:
+    top.port: super::Port
+  type-attribute:
+    get: "#[derive(Eq)] #[derive(Hash)]"
+  field-attribute:
+    top.id: "#[doc(alias = \"key\")]"
+  extern-path:
+    mode: super::Mode
+c:
+  licence: MIT
+  validate-guard: HAVE_VALIDATE
+  resv-start-op-guard: HAVE_RESV_START_OP
+  parallel-ops: true
+  netnsok: true
+  reply-header: sample_nl_reply.h
+  runtime-header: lib/netlinker.h
+  sized-reads: [get]
+  kernel-include-prefix: uapi/
+  kernel-doc: true
+  push: [top.tag]
+  outputs:
+    uapi: sample.h
+    policy: sample_nl_policy.h
+    family: sample_nl_family.h
+    reply: sample_nl_reply.h
+    user: sample_nl_user.h
+    runtime: netlinker.h

@@ -3,12 +3,14 @@ use crate::{
     generate::{Setting, Settings, Side, Sides, generate},
     spec::{Extension, Spec},
 };
+use serde::Deserialize;
 use std::{
     io::Write,
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Unknown {
     Deny,
     Ignore,
@@ -16,7 +18,8 @@ pub enum Unknown {
 
 /// Who can name the generated items: the family marker, the records, the
 /// requests, the enums, the client, and their fields and methods.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Visibility {
     /// `pub`, for a module that is part of the public API of your crate.
     Public,

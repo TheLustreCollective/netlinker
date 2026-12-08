@@ -483,6 +483,8 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -648,6 +650,8 @@ dependencies = [
  "netlinker",
  "netlinker-build",
  "proptest",
+ "serde",
+ "syn 3.0.10",
  "test-case",
  "tokio",
 ]
@@ -686,6 +690,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "16a756ddcdeb6c0efc8927bdf0ed112885815a35ba350472a467be5104f01ca1"
 dependencies = [
  "indexmap",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]

@@ -1,0 +1,105 @@
+---
+source: netlinker-build/tests/settings.rs
+expression: "File::read(\"tests/settings/every.settings.yaml\").unwrap()"
+---
+File {
+    spec: "tests/settings/sample.yaml",
+    records: Records {
+        optional: [
+            "top.name",
+        ],
+        optional_request: [
+            "get.id",
+        ],
+        optional_reply: [
+            "get.name",
+        ],
+        one_of: [
+            "choice",
+        ],
+    },
+    rust: Rust {
+        operations: Some(
+            [
+                "get",
+            ],
+        ),
+        build_client: Some(
+            false,
+        ),
+        build_server: Some(
+            true,
+        ),
+        unknown_attributes: Some(
+            Ignore,
+        ),
+        visibility: Some(
+            Crate,
+        ),
+        rename: {
+            "top.id": "ident",
+            "get": "Fetch",
+        },
+        field_type: {
+            "top.port": "super::Port",
+        },
+        type_attribute: {
+            "get": "#[derive(Eq)] #[derive(Hash)]",
+        },
+        field_attribute: {
+            "top.id": "#[doc(alias = \"key\")]",
+        },
+        extern_path: {
+            "mode": "super::Mode",
+        },
+    },
+    c: C {
+        licence: Some(
+            "MIT",
+        ),
+        validate_guard: Some(
+            "HAVE_VALIDATE",
+        ),
+        resv_start_op_guard: Some(
+            "HAVE_RESV_START_OP",
+        ),
+        parallel_ops: true,
+        netnsok: true,
+        reply_header: Some(
+            "sample_nl_reply.h",
+        ),
+        runtime_header: Some(
+            "lib/netlinker.h",
+        ),
+        sized_reads: [
+            "get",
+        ],
+        kernel_include_prefix: Some(
+            "uapi/",
+        ),
+        kernel_doc: true,
+        push: [
+            "top.tag",
+        ],
+        outputs: Outputs {
+            uapi: Some(
+                "sample.h",
+            ),
+            policy: Some(
+                "sample_nl_policy.h",
+            ),
+            family: Some(
+                "sample_nl_family.h",
+            ),
+            reply: Some(
+                "sample_nl_reply.h",
+            ),
+            user: Some(
+                "sample_nl_user.h",
+            ),
+            runtime: Some(
+                "netlinker.h",
+            ),
+        },
+    },
+}
