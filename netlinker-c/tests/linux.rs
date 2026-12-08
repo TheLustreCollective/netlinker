@@ -446,5 +446,5 @@ fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
 
     let hex = bytes.iter().map(|x| format!("{x:02x}")).collect::<String>();
 
-    assert_eq!(request("small"), format!("{hex}\n"));
+    assert_eq!(request("small"), format!("do: 0, error: 0\n{hex}\n"));
 }
