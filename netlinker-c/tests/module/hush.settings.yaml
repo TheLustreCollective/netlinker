@@ -1,6 +1,15 @@
 spec: hush.yaml
+records:
+  optional-reply:
+    - show.note
+    - show.peer
 c:
   reply-header: hush/reply.h
+  push:
+    - show.peers
+  push-values:
+    - show.hosts
+  sized-reads: [ bulk ]
   outputs:
     uapi: linux/hush.h
     family: hush/family.h

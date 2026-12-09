@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <hush.h>
 #include <tally.h>
 
 struct ids {
@@ -199,43 +198,6 @@ static int count(const struct tally_nl_tally *x, void *arg)
 	return 0;
 }
 
-static int echoed(const struct hush_nl_hush *x, void *arg)
-{
-	(void)arg;
-
-	printf("echo: id %u\n", x->id);
-
-	return 0;
-}
-
-/* A mute with no reply, then an echo on the same socket. */
-static int hush(struct netlinker_sock *s, struct netlinker_error *e)
-{
-	struct hush_nl_mute_do_req mute = { { 1 }, 5 };
-	struct hush_nl_echo_do_req echo = { { 1 }, 6 };
-	const struct nl_sock *sk;
-	int family = netlinker_family(s, HUSH_FAMILY_NAME);
-	int err;
-
-	if (family < 0)
-		return family;
-
-	sk = s->sk;
-	err = hush_nl_mute_do(s, family, &mute, NULL, NULL, e);
-
-	if (err == -ENOMSG)
-		printf("mute: no reply\n");
-	else
-		printf("mute: %d\n", err);
-
-	err = hush_nl_echo_do(s, family, &echo, echoed, NULL, e);
-
-	if (err == 0)
-		printf("same socket: %s\n", s->sk == sk ? "yes" : "no");
-
-	return err;
-}
-
 static int run(const char *name, struct netlinker_sock *s, int family, struct netlinker_error *e)
 {
 	struct tally_nl_get_do_req req;
@@ -308,9 +270,6 @@ static int run(const char *name, struct netlinker_sock *s, int family, struct ne
 
 		return tally_nl_get_do(s, family, &req, tally, NULL, e);
 	}
-
-	if (!strcmp(name, "hush"))
-		return hush(s, e);
 
 	if (!strcmp(name, "no-such-id")) {
 		req.id = 9;

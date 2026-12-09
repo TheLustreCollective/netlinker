@@ -1,26 +1,111 @@
 # SPDX-License-Identifier: MIT
 name: hush
-doc: A family of the module test with no event, so that a do with a reply asks for no ACK.
+doc: >-
+  A family of the module test with no event, so that each do with a reply
+  asks for no ACK.
 protocol: genetlink
 attribute-sets:
   - name: hush
     attributes:
-      - { name: id, type: u32 }
+      - { name: pad, type: pad }
+      - { name: id, type: u32, checks: { min: 1, max: 10000 } }
+      - { name: flags, type: u16 }
+      - { name: marked, type: u16 }
+      - { name: size, type: u32, checks: { max: 60000 } }
+      - { name: data, type: binary }
+      - { name: note, type: string }
+      - { name: peer, type: nest, nested-attributes: peer }
+      - { name: tag, type: u32, multi-attr: true }
+      - { name: peers, type: nest, nested-attributes: peer, multi-attr: true }
+      - { name: hosts, type: nest, nested-attributes: peer, multi-attr: true }
+  - name: peer
+    attributes:
+      - { name: addr, type: u32, byte-order: big-endian }
+  - name: sample
+    attributes:
+      - { name: pad, type: pad }
+      - { name: small, type: u8 }
+      - { name: half, type: u16 }
+      - { name: word, type: u32 }
+      - { name: size, type: u64 }
+      - { name: delta, type: s8 }
+      - { name: shift, type: s16 }
+      - { name: offset, type: s32 }
+      - { name: balance, type: s64 }
+      - { name: count, type: uint }
+      - { name: change, type: sint }
+      - { name: live, type: flag }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: label, type: string }
+      - { name: blob, type: binary }
 operations:
   list:
     - name: echo
-      doc: Reply with the id of the request.
+      doc: Reply with the id and the netlink flags of the request, and the flags of the last mark.
       attribute-set: hush
       do:
         request:
           attributes: [ id ]
         reply:
-          attributes: [ id ]
+          attributes: [ id, flags, marked ]
     - name: mute
       doc: Return success with no reply, as a handler with a bug does.
       attribute-set: hush
       do:
         request:
           attributes: [ id ]
+        reply:
+          attributes: [ id ]
+    - name: mark
+      doc: Keep the netlink flags of the request for the next echo; no reply.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id ]
+    - name: show
+      doc: >-
+        Reply with a record of each form, with note and peer for an odd id only;
+        id 9 is a handler error.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id, note, peer, tag, peers, hosts ]
+    - name: sample
+      doc: Reply with one value of each scalar type.
+      attribute-set: sample
+      do:
+        reply:
+          attributes: [ small, half, word, size, delta, shift, offset, balance, count, change, live, port, addr, label, blob ]
+    - name: blob
+      doc: Reply with size bytes of data.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id, size ]
+        reply:
+          attributes: [ id, data ]
+    - name: bulk
+      doc: As blob, for a reader that reads each datagram at its size.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id, size ]
+        reply:
+          attributes: [ id, data ]
+    - name: twice
+      doc: Send the reply two times, as a handler with a bug does.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id ]
+    - name: list
+      doc: Dump the ids 1 to 300, more than one message holds.
+      attribute-set: hush
+      dump:
         reply:
           attributes: [ id ]

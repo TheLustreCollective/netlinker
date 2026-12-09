@@ -6,7 +6,6 @@ use netlinker::{
 };
 use netlinker_c::from_settings;
 use netlinker_fixtures::{
-    hush::{EchoRequest, HushClient, MuteRequest},
     raw, scratch,
     tally::{
         Get, GetDoRequest, GetDumpRequest, Mode, Peer, Sample, Tally, TallyClient, Via, ViaOneOf,
@@ -23,6 +22,9 @@ use std::{
     thread,
 };
 use test_case::test_case;
+
+#[path = "live/hush.rs"]
+mod hush;
 
 const ID: u16 = 2;
 const MODE: u16 = 7;
@@ -59,7 +61,6 @@ enum Case {
     LimitLow,
     OffsetHigh,
     NoSuchId,
-    Hush,
 }
 
 struct Counted {
@@ -340,25 +341,7 @@ async fn rust(case: Case) -> Result<String, Error> {
             .await
         }
         Case::NoSuchId => get(&one(9)).await,
-        Case::Hush => hush().await,
     }
-}
-
-async fn hush() -> Result<String, Error> {
-    let mut genl = connect().await;
-    let mut hush = HushClient::new(&mut genl);
-
-    let mute = match hush.mute(&MuteRequest { id: 5 }).await {
-        Err(Error::NoReply) => "no reply".to_owned(),
-        x => format!("{x:?}"),
-    };
-
-    let echo = hush.echo(&EchoRequest { id: 6 }).await?;
-
-    Ok(format!(
-        "mute: {mute}\necho: id {}\nsame socket: yes\n",
-        echo.id
-    ))
 }
 
 fn rendered(x: Result<String, Error>) -> String {
@@ -387,7 +370,11 @@ fn libnl() -> Vec<String> {
 }
 
 fn c(case: &str) -> String {
-    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("live-{case}"));
+    driver("tally", case)
+}
+
+fn driver(name: &str, case: &str) -> String {
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("live-{name}-{case}"));
 
     for x in ["linux", "tally", "hush"] {
         fs::create_dir_all(dir.join(x)).expect("a scratch directory");
@@ -405,9 +392,9 @@ fn c(case: &str) -> String {
     let build = Command::new("cc")
         .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
         .arg(format!("-I{}", dir.display()))
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/drivers/tally.c"
+        .arg(format!(
+            "{}/tests/drivers/{name}.c",
+            env!("CARGO_MANIFEST_DIR")
         ))
         .arg("-o")
         .arg(&program)
@@ -714,16 +701,6 @@ fn callers_in_parallel_each_get_the_dump_and_the_record() {
     ");
 }
 
-#[tokio::test]
-#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
-async fn a_do_with_no_answer_is_no_reply_and_the_socket_serves_the_next_do() {
-    assert_snapshot!(rust(Case::Hush).await.expect("an echo after the mute"), @r"
-    mute: no reply
-    echo: id 6
-    same socket: yes
-    ");
-}
-
 #[test_case(Case::One, "one")]
 #[test_case(Case::Each, "each")]
 #[test_case(Case::Busy, "busy")]
@@ -736,7 +713,6 @@ async fn a_do_with_no_answer_is_no_reply_and_the_socket_serves_the_next_do() {
 #[test_case(Case::LimitLow, "limit-low")]
 #[test_case(Case::OffsetHigh, "offset-high")]
 #[test_case(Case::NoSuchId, "no-such-id")]
-#[test_case(Case::Hush, "hush")]
 #[tokio::test]
 #[ignore = "needs the tally module loaded and libnl3; CI loads it in the Kernel Module job"]
 async fn the_c_client_reads_what_the_rust_client_reads(case: Case, name: &str) {

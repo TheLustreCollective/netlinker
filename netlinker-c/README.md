@@ -267,7 +267,8 @@ Every operation with a `do` or `dump` gets an entry in `genl_ops`:
   count).
 
 The default `genl_ops` entries intentionally omit per-op policies because
-handlers parse requests directly against the generated policies. Because of
+handlers parse requests directly against the generated policies: the kernel
+does not parse the request, so `info->attrs` is `NULL` in a `doit`. Because of
 that, any `dump` with request attributes must include `dump` in
 `dont-validate`, or generation fails. The split table below has a policy for
 each request.
@@ -1143,10 +1144,26 @@ that resumes over several messages, and `parallel_ops`. It has no multicast
 group, because the generators do not write one yet.
 
 The same module serves a second family, `hush` (`tests/module/hush.yaml`),
-which has no event operation, so a `do` with a reply asks for no ACK. Its
-`mute` handler returns success with no reply, the bug that the wire rule turns
-into `-ENOMSG` and `Error::NoReply`; the live tests check that both clients
-give that error at once and then get the reply of an `echo` on the same socket.
+which has no event operation, so each `do` with a reply asks for no ACK. The
+ignored tests in `tests/live/hush.rs`, a module of the `live` binary, cover
+that path in both clients, and a C program built from `tests/drivers/hush.c`
+must print what the Rust client prints. They check:
+
+- the netlink flags of each request, which the `echo` handler gives back:
+  a `do` with a reply has no ACK flag, and a `do` with none (`mark`) has it;
+- a reply with each scalar type, a nest, and each list form, and one that
+  leaves out its optional fields;
+- a handler error and policy refusals (a value out of range, an unknown
+  attribute), with the extack text;
+- a reply near the 32 KiB receive buffer of the C client and one above it,
+  which the C client reads at its size;
+- many `do`s in a row on one socket, with no message left over, and callers
+  in parallel on their own sockets;
+- a `do` after a dump, and after a dump left early;
+- the handler bugs that the wire rule turns into errors: `mute` sends no
+  reply (`-ENOMSG`, `Error::NoReply`), and `twice` sends its reply two times,
+  so the next `do` refuses the second one (`-EIO`, `Error::WrongSequence`);
+  each time the `do` after it gets its reply on the same socket.
 
 The ignored tests in `tests/live.rs` talk to the loaded family with the Rust
 client of the same spec and with a C program built from the user header and

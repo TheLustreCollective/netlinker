@@ -264,9 +264,9 @@ fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
     );
 }
 
-#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
-fn the_tally_driver_is_valid_c(compiler: &str, std: &str) {
-    let label = format!("tally-driver-{compiler}{std}");
+#[test_matrix(["tally", "hush"], ["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_module_drivers_are_valid_c(driver: &str, compiler: &str, std: &str) {
+    let label = format!("{driver}-driver-{compiler}{std}");
     let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &label);
 
     for x in ["linux", "tally", "hush"] {
@@ -280,7 +280,12 @@ fn the_tally_driver_is_valid_c(compiler: &str, std: &str) {
             .expect("the headers of the family");
     }
 
-    let files = [("main.c", include_str!("drivers/tally.c").to_owned())];
+    let source = match driver {
+        "tally" => include_str!("drivers/tally.c"),
+        _ => include_str!("drivers/hush.c"),
+    };
+
+    let files = [("main.c", source.to_owned())];
 
     assert_eq!(
         compile(compiler, std, &label, &files),
