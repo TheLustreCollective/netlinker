@@ -1,0 +1,156 @@
+name: Packages
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/packages.yml
+      - Cargo.lock
+      - Cargo.toml
+      - netlinker-build/**
+      - netlinker-c/**
+      - rust-toolchain
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The ref to build
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to build
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  REF: ${{ inputs.ref || github.sha }}
+
+defaults:
+  run:
+    shell: bash -euxo pipefail {0}
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          target: ${{ env.TARGET }}
+          # The packages go to a release: they build nothing from a cache that other runs wrote.
+          cache: false
+      - run: cargo install --locked cargo-deb --version 3.8.0
+      - run: cargo install --locked cargo-generate-rpm --version 0.21.1
+      - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - run: cargo build --locked --release -p netlinker-c --features cli --target "$TARGET"
+      - run: file "target/$TARGET/release/netlinker-c" | tee /dev/stderr | grep -E 'static(ally|-pie) linked'
+      - run: cargo deb -p netlinker-c --target "$TARGET" --no-build --no-strip --output dist/
+      - run: cargo generate-rpm -p netlinker-c --target "$TARGET" --output dist/
+      - run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb
+      - run: mkdir -p reference/headers
+      - run: >-
+          cargo run --locked -p netlinker-c --features cli --
+          --settings netlinker-c/tests/reply/stock.settings.yaml --root reference/headers
+      - run: >-
+          cargo metadata --locked --no-deps --format-version 1
+          | jq -r '.packages[] | select(.name == "netlinker-c") | .version' > reference/version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-${{ matrix.arch }}
+          path: reference/
+          if-no-files-found: error
+  install:
+    name: Install (${{ matrix.arch }}, ${{ matrix.distro.name }})
+    needs: build
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container:
+      image: ${{ matrix.distro.image }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        distro:
+          - name: almalinux-8
+            image: almalinux@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+            format: rpm
+          - name: fedora-45
+            image: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+            format: rpm
+            lint: true
+          - name: ubuntu-22.04
+            image: ubuntu@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+            format: deb
+          - name: debian-13
+            image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+            format: deb
+            lint: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reference-${{ matrix.arch }}
+          path: reference
+      - if: matrix.distro.format == 'rpm'
+        run: dnf install --assumeyes diffutils
+      - if: matrix.distro.format == 'deb'
+        run: apt-get update
+      - if: matrix.distro.format == 'rpm' && matrix.distro.lint
+        run: dnf install --assumeyes rpmlint && rpmlint dist/*.rpm
+      - if: matrix.distro.format == 'deb' && matrix.distro.lint
+        run: apt-get install --yes lintian && lintian --fail-on error --info dist/*.deb
+      - if: matrix.distro.format == 'rpm'
+        run: |
+          dnf install --assumeyes ./dist/*.rpm
+          test "$(rpm --query --queryformat '%{VERSION}' netlinker-c)" = "$(cat reference/version)"
+          rpm --query --list netlinker-c > installed
+      - if: matrix.distro.format == 'deb'
+        run: |
+          apt-get install --yes ./dist/*.deb
+          test "$(dpkg-query --show --showformat '${Version}' netlinker-c)" = "$(cat reference/version)-1"
+          dpkg-query --listfiles netlinker-c > installed
+      - run: test "$(netlinker-c --version)" = "netlinker-c $(cat reference/version)"
+      - run: mkdir -p actual
+      - run: netlinker-c --settings netlinker-c/tests/reply/stock.settings.yaml --root actual
+      - run: diff --recursive reference/headers actual
+      - if: matrix.distro.format == 'rpm'
+        run: dnf remove --assumeyes netlinker-c && ! rpm --query netlinker-c
+      - if: matrix.distro.format == 'deb'
+        run: apt-get purge --yes netlinker-c && ! dpkg-query --show netlinker-c
+      - run: |
+          while read -r path; do
+            test -d "$path" || ! test -e "$path"
+          done < installed

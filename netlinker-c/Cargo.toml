@@ -39,3 +39,23 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
+[package.metadata.deb]
+assets = [
+  { source = "target/release/netlinker-c", dest = "usr/bin/", mode = "755" },
+  { source = "README.md", dest = "usr/share/doc/netlinker-c/", mode = "644" },
+]
+depends = ""
+extended-description = ""
+features = ["cli"]
+license-file = ["LICENSE", "0"]
+section = "devel"
+
+[package.metadata.generate-rpm]
+assets = [
+  { source = "target/release/netlinker-c", dest = "/usr/bin/netlinker-c", mode = "755" },
+  { source = "netlinker-c/README.md", dest = "/usr/share/doc/netlinker-c/README.md", mode = "644", doc = true },
+  { source = "netlinker-c/LICENSE", dest = "/usr/share/licenses/netlinker-c/LICENSE", mode = "644", doc = true },
+]
+auto-req = "no"
+require-sh = false
