@@ -47,7 +47,6 @@ assets = [
 ]
 depends = ""
 extended-description = ""
-features = ["cli"]
 license-file = ["LICENSE", "0"]
 section = "devel"
 
