@@ -20,12 +20,12 @@ static const struct nla_policy relay_peer_nl_policy[RELAY_A_PEER_MAX + 1] = {
 };
 
 /* RELAY_CMD_WALK - dump */
-static const struct nla_policy relay_walk_nl_policy[RELAY_A_NAME + 1] = {
+static const struct nla_policy relay_walk_nl_policy[RELAY_A_MAX + 1] = {
 	[RELAY_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
 };
 
 /* RELAY_CMD_GET - do */
-static const struct nla_policy relay_get_nl_policy[RELAY_A_PEER + 1] = {
+static const struct nla_policy relay_get_nl_policy[RELAY_A_MAX + 1] = {
 	[RELAY_A_ID] = { .type = NLA_U32, },
 	[RELAY_A_PEER] = NLA_POLICY_NESTED(relay_peer_nl_policy),
 };
@@ -66,10 +66,10 @@ struct relay_nl_walk_req {
 
 static inline int relay_nl_walk_req_parse(const struct nlmsghdr *nlh, struct relay_nl_walk_req *x, struct netlink_ext_ack *extack)
 {
-	struct nlattr *tb[RELAY_A_NAME + 1];
+	struct nlattr *tb[RELAY_A_MAX + 1];
 	int err;
 
-	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_NAME, relay_walk_nl_policy, extack);
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_walk_nl_policy, extack);
 
 	if (err)
 		return err;
@@ -95,10 +95,10 @@ struct relay_nl_get_req {
 
 static inline int relay_nl_get_req_parse(const struct nlmsghdr *nlh, struct relay_nl_get_req *x, struct netlink_ext_ack *extack)
 {
-	struct nlattr *tb[RELAY_A_PEER + 1];
+	struct nlattr *tb[RELAY_A_MAX + 1];
 	int err;
 
-	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_PEER, relay_get_nl_policy, extack);
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_get_nl_policy, extack);
 
 	if (err)
 		return err;

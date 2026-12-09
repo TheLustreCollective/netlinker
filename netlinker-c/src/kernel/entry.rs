@@ -122,7 +122,7 @@ impl Entry {
             let policy = policies.request(&self.command, mode).map(|x| {
                 [
                     Field::plain("policy", Value::Name(x.name.clone())),
-                    Field::plain("maxattr", Value::Name(x.max.clone())),
+                    Field::plain("maxattr", Value::Name(x.maxattr.clone())),
                 ]
             });
 

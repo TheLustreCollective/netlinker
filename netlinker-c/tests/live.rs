@@ -17,6 +17,7 @@ use test_case::test_case;
 
 const ID: u16 = 2;
 const MODE: u16 = 7;
+const TAG: u16 = 8;
 const UNKNOWN: u16 = 99;
 const OUT_OF_ENUM: u8 = 3;
 const RECEIVE_BUFFER: usize = 8192;
@@ -580,6 +581,24 @@ async fn an_unknown_attribute_is_refused() {
     assert_eq!(
         raw_get(&attributes).await,
         Some(refused(EINVAL, "unknown attribute"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn an_attribute_of_the_set_that_the_request_does_not_name_is_refused() {
+    let attributes = [
+        raw(ID, &1_u32.to_ne_bytes()),
+        raw(TAG, &1_u32.to_ne_bytes()),
+    ]
+    .concat();
+
+    let refused = raw_get(&attributes).await;
+
+    // The extack text differs between the two tables, so only the errno is compared.
+    assert!(
+        matches!(refused, Some(Error::Kernel { errno: EINVAL, .. })),
+        "{refused:?}"
     );
 }
 

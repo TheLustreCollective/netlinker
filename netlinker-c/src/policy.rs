@@ -172,7 +172,8 @@ pub(crate) enum Size {
 pub(crate) struct Policy {
     pub(crate) name: Ident,
     comment: Option<(Ident, Mode)>,
-    pub(crate) max: Ident,
+    max: Ident,
+    pub(crate) maxattr: Ident,
     entries: Vec<(Ident, Rule)>,
 }
 
@@ -223,15 +224,23 @@ fn policy<'s>(
         }
     }
 
-    let max = match (size, &comment, entries.last()) {
-        (Size::Request, Some(_), Some((last, _))) => last.clone(),
-        _ => prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
+    let whole = prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?;
+
+    let maxattr = match (&comment, entries.last()) {
+        (Some(_), Some((last, _))) => last.clone(),
+        _ => whole.clone(),
+    };
+
+    let max = match size {
+        Size::Request => maxattr.clone(),
+        Size::Set => whole,
     };
 
     Ok(Policy {
         name,
         comment,
         max,
+        maxattr,
         entries,
     })
 }

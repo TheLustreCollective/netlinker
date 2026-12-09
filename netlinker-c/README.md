@@ -10,7 +10,7 @@ It uses the spec parser from [`netlinker-build`](https://docs.rs/netlinker-build
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `Output::Uapi`     | uAPI header: family name/version macros, constants and enums, attribute set enums, and command enum             |
 | `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array and a request reader for each request     |
-| `Output::Family`   | Single-TU kernel header with the policies, request readers, operation table, and `genl_family` struct          |
+| `Output::Family`   | Single-TU kernel header with the policies, request readers, operation table, and `genl_family` struct           |
 | `Output::Reply`    | Kernel header with a record and a put function for each reply, so that a handler fills a struct, not attributes |
 | `Output::User`     | libnl3 user-space header: reply structs/parsers, request structs/serializers, and `do`/`dump` call wrappers     |
 | `Builder::runtime` | Shared libnl3 runtime header included by generated user headers (no spec needed)                                |
@@ -628,16 +628,24 @@ later.
   names, not to the max of its set: `relay_get_nl_policy[RELAY_A_PEER + 1]`.
   A request attribute above it is refused by the kernel as unknown. Nested
   policies keep the size of their set. The policy header does not change.
+  The request reader of the operation parses with the same size, so it
+  reads no entry past the end of the policy. A handler that parses a request
+  without the reader must pass `ARRAY_SIZE(<policy>) - 1` as the max type,
+  not `<FAMILY>_A_MAX`: the kernel reads one policy entry for each attribute
+  type up to the max type.
 - `struct genl_split_ops <family>_nl_ops[]` has one entry for each `do` and
   one for each `dump`, in command order, with `.policy` and `.maxattr` when
   the mode has request attributes, and `.flags` with the spec flags and
   `GENL_CMD_CAP_DO` or `GENL_CMD_CAP_DUMP`. `genl_family` gets `.split_ops`
   and `.n_split_ops` in place of `.ops` and `.n_ops`.
 - The kernel validates each request strictly against its policy before the
-  handler runs, and `CTRL_CMD_GETPOLICY` shows the policies. A `doit` reads
-  `info->attrs` and does not parse; a `dump` finds them through
-  `genl_dumpit_info(cb)`. A `dump` with request attributes no longer needs
-  `dump` in `dont-validate`.
+  handler runs, and `CTRL_CMD_GETPOLICY` shows the policies. A `doit` can
+  read `info->attrs`, and a `dump` finds them through `genl_dumpit_info(cb)`.
+  The request reader parses the request again with the same policy: it finds
+  nothing that the kernel did not refuse, and it gives the record and the
+  cursors of the request, so a handler that uses it is the same for both
+  tables. A `dump` with request attributes no longer needs `dump` in
+  `dont-validate`.
 - A `multi-attr` attribute has one policy entry, and the kernel checks each
   instance against it; `info->attrs` holds the last instance only, so a
   handler that takes several walks the message.
@@ -655,10 +663,12 @@ matching members of `genl_family`. The consumer defines the macro when the
 kernel has `struct genl_split_ops`; a Linux 6.2 or later kernel always has it,
 so a configure check can test for the struct. In the `#else` branch the
 kernel does not parse the request: `info->attrs` is `NULL`, and the handler
-parses with the generated policy, as with the default table. The policy has
-the size of the request in both branches, so `ARRAY_SIZE(<policy>)` sizes the
-handler's attribute array. Because the `genl_ops` table is always written, the
-rules of the default table still apply: no `pre` or `post` on a `do`, and a
+reads the request with its reader, as with the default table. The policies
+keep the size of their set in both branches, as in the default output, so
+the reader, and a handler that parses with `<FAMILY>_A_MAX`, read no entry
+past the end of the array; the split entries give `.maxattr` the largest
+attribute of the request, and the kernel refuses an attribute above it as
+unknown. Because the `genl_ops` table is always written, the rules of the default table still apply: no `pre` or `post` on a `do`, and a
 `dump` with request attributes needs `dump` in `dont-validate`.
 
 ## User-space header (libnl3)

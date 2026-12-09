@@ -468,8 +468,8 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let policies = policies(
         x,
         match settings.split {
-            Split::Off => Size::Set,
-            Split::On | Split::Guarded(_) => Size::Request,
+            Split::Off | Split::Guarded(_) => Size::Set,
+            Split::On => Size::Request,
         },
     )?;
     let family = lower(&spec.name);
