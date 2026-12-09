@@ -370,6 +370,28 @@ static void put_show(const struct batch_nl_put_do_req *req)
 	pair_close(&p);
 }
 
+static void put_each(void)
+{
+	static const unsigned char blob[] = { 1, 2, 3, 4, 5 };
+	static const uint32_t tags[] = { 7, 8, 9 };
+	static const struct batch_nl_inner_req inner = { { 1 }, 6 };
+	static const struct batch_nl_inner_req inners[] = { { { 1 }, 1 }, { { 1 }, 2 } };
+	const struct batch_nl_put_do_req req = {
+		.present = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+		.name = { names(2), 2 },
+		.id = 4,
+		.port = 443,
+		.addr = 0x7f000001U,
+		.label = "a label",
+		.blob = { blob, sizeof(blob) },
+		.inner = &inner,
+		.tags = { tags, 3 },
+		.inners = { inners, 2 },
+	};
+
+	put_show(&req);
+}
+
 static void empty_nest(void)
 {
 	static const struct batch_nl_inner_req empty;
@@ -416,6 +438,7 @@ static const struct {
 	{ "wrap", wrap },
 	{ "empty-nest", empty_nest },
 	{ "empty-multi-nest", empty_multi_nest },
+	{ "put-each", put_each },
 };
 
 int main(int argc, char **argv)
