@@ -12,7 +12,22 @@ since=$(dmesg | awk -v marker="$1" 'index($0, marker) { found = 1; lines = ""; n
 	exit 1
 }
 
-bad=$(printf '%s' "$since" | grep -E '\b(WARNING|BUG|Oops|KASAN|UBSAN|refcount_t)\b|possible circular locking|suspicious RCU|sleeping function called' || true)
+problems=(
+	'\b(WARNING|BUG|Oops|KASAN|UBSAN|refcount_t|ODEBUG|DEBUG_LOCKS_WARN_ON)\b'
+	'possible circular locking'
+	'suspicious RCU'
+	'sleeping function called'
+	'unreferenced object'
+	'INFO: trying to register non-static key'
+	'inconsistent lock state'
+	'list_(add|del) corruption'
+	'detected buffer overflow'
+	'usercopy:'
+)
+
+pattern=$(IFS='|' && printf '%s' "${problems[*]}")
+
+bad=$(printf '%s' "$since" | grep -E "$pattern" || true)
 
 if [ -n "$bad" ]; then
 	echo "the kernel log since the marker has these problems:" >&2
