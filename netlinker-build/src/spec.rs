@@ -337,16 +337,16 @@ operations:
 
     #[test]
     fn an_unknown_property_of_an_operation_is_an_error_with_its_place() {
-        let x = SPEC.replace("      flags:", "      colour: red\n      flags:");
+        let x = SPEC.replace("      flags:", "      color: red\n      flags:");
 
         assert_snapshot!(x.parse::<Spec>().unwrap_err(), @"
-        error: line 31 column 7: invalid value: property `colour`, expected no extra property in this place
+        error: line 31 column 7: invalid value: property `color`, expected no extra property in this place
           --> <input>:31:7
            |
         29 |       doc: Get one device.
         30 |       attribute-set: device
-        31 |       colour: red
-           |       ^ invalid value: property `colour`, expected no extra property in this place
+        31 |       color: red
+           |       ^ invalid value: property `color`, expected no extra property in this place
         32 |       flags: [ admin-perm ]
         33 |       dump:
            |

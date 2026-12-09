@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * A user-space stand-in for the kernel attribute writers. It keeps the
- * documented behaviour that the generated reply writers depend on: a put
+ * documented behavior that the generated reply writers depend on: a put
  * that does not fit gives -EMSGSIZE and writes nothing, a cancel trims the
  * message back to the mark.
  */

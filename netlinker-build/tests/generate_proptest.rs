@@ -15,7 +15,7 @@ struct Attribute {
     r#type: Index,
     multi: bool,
     big: bool,
-    colour: bool,
+    color: bool,
     nest: Index,
 }
 
@@ -36,11 +36,11 @@ fn attribute() -> impl Strategy<Value = Attribute> {
         any::<bool>(),
         any::<Index>(),
     )
-        .prop_map(|(r#type, multi, big, colour, nest)| Attribute {
+        .prop_map(|(r#type, multi, big, color, nest)| Attribute {
             r#type,
             multi,
             big,
-            colour,
+            color,
             nest,
         })
 }
@@ -65,8 +65,8 @@ fn yaml_attribute(name: &str, x: &Attribute, later: &[String]) -> String {
         line += ", byte-order: big-endian";
     }
 
-    if x.colour && ["u8", "u16", "u32"].contains(&kind) {
-        line += ", enum: colour";
+    if x.color && ["u8", "u16", "u32"].contains(&kind) {
+        line += ", enum: color";
     }
 
     line + " }\n"
@@ -94,7 +94,7 @@ fn spec() -> impl Strategy<Value = String> {
             let mut attr_names = attrs.into_iter();
 
             let mut text = String::from(
-                "name: arbitrary\ndoc: An arbitrary family.\ndefinitions:\n  - name: colour\n    type: enum\n    entries: [red, green, blue]\nattribute-sets:\n",
+                "name: arbitrary\ndoc: An arbitrary family.\ndefinitions:\n  - name: color\n    type: enum\n    entries: [red, green, blue]\nattribute-sets:\n",
             );
 
             let mut members: Vec<(&str, Vec<String>)> = vec![];

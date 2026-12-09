@@ -522,7 +522,7 @@ operations:
     ];
 
     #[test_case("hue", &[], configure(), "ok" ; "no shared name")]
-    #[test_case("colour", &[("- name: other", "- name: colour")], configure(), "`Colour` names two different things in the output" ; "a record and an enum")]
+    #[test_case("color", &[("- name: other", "- name: color")], configure(), "`Color` names two different things in the output" ; "a record and an enum")]
     #[test_case("hue", &[("- name: other", "- name: get-request")], configure(), "`GetRequest` names two different things in the output" ; "a record and a request type")]
     #[test_case("get-request", &[], configure(), "`GetRequest` names two different things in the output" ; "an enum and a request type")]
     #[test_case("hue", TWIN, configure().build_client(false), "`GetRequest` names two different things in the output" ; "two request types")]
