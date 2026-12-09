@@ -60,7 +60,6 @@ fn c_refuses_a_string_with_a_nul_inside() {
 }
 
 const UINT_7: [u8; 8] = [8, 0, 11, 0, 7, 0, 0, 0];
-const UINT_7_WIDE: [u8; 12] = [12, 0, 11, 0, 7, 0, 0, 0, 0, 0, 0, 0];
 
 fn set() -> Reader<'static> {
     let link = Link {
@@ -106,10 +105,10 @@ fn rust_puts_a_small_uint_in_4_bytes() {
 }
 
 #[test]
-fn c_puts_each_uint_in_8_bytes() {
+fn c_puts_a_small_uint_in_4_bytes() {
     let Some(Written::Bytes { bytes, .. }) = reader_put(&set()) else {
         panic!("the C writer puts a set request");
     };
 
-    assert!(bytes.windows(UINT_7_WIDE.len()).any(|x| x == UINT_7_WIDE));
+    assert!(bytes.windows(UINT_7.len()).any(|x| x == UINT_7));
 }

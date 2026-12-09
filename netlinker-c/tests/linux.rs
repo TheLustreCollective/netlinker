@@ -515,3 +515,19 @@ fn a_length_or_a_count_that_would_wrap_is_emsgsize() {
          count: size above the bound: 1, do: -90, error: 0, sent: -1\n"
     );
 }
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_uint_or_sint_that_fits_32_bits_is_put_in_4_bytes() {
+    let output = run(
+        "widths",
+        &[("reader", include_str!("reader.yaml"))],
+        &[("main.c", include_str!("drivers/widths.c").to_owned())],
+        &[],
+    );
+
+    assert_eq!(
+        output,
+        "uint 4294967295: 4\nuint 4294967296: 8\nsint -2147483648: 4\nsint -2147483649: 8\n"
+    );
+}

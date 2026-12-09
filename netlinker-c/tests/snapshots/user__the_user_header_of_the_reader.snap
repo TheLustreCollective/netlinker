@@ -298,9 +298,9 @@ static inline int reader_nl_set_do_put(struct nl_msg *m, const struct reader_nl_
 		return -EMSGSIZE;
 	if (req->present.s64 && netlinker_put(m, READER_A_ITEM_S64, &req->s64, sizeof(req->s64)) < 0)
 		return -EMSGSIZE;
-	if (req->present.uint && netlinker_put(m, READER_A_ITEM_UINT, &req->uint, sizeof(req->uint)) < 0)
+	if (req->present.uint && netlinker_put_uint(m, READER_A_ITEM_UINT, req->uint) < 0)
 		return -EMSGSIZE;
-	if (req->present.sint && netlinker_put(m, READER_A_ITEM_SINT, &req->sint, sizeof(req->sint)) < 0)
+	if (req->present.sint && netlinker_put_sint(m, READER_A_ITEM_SINT, req->sint) < 0)
 		return -EMSGSIZE;
 	if (req->present.port && netlinker_put_be16(m, READER_A_ITEM_PORT, req->port) < 0)
 		return -EMSGSIZE;
