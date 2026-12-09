@@ -30,7 +30,7 @@
     {
       "measures": {
         "allocations": {
-          "value": 90
+          "value": 80
         }
       }
     }
@@ -39,7 +39,7 @@
     {
       "measures": {
         "allocations": {
-          "value": 90
+          "value": 80
         }
       }
     }
