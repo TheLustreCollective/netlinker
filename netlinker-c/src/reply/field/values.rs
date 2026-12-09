@@ -1,4 +1,4 @@
-use super::{Field, Form, Value};
+use super::{Field, Flow, Form, Value};
 use crate::{Error, text::Ident};
 use genco::{lang::c, prelude::*};
 
@@ -77,5 +77,13 @@ impl Field {
                     return err;
             },
         })
+    }
+
+    pub(in crate::reply) const fn nests(&self) -> Option<&Ident> {
+        match (&self.form, &self.value) {
+            (Form::List(Flow::Values(_)), _) => None,
+            (_, Value::Nest { record, .. }) => Some(record),
+            (_, _) => None,
+        }
     }
 }
