@@ -1,0 +1,2 @@
+obj-m := canary.o
+ccflags-y := -Werror
