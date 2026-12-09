@@ -12,7 +12,15 @@ use netlinker_fixtures::{
         Walk,
     },
 };
-use std::{collections::BTreeSet, fmt::Display, fs, net::Ipv4Addr, process::Command, thread};
+use std::{
+    collections::BTreeSet,
+    env::{self, VarError},
+    fmt::Display,
+    fs,
+    net::Ipv4Addr,
+    process::Command,
+    thread,
+};
 use test_case::test_case;
 
 const ID: u16 = 2;
@@ -27,6 +35,7 @@ const ERANGE: i32 = 34;
 const CLOSED_DUMPS: usize = 200;
 const CALLERS: usize = 8;
 const TAGS: u32 = 1000;
+const TABLE: &str = "NETLINKER_LIVE_TABLE";
 const SETTINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
@@ -404,6 +413,14 @@ fn refused(errno: i32, text: &str) -> Error {
     }
 }
 
+fn by_table(genl_ops: &'static str, split: &'static str) -> &'static str {
+    match env::var(TABLE) {
+        Err(VarError::NotPresent) => genl_ops,
+        Ok(x) if x == "split" => split,
+        x => panic!("{TABLE} is unset or split, not {x:?}"),
+    }
+}
+
 async fn raw_get(attributes: &[u8]) -> Option<Error> {
     let mut genl = connect().await;
     let family = genl.family_id(Tally::NAME).await.expect("the tally family");
@@ -580,7 +597,10 @@ async fn an_unknown_attribute_is_refused() {
 
     assert_eq!(
         raw_get(&attributes).await,
-        Some(refused(EINVAL, "unknown attribute"))
+        Some(refused(
+            EINVAL,
+            by_table("unknown attribute", "Unknown attribute type")
+        ))
     );
 }
 
@@ -593,12 +613,12 @@ async fn an_attribute_of_the_set_that_the_request_does_not_name_is_refused() {
     ]
     .concat();
 
-    let refused = raw_get(&attributes).await;
-
-    // The extack text differs between the two tables, so only the errno is compared.
-    assert!(
-        matches!(refused, Some(Error::Kernel { errno: EINVAL, .. })),
-        "{refused:?}"
+    assert_eq!(
+        raw_get(&attributes).await,
+        Some(refused(
+            EINVAL,
+            by_table("unknown attribute", "Unknown attribute type")
+        ))
     );
 }
 
@@ -616,7 +636,10 @@ async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
 async fn an_attribute_that_the_dump_request_does_not_have_is_refused_by_the_reader() {
     assert_eq!(
         raw_dump(&raw(ID, &1_u32.to_ne_bytes())).await,
-        Some(refused(EINVAL, "unknown attribute"))
+        Some(refused(
+            EINVAL,
+            by_table("unknown attribute", "Unsupported attribute")
+        ))
     );
 }
 

@@ -1116,7 +1116,12 @@ also builds the module with `ccflags-y += -DHAVE_GENL_SPLIT_OPS`, loads that
 build, and runs all the `live` tests again, so the same tests pass against
 the `genl_split_ops` table. There the kernel validates each request against
 the policy of its operation before the handler runs; the handlers parse the
-request again with the same policy, so they work under both tables. It then loads the `ledger` module of `tests/split`
+request again with the same policy, so they work under both tables. The
+kernel refuses an unknown attribute before the reader does, with its own
+extack text: `Unknown attribute type` above `.maxattr`, and `Unsupported
+attribute` for a type with no policy entry. The job sets
+`NETLINKER_LIVE_TABLE=split` for this run, and the tests that compare that
+text expect the text of the table. It then loads the `ledger` module of `tests/split`
 (settings file `tests/split/ledger.settings.yaml`, with `split-ops: true`),
 and the ignored test in `tests/getpolicy.rs` reads its policies with
 `CTRL_CMD_GETPOLICY`: each request has a policy of its own with only the

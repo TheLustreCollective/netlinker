@@ -179,7 +179,8 @@ jobs:
           cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
           --color never 2>&1 | tee "$RUNNER_TEMP/guarded-run.txt"
         env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo --preserve-env=NETLINKER_LIVE_TABLE
+          NETLINKER_LIVE_TABLE: split
       - if: ${{ !cancelled() }}
         run: sudo rmmod tally
       - if: ${{ !cancelled() }}
