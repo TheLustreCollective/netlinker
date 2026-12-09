@@ -211,14 +211,14 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "netlinker"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "netlinker-build"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "ordermap",
  "prettyplease",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-c"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "genco",
  "netlinker-build",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "netlinker-fixtures"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "netlinker",
  "serde",
