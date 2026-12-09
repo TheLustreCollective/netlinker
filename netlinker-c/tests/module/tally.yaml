@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 name: tally
-doc: A family that a kernel module build test uses.
+doc: A family that the module test loads, with each kernel feature of the generator.
 protocol: genetlink
 definitions:
   - { name: mode, type: enum, value-start: 1, entries: [ idle, busy ] }
 attribute-sets:
   - name: tally
     attributes:
+      - { name: pad, type: pad }
       - { name: id, type: u32, checks: { min: 1 } }
       - { name: name, type: string, checks: { max-len: 15 } }
       - { name: peer, type: nest, nested-attributes: peer }
@@ -15,22 +16,50 @@ attribute-sets:
       - { name: mode, type: u8, enum: mode }
       - { name: tag, type: u32, multi-attr: true }
       - { name: peers, type: nest, nested-attributes: peer, multi-attr: true }
+      - { name: note, type: string }
+      - { name: via, type: nest, nested-attributes: via }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
+  - name: via
+    attributes:
+      - { name: peer, type: nest, nested-attributes: peer }
+      - { name: port, type: u16 }
+  - name: sample
+    attributes:
+      - { name: pad, type: pad }
+      - { name: small, type: u8 }
+      - { name: half, type: u16 }
+      - { name: word, type: u32 }
+      - { name: size, type: u64 }
+      - { name: delta, type: s8 }
+      - { name: shift, type: s16 }
+      - { name: offset, type: s32 }
+      - { name: balance, type: s64 }
+      - { name: count, type: uint }
+      - { name: change, type: sint }
+      - { name: live, type: flag }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: label, type: string }
+      - { name: blob, type: binary }
 operations:
   list:
     - name: get
-      doc: Get a tally.
+      doc: Get a tally, or dump each tally of one mode.
       attribute-set: tally
+      dont-validate: [ dump ]
       do:
         request:
           attributes: [ id, peer, limit, offset, mode ]
         reply:
-          attributes: [ id, name ]
+          attributes: [ id, name, mode, limit, note, peer, via, tag ]
       dump:
+        pre: tally-filter
+        request:
+          attributes: [ mode ]
         reply:
-          attributes: [ id, name, tag ]
+          attributes: [ id, name, mode, limit, note, peer, via, tag ]
     - name: reset
       doc: Reset each tally.
       flags: [ admin-perm ]
@@ -41,6 +70,18 @@ operations:
       dump:
         reply:
           attributes: [ tag, peers ]
+    - name: sample
+      doc: Get one value of each type.
+      attribute-set: sample
+      do:
+        reply:
+          attributes: [ small, half, word, size, delta, shift, offset, balance, count, change, live, port, addr, label, blob ]
+    - name: count
+      doc: Dump more tallies than one message holds.
+      attribute-set: tally
+      dump:
+        reply:
+          attributes: [ id ]
     - name: changed
       doc: Tells that a tally changed.
       attribute-set: tally

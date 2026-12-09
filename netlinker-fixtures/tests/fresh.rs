@@ -74,15 +74,35 @@ fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file
         .parse()
         .expect("a valid fixture spec");
 
-    let fresh = builder.generate(&spec).expect("output for the fixture");
-    let path = dir.join(file);
+    fresh(
+        &dir.join(file),
+        &builder.generate(&spec).expect("output for the fixture"),
+    );
+}
 
+#[test]
+fn the_committed_tally_matches_its_settings_file() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+    let file = from_settings(dir.join("../netlinker-c/tests/module/tally.settings.yaml"))
+        .expect("a valid settings file")
+        .out_dir(scratch(env!("CARGO_TARGET_TMPDIR"), "tally-settings"))
+        .compile::<Strict>()
+        .expect("a written family file");
+
+    fresh(
+        &dir.join("tally/tally.rs"),
+        &fs::read_to_string(file).expect("the family file"),
+    );
+}
+
+fn fresh(path: &Path, text: &str) {
     if env::var_os("NETLINKER_REFRESH").is_some() {
-        fs::write(&path, &fresh).expect("a writable fixture");
+        fs::write(path, text).expect("a writable fixture");
     }
 
     assert!(
-        fs::read_to_string(&path).is_ok_and(|x| x == fresh),
+        fs::read_to_string(path).is_ok_and(|x| x == text),
         "{} is stale: run `NETLINKER_REFRESH=1 cargo test -p netlinker-fixtures --test fresh`",
         path.display()
     );

@@ -114,28 +114,46 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update
       - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
-      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only
+      # The live tests need the tally module; the Kernel Module job loads it and runs them.
+      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only -E 'not binary(live)'
   kernel_module:
     name: Kernel Module
     runs-on: ubuntu-latest
+    env:
+      MARKER: netlinker module test ${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update
-      - run: sudo apt-get install --yes "linux-headers-$(uname -r)"
+      - run: sudo apt-get install --yes "linux-headers-$(uname -r)" libnl-3-dev libnl-genl-3-dev pkg-config
       - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/module"
       - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
       - run: >-
           cargo run --locked --features cli -p netlinker-c --
-          netlinker-c/tests/module/tally.yaml
-          --uapi "$RUNNER_TEMP/module/include/linux/tally.h"
-          --policy "$RUNNER_TEMP/module/include/tally/policy.h"
-          --family "$RUNNER_TEMP/module/include/tally/family.h"
-          --reply "$RUNNER_TEMP/module/include/tally/reply.h"
-          --reply-header tally/reply.h
-          --push walk.tag
-          --push walk.peers
+          --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/module/include"
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
+      - run: uname -a
+      - run: modinfo "$RUNNER_TEMP/module/tally.ko"
+      - run: echo "$MARKER" | sudo tee /dev/kmsg
+      - run: >-
+          cargo nextest list --all-features -p netlinker-c --test live --run-ignored all
+          --message-format json > "$RUNNER_TEMP/live-list.json"
+      - run: sudo insmod "$RUNNER_TEMP/module/tally.ko"
+      - run: >-
+          cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
+          --color never 2>&1 | tee "$RUNNER_TEMP/live-run.txt"
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+      - if: ${{ !cancelled() }}
+        run: sudo rmmod tally
+      - if: ${{ !cancelled() }}
+        run: sudo netlinker-c/tests/module/check-log.sh "$MARKER"
+      - if: ${{ !cancelled() }}
+        run: netlinker-c/tests/module/check-count.sh "$RUNNER_TEMP/live-list.json" "$RUNNER_TEMP/live-run.txt"
+      - if: failure()
+        run: sudo dmesg
   cargo_msrv:
     name: Cargo MSRV
     runs-on: ubuntu-latest

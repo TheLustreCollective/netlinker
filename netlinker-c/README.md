@@ -784,5 +784,42 @@ one queries the running kernel for its generic netlink families), so they
 require Linux, libnl3, and `pkg-config`:
 
 ```sh
-cargo nextest run -p netlinker-c --run-ignored only
+cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live)'
 ```
+
+## Running the module test
+
+`tests/module` is a small kernel module that serves the `tally` family of
+`tests/module/tally.yaml` through the generated policy, family, and reply
+headers. It uses each kernel feature of the generator: a do with and without a
+reply, a dump with a filter, the list forms, nests, optional fields, a one-of,
+each scalar type, policy refusals, a handler error with extack text, and a dump
+that resumes over several messages.
+
+The ignored tests in `tests/live.rs` talk to the loaded family with the Rust
+client of the same spec and with a C program built from the user header and
+libnl3, and check that both clients read the same records and refusals.
+Without the family, they fail and tell you to load the module first. You need
+Linux, the headers of the running kernel, libnl3, `pkg-config`, and root:
+
+```sh
+mkdir -p /tmp/tally
+cp -R netlinker-c/tests/module/. /tmp/tally
+mkdir -p /tmp/tally/include/linux /tmp/tally/include/tally
+cargo run --features cli -p netlinker-c -- \
+  --settings netlinker-c/tests/module/tally.settings.yaml --root /tmp/tally/include
+make -C "/lib/modules/$(uname -r)/build" M=/tmp/tally modules
+
+echo "tally start" | sudo tee /dev/kmsg
+sudo insmod /tmp/tally/tally.ko
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=sudo \
+  cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
+sudo rmmod tally
+sudo netlinker-c/tests/module/check-log.sh "tally start"
+```
+
+`check-log.sh` fails when the kernel log after the marker line has a warning,
+a bug, an oops, or a report from KASAN, UBSAN, lockdep, RCU, or `refcount_t`.
+CI runs these steps in the Kernel Module job.
+CI also lists the `live` binary and runs `check-count.sh`, which fails when
+fewer tests ran and passed than the binary holds, or when it holds none.

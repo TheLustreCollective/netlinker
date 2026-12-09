@@ -1,9 +1,14 @@
-use netlinker_c::{Builder, Output, Source, configure};
+use netlinker_c::{Builder, Output, Source, configure, from_settings};
 use netlinker_fixtures::scratch;
 use std::{fs, process::Command};
 use test_case::test_matrix;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stub");
+
+const TALLY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/module/tally.settings.yaml"
+);
 
 const CASES: &str = "struct wire {
 \tconst char *name;
@@ -224,6 +229,28 @@ fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
 
     assert_eq!(
         compile(compiler, std, &format!("wire-{compiler}{std}"), &files),
+        (true, String::new())
+    );
+}
+
+#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_tally_driver_is_valid_c(compiler: &str, std: &str) {
+    let label = format!("tally-driver-{compiler}{std}");
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &label);
+
+    for x in ["linux", "tally"] {
+        fs::create_dir_all(dir.join(x)).expect("a scratch directory");
+    }
+
+    from_settings(TALLY)
+        .expect("a valid settings file")
+        .write(&dir)
+        .expect("the tally headers");
+
+    let files = [("main.c", include_str!("drivers/tally.c").to_owned())];
+
+    assert_eq!(
+        compile(compiler, std, &label, &files),
         (true, String::new())
     );
 }
