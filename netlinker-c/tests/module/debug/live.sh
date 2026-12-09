@@ -14,7 +14,7 @@ workspace=$4
 log=$5
 here=$(cd "$(dirname "$0")" && pwd)
 marker="netlinker module test $(date +%s%N)"
-tests=0
+status=0
 
 # shellcheck source=netlinker-c/tests/module/debug/lib.sh
 . "$here/lib.sh"
@@ -27,14 +27,22 @@ phase "module build" make -C "$tree" M="$module" modules
 phase "kmemleak clear" forget_leaks
 mark "$marker"
 phase insmod insmod "$module/tally.ko"
+cargo-nextest nextest list \
+	--archive-file "$archive" \
+	--workspace-remap "$workspace" \
+	--extract-to "$(mktemp -d -p "$module")" \
+	--run-ignored all \
+	--message-format json > "$module/live-list.json"
 phase "live tests" env INSTA_WORKSPACE_ROOT="$workspace" CI=true cargo-nextest nextest run \
 	--archive-file "$archive" \
 	--workspace-remap "$workspace" \
 	--extract-to "$(mktemp -d -p "$module")" \
 	--run-ignored only \
-	--no-fail-fast || tests=$?
+	--no-fail-fast \
+	--color never 2>&1 | tee "$module/live-run.txt" || status=1
 phase rmmod rmmod tally
 phase "kmemleak scan" report_leaks
-phase "log check" "$here/../check-log.sh" "$marker"
+phase "log check" "$here/../check-log.sh" "$marker" || status=1
+phase "test count" "$here/../check-count.sh" "$module/live-list.json" "$module/live-run.txt" || status=1
 
-exit "$tests"
+exit "$status"
