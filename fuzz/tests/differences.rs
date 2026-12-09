@@ -1,0 +1,113 @@
+//! The places where the Rust and C readers of one reply differ by design.
+
+use netlinker::{Decode, Error};
+use netlinker_fuzz::{
+    c::{Reader, Written, reader_put, stock_text},
+    reader::{Link, Mode, Peer, SetRequest},
+    stock::Texts,
+};
+
+const TEXTS: u8 = 5;
+
+fn texts(name: &[u8]) -> Vec<u8> {
+    let mut out = vec![];
+
+    netlinker::put(&mut out, 14, name).expect("a short name");
+    netlinker::put(&mut out, 15, &[]).expect("an empty blob");
+
+    out
+}
+
+#[test]
+fn rust_reads_a_string_with_no_nul() {
+    assert!(Texts::decode(&texts(b"ab")).is_ok());
+}
+
+#[test]
+fn c_refuses_a_string_with_no_nul() {
+    assert_eq!(stock_text(TEXTS, &texts(b"ab")), None);
+}
+
+#[test]
+fn rust_refuses_a_string_that_is_not_utf8() {
+    assert!(matches!(
+        Texts::decode(&texts(b"\xff\0")),
+        Err(Error::Utf8 { .. })
+    ));
+}
+
+#[test]
+fn c_reads_a_string_that_is_not_utf8() {
+    assert_eq!(
+        stock_text(TEXTS, &texts(b"\xff\0")),
+        Some("name=sff;blob=b;".into())
+    );
+}
+
+#[test]
+fn rust_keeps_the_bytes_after_a_nul() {
+    assert_eq!(Texts::decode(&texts(b"a\0b\0")).map(|x| x.name), Ok("a\0b"));
+}
+
+#[test]
+fn c_cuts_a_string_at_its_first_nul() {
+    assert_eq!(
+        stock_text(TEXTS, &texts(b"a\0b\0")),
+        Some("name=s61;blob=b;".into())
+    );
+}
+
+const UINT_7: [u8; 8] = [8, 0, 11, 0, 7, 0, 0, 0];
+const UINT_7_WIDE: [u8; 12] = [12, 0, 11, 0, 7, 0, 0, 0, 0, 0, 0, 0];
+
+fn set() -> Reader<'static> {
+    let link = Link {
+        id: 0,
+        key: &[],
+        salt: &[],
+        data: &[],
+        peer: Peer { id: 0 },
+    };
+
+    Reader::Set(SetRequest {
+        flag: false,
+        mode: Mode::Idle,
+        u16: 0,
+        id: 0,
+        u64: 0,
+        s8: 0,
+        s16: 0,
+        s32: 0,
+        s64: 0,
+        uint: 7,
+        sint: 0,
+        port: 0,
+        addr: 0,
+        name: "",
+        label: "",
+        blob: &[],
+        raw: &[],
+        mask: 0,
+        link,
+        links: vec![],
+        tags: vec![],
+    })
+}
+
+#[test]
+fn rust_puts_a_small_uint_in_4_bytes() {
+    let mut out = vec![];
+
+    netlinker::put_uint(&mut out, 11, 7).expect("a small attribute");
+
+    assert_eq!(out, UINT_7);
+}
+
+#[test]
+fn c_puts_each_uint_in_8_bytes() {
+    let Some(Written::Bytes { bytes, .. }) = reader_put(&set()) else {
+        panic!("the C writer puts a set request");
+    };
+
+    assert!(bytes.windows(UINT_7_WIDE.len()).any(|x| x == UINT_7_WIDE));
+}

@@ -1,0 +1,89 @@
+[package]
+edition = "2024"
+license = "MIT"
+name = "netlinker-fuzz"
+publish = false
+version = "0.0.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+arbitrary = { version = "1.5", features = ["derive"] }
+libfuzzer-sys = "0.4.13"
+netlinker = { path = "../netlinker" }
+netlinker-build = { path = "../netlinker-build" }
+netlinker-c = { path = "../netlinker-c" }
+netlinker-fixtures = { path = "../netlinker-fixtures" }
+
+[build-dependencies]
+cc = "1.2"
+netlinker-build = { path = "../netlinker-build" }
+netlinker-c = { path = "../netlinker-c" }
+
+[[bin]]
+bench = false
+doc = false
+name = "wire"
+path = "fuzz_targets/wire.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "readers"
+path = "fuzz_targets/readers.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "reply_diff"
+path = "fuzz_targets/reply_diff.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "request_diff"
+path = "fuzz_targets/request_diff.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "round_trip"
+path = "fuzz_targets/round_trip.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "spec_text"
+path = "fuzz_targets/spec_text.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "settings_text"
+path = "fuzz_targets/settings_text.rs"
+test = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unreachable_pub = "deny"
+
+[lints.clippy]
+cast_lossless = "warn"
+cast_possible_wrap = "warn"
+disallowed_macros = "deny"
+disallowed_types = "deny"
+indexing_slicing = "deny"
+mod_module_files = "deny"
+uninlined_format_args = "warn"
+unreadable_literal = "deny"
+unseparated_literal_suffix = "deny"
+unwrap_used = "deny"
