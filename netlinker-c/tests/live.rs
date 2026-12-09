@@ -419,6 +419,22 @@ async fn raw_get(attributes: &[u8]) -> Option<Error> {
     replies.next().await.err()
 }
 
+async fn raw_dump(attributes: &[u8]) -> Option<Error> {
+    let mut genl = connect().await;
+    let family = genl.family_id(Tally::NAME).await.expect("the tally family");
+
+    let request = RawRequest::dump(
+        family,
+        <GetDumpRequest as Request>::COMMAND,
+        Tally::VERSION,
+        attributes,
+    );
+
+    let mut replies = genl.raw(&request).await.expect("a sent dump");
+
+    replies.next().await.err()
+}
+
 #[tokio::test]
 #[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
 async fn a_do_gets_the_record_of_one_tally() {
@@ -570,22 +586,18 @@ async fn an_unknown_attribute_is_refused() {
 #[tokio::test]
 #[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
 async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
-    let mut genl = connect().await;
-    let family = genl.family_id(Tally::NAME).await.expect("the tally family");
-    let attributes = raw(MODE, &[OUT_OF_ENUM]);
-
-    let request = RawRequest::dump(
-        family,
-        <GetDumpRequest as Request>::COMMAND,
-        Tally::VERSION,
-        &attributes,
-    );
-
-    let mut replies = genl.raw(&request).await.expect("a sent dump");
-
     assert_eq!(
-        replies.next().await.err(),
+        raw_dump(&raw(MODE, &[OUT_OF_ENUM])).await,
         Some(refused(ERANGE, "integer out of range"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn an_attribute_that_the_dump_request_does_not_have_is_refused_by_the_reader() {
+    assert_eq!(
+        raw_dump(&raw(ID, &1_u32.to_ne_bytes())).await,
+        Some(refused(EINVAL, "unknown attribute"))
     );
 }
 
