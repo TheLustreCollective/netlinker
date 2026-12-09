@@ -332,28 +332,6 @@ fn the_generated_reader_reads_the_control_family_of_the_kernel() {
     assert_snapshot!(output);
 }
 
-#[test]
-#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
-fn a_do_with_a_reply_gives_the_same_results_with_an_ack() {
-    let driver = include_str!("drivers/nlctrl.c");
-
-    let ack = run(
-        "nlctrl-ack",
-        &[("nlctrl", include_str!("nlctrl.yaml"))],
-        &[("main.c", format!("#define NETLINKER_DO_ACK 1\n{driver}"))],
-        &[],
-    );
-
-    let plain = run(
-        "nlctrl-plain",
-        &[("nlctrl", include_str!("nlctrl.yaml"))],
-        &[("main.c", driver.to_owned())],
-        &[],
-    );
-
-    assert_eq!(ack, plain);
-}
-
 fn sized(case: &str) -> String {
     sized_with(case, "")
 }
@@ -453,6 +431,27 @@ fn a_fixed_dump_of_a_datagram_above_the_default_buffer_is_eio() {
         sized_with("fixed-wide", "#define NETLINKER_BUFFER 32768\n"),
         "dump: -5, records: 0, data: 0 bytes, socket closed\n"
     );
+}
+
+#[test_case("reply", "reply: 0, error: 0, replies: 1, socket open\n" ; "a do with a reply ends at the reply")]
+#[test_case("wrong-seq", "wrong sequence: -5, error: 0, replies: 0, socket closed\n" ; "a wrong sequence number is eio")]
+#[test_case("wrong-port", "wrong port: -5, error: 0, replies: 0, socket closed\n" ; "a wrong port is eio")]
+#[test_case("stranger", "not the peer: -5, error: 0, replies: 0, socket closed\n" ; "a sender that is not the peer is eio")]
+#[test_case("overrun", "overrun: -5, error: 0, replies: 0, socket closed\n" ; "an overrun message is eio")]
+#[test_case("short-error", "short error: -5, error: 0, replies: 0, socket closed\n" ; "an error message that is too short is eio")]
+#[test_case("stopped", "stopped dump: 1, error: 0, replies: 1, socket closed\nnext request: 16, socket open\n" ; "a read that stopped early closes the socket and the next request opens a new one")]
+#[test_case("no-reply", "no reply: -42, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 1, socket open\nsame socket: yes\n" ; "a do with a reply and no answer is enomsg at once and the socket serves the next do")]
+#[test_case("no-ack", "no ack: -42, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 0, socket open\nsame socket: yes\n" ; "a do with no reply and no ack is enomsg at once and the socket serves the next do")]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_receive_loop_refuses(case: &str, outcome: &str) {
+    let output = run(
+        &format!("refuse-{case}"),
+        &[("batch", include_str!("request.yaml"))],
+        &[("main.c", include_str!("drivers/refuse.c").to_owned())],
+        &[case],
+    );
+
+    assert_eq!(output, outcome);
 }
 
 fn request(case: &str) -> String {
