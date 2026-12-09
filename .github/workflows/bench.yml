@@ -17,6 +17,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Each Callgrind function name then carries its callers, so the dumps give the stacks of a flame graph. The names
+  # change, not the counts.
+  VALGRIND_OPTS: --separate-callers=64
 
 defaults:
   run:
@@ -32,6 +35,7 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: cargo install --locked inferno --version 0.12.8
       # The replay ids need the replay feature, which changes the code of each other id: one build for each.
       - run: cargo bench -p netlinker-bench --bench decode -- list
       - run: cargo bench -p netlinker-bench --bench decode --features replay -- list
@@ -45,6 +49,24 @@ jobs:
         with:
           name: callgrind
           path: callgrind/
+          retention-days: 14
+      # `.1` is the dump that hotpath writes when the measure ends: the instructions that the count holds.
+      - run: |
+          mkdir flamegraph
+
+          for dir in callgrind/*/; do
+            name=$(basename "$dir")
+
+            awk -f netlinker-bench/fold.awk "$dir"callgrind.out.*.1 > "flamegraph/$name.folded"
+
+            inferno-flamegraph --countname instructions --title "$name" < "flamegraph/$name.folded" > "flamegraph/$name.svg"
+
+            grep -Eq '<title>(&lt;)?netlinker::' "flamegraph/$name.svg"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flamegraph
+          path: flamegraph/
           retention-days: 14
       # `*` of jq replaces arrays, and a BMF benchmark is an array.
       - run: |
