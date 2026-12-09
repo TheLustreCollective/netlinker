@@ -102,24 +102,24 @@ static const struct tally *tally_find(u32 id)
 
 static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct nlattr *tb[TALLY_A_MAX + 1];
+	struct tally_nl_get_do_req req;
 	const struct tally *e;
 	struct tally_list tags;
 	struct tally_nl_get_attrs x;
 	int err;
 
-	err = nlmsg_parse(info->nlhdr, GENL_HDRLEN, tb, TALLY_A_MAX, tally_get_do_nl_policy, info->extack);
+	err = tally_nl_get_do_req_parse(info->nlhdr, &req, info->extack);
 
 	if (err)
 		return err;
 
-	if (!tb[TALLY_A_ID]) {
+	if (!req.present.id) {
 		NL_SET_ERR_MSG(info->extack, "the request has no tally id");
 
 		return -EINVAL;
 	}
 
-	e = tally_find(nla_get_u32(tb[TALLY_A_ID]));
+	e = tally_find(req.id);
 
 	if (!e) {
 		NL_SET_ERR_MSG(info->extack, "no tally has this id");
@@ -134,15 +134,15 @@ static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
 
 static int tally_filter(struct netlink_callback *cb)
 {
-	struct nlattr *tb[TALLY_A_MAX + 1];
+	struct tally_nl_get_dump_req req;
 	int err;
 
-	err = nlmsg_parse(cb->nlh, GENL_HDRLEN, tb, TALLY_A_MAX, tally_get_dump_nl_policy, cb->extack);
+	err = tally_nl_get_dump_req_parse(cb->nlh, &req, cb->extack);
 
 	if (err)
 		return err;
 
-	cb->args[1] = tb[TALLY_A_MODE] ? nla_get_u8(tb[TALLY_A_MODE]) : 0;
+	cb->args[1] = req.mode;
 
 	return 0;
 }
