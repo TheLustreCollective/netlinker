@@ -48,6 +48,43 @@ generates kernel `genl_family` boilerplate (`--family`) and streaming libnl3
 clients (`--user` and `--runtime`). Only the plain `genetlink` protocol level is
 supported; see [`netlinker-c/README.md`](netlinker-c/README.md) for the details.
 
+## Install
+
+`https://downloads.lustre.software` has signed package repositories of the
+`netlinker-c` CLI for x86_64 and aarch64. Run the commands as root. The signing
+key has the fingerprint `3FA5 C87B B5CA 3834 A859  380D F018 043F 7DB3 773F`.
+
+Rocky Linux 9 and 10: dnf checks the signature of the repository metadata. The
+packages themselves have no signature, so `gpgcheck=0`: the signed metadata
+holds the SHA-256 of each package, and dnf checks it.
+
+```sh dnf
+cat > /etc/yum.repos.d/netlinker.repo <<'EOF'
+[netlinker]
+name=netlinker
+baseurl=https://downloads.lustre.software/rpm/netlinker-rocky-$releasever
+gpgkey=https://downloads.lustre.software/rpm/netlinker-rocky-$releasever/repodata/repomd.xml.key
+repo_gpgcheck=1
+gpgcheck=0
+EOF
+dnf install netlinker-c
+```
+
+Ubuntu 24.04 and 26.04, Debian 13: apt checks the signature of the repository
+metadata, and the SHA-256 of each package in it.
+
+```sh apt
+. /etc/os-release
+repository=https://downloads.lustre.software/deb/netlinker-$ID-${VERSION_ID%%.*}
+curl --fail --silent --show-error --location --output /etc/apt/keyrings/netlinker.asc "$repository/pubkey.gpg"
+echo "deb [signed-by=/etc/apt/keyrings/netlinker.asc] $repository $VERSION_CODENAME main" > /etc/apt/sources.list.d/netlinker.list
+apt-get update
+apt-get install netlinker-c
+```
+
+Each GitHub release of `netlinker` has the same `.rpm` and `.deb` files attached,
+with their `SHA256SUMS` and a build provenance attestation (`gh attestation verify`).
+
 ## Development
 
 Useful aliases (configured in [`.cargo/config.toml`](.cargo/config.toml)):
