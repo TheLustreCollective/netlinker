@@ -47,7 +47,9 @@ assets = [
 ]
 copyright = "Copyright (c) 2026 The Lustre Collective"
 depends = ""
-extended-description = ""
+extended-description = """\
+Generates uAPI headers, kernel policy, family and reply headers, and streaming \
+libnl3 user-space clients for Linux generic netlink families from YNL specs."""
 license-file = ["LICENSE", "0"]
 maintainer = "Joe Grund <joe@thelustrecollective.com>"
 section = "devel"

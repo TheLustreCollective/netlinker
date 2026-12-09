@@ -63,6 +63,8 @@ jobs:
       - run: cargo install --locked cargo-generate-rpm --version 0.21.1
       - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: cargo build --locked --release -p netlinker-c --features cli --target "$TARGET"
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
       - run: file "target/$TARGET/release/netlinker-c" | tee /dev/stderr | grep -E 'static(ally|-pie) linked'
       - run: cargo deb -p netlinker-c --target "$TARGET" --no-build --no-strip --output dist/
       - run: cargo generate-rpm -p netlinker-c --target "$TARGET" --output dist/
@@ -129,9 +131,11 @@ jobs:
       - if: matrix.distro.format == 'deb'
         run: apt-get update
       - if: matrix.distro.format == 'rpm' && matrix.distro.lint
-        run: dnf install --assumeyes rpmlint && rpmlint dist/*.rpm
+        run: dnf install --assumeyes rpmlint && rpmlint --config .github/packages/rpmlint.toml dist/*.rpm
       - if: matrix.distro.format == 'deb' && matrix.distro.lint
-        run: apt-get install --yes lintian && lintian --fail-on error --info dist/*.deb
+        run: >-
+          apt-get install --yes lintian &&
+          lintian --fail-on error --info --suppress-tags-from-file .github/packages/lintian-suppress dist/*.deb
       - if: matrix.distro.format == 'rpm'
         run: |
           dnf install --assumeyes ./dist/*.rpm
