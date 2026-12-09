@@ -11,6 +11,7 @@ records:
     - get.mode
   one-of: [via]
 c:
+  parallel-ops: true
   reply-header: tally/reply.h
   push:
     - walk.tag

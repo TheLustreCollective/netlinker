@@ -1,0 +1,180 @@
+name: Debug Kernel
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  KERNEL_VERSION: 6.18.67
+  KERNEL_SHA256: 5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c
+  VIRTME_NG_VERSION: "1.42"
+  DEBUG: netlinker-c/tests/module/debug
+
+defaults:
+  run:
+    shell: bash -euxo pipefail {0}
+
+jobs:
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST: ${{ github.event.number }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'debug-kernel') }}
+        run: |
+          run=true
+
+          if [ "$EVENT" = pull_request ] && [ "$LABELED" != true ]; then
+            gh pr diff "$PULL_REQUEST" --repo "$GITHUB_REPOSITORY" --name-only > "$RUNNER_TEMP/files"
+            cat "$RUNNER_TEMP/files"
+            grep -E '^(\.github/workflows/debug-kernel\.yml|netlinker-c/tests/module/)' "$RUNNER_TEMP/files" || run=false
+          fi
+
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+  kernel:
+    name: Kernel
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: >-
+          echo "key=debug-kernel-$KERNEL_VERSION-vng$VIRTME_NG_VERSION-${{ hashFiles(
+          'netlinker-c/tests/module/debug/kernel.config',
+          'netlinker-c/tests/module/debug/build-kernel.sh',
+          'netlinker-c/tests/module/debug/check-config.sh',
+          'netlinker-c/tests/module/debug/lib.sh') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/kernel
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get install --yes bc bison flex libelf-dev libssl-dev
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pipx install "virtme-ng==$VIRTME_NG_VERSION"
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: gcc --version && vng --version && nproc && free -m && df -h "$HOME"
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: '"$DEBUG/build-kernel.sh" "$KERNEL_VERSION" "$KERNEL_SHA256" "$HOME/kernel"'
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/kernel
+          key: ${{ steps.key.outputs.key }}
+  tests:
+    name: Tests
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: taiki-e/install-action@nextest
+      - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/module"
+      - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/module/include"
+      - run: >-
+          cargo nextest archive --locked --all-features -p netlinker-c --test live
+          --archive-file "$RUNNER_TEMP/module/live.tar.zst"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: module
+          path: ${{ runner.temp }}/module
+          retention-days: 1
+  live:
+    name: Live Tests on the Debug Kernel
+    needs: [kernel, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@nextest
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes qemu-system-x86 busybox-static libnl-3-dev libnl-genl-3-dev pkg-config
+      - run: pipx install "virtme-ng==$VIRTME_NG_VERSION"
+      - name: Acceleration
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+          fi
+
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "acceleration: kvm"
+          else
+            echo "acceleration: tcg, as /dev/kvm is not usable: the VM runs much slower"
+          fi
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kernel
+          key: ${{ needs.kernel.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: module
+          path: ${{ runner.temp }}/module
+      - name: Versions
+        run: |
+          uname -a
+          gcc --version
+          qemu-system-x86_64 --version
+          vng --version
+          cargo-nextest nextest --version
+          make -s -C "$HOME/kernel/linux-$KERNEL_VERSION" kernelrelease
+          "$DEBUG/check-config.sh" "$HOME/kernel/linux-$KERNEL_VERSION"
+      - run: mkdir -p "$RUNNER_TEMP/logs" "$RUNNER_TEMP/tmp"
+      - name: Live tests in the VM
+        run: >-
+          vng --run "$HOME/kernel/linux-$KERNEL_VERSION" --verbose --user root --memory 4G --cpus "$(nproc)"
+          --rwdir "$GITHUB_WORKSPACE" --rwdir "$RUNNER_TEMP" --rwdir "$HOME/kernel"
+          --append kasan_multi_shot --append printk.devkmsg=on
+          --exec "PATH=$PATH TMPDIR=$RUNNER_TEMP/tmp $GITHUB_WORKSPACE/$DEBUG/live.sh
+          $HOME/kernel/linux-$KERNEL_VERSION $RUNNER_TEMP/module $RUNNER_TEMP/module/live.tar.zst
+          $GITHUB_WORKSPACE $RUNNER_TEMP/logs/live.log"
+      - name: The checkers fire, in a fresh boot
+        if: ${{ !cancelled() }}
+        run: >-
+          vng --run "$HOME/kernel/linux-$KERNEL_VERSION" --verbose --user root --memory 4G --cpus "$(nproc)"
+          --rwdir "$RUNNER_TEMP" --rwdir "$HOME/kernel"
+          --append kasan_multi_shot --append printk.devkmsg=on
+          --exec "PATH=$PATH TMPDIR=$RUNNER_TEMP/tmp $GITHUB_WORKSPACE/$DEBUG/canary.sh
+          $HOME/kernel/linux-$KERNEL_VERSION $RUNNER_TEMP $RUNNER_TEMP/logs/canary.log"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kernel-logs
+          path: ${{ runner.temp }}/logs
