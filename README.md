@@ -85,6 +85,9 @@ apt-get install netlinker-c
 Each GitHub release of `netlinker` has the same `.rpm` and `.deb` files attached,
 with their `SHA256SUMS` and a build provenance attestation (`gh attestation verify`).
 
+[`.github/workflows/install.yml`](.github/workflows/install.yml) runs the two
+blocks above as they are written here, on each distribution and architecture.
+
 ## Development
 
 Useful aliases (configured in [`.cargo/config.toml`](.cargo/config.toml)):
