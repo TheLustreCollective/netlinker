@@ -13,7 +13,7 @@ records:
   optional-reply: [get.name]
   one-of: [route]
 c:
-  licence: MIT
+  license: MIT
   validate-guard: HAVE_VALIDATE
   resv-start-op-guard: HAVE_RESV_START_OP
   parallel-ops: true

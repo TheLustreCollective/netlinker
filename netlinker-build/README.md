@@ -202,7 +202,7 @@ after the name of the settings file.
 | `rust.type-attribute`      | `netlinker-build` | map of path to outer attributes       | `{}`           | `type_attribute`                                    |
 | `rust.field-attribute`     | `netlinker-build` | map of path to outer attributes       | `{}`           | `field_attribute`                                   |
 | `rust.extern-path`         | `netlinker-build` | map of path to Rust path              | `{}`           | `extern_path`                                       |
-| `c.licence`                | `netlinker-c`     | SPDX expression                       | none           | `licence` / `--licence`                             |
+| `c.license`                | `netlinker-c`     | SPDX expression                       | none           | `license` / `--license`                             |
 | `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
 | `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
 | `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |

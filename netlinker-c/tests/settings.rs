@@ -39,7 +39,7 @@ fn every() -> Builder {
         .optional_reply("get.name")
         .push("lists.tag")
         .push_values("counters.counter")
-        .licence("MIT")
+        .license("MIT")
         .validate_guard("HAVE_VALIDATE")
         .resv_start_op_guard("HAVE_RESV_START_OP")
         .runtime_header("lib/netlinker.h")
@@ -149,7 +149,7 @@ fn a_spec_that_does_not_exist_names_the_settings_file_and_the_spec() {
 #[test_case("c:\n  reply-header: stock_nl_reply.h\n  push: [lists.nothing]\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `lists.nothing`: no attribute `nothing`" ; "a path that names no attribute")]
 #[test_case("records:\n  optional-request: [item.id]\nc:\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `item.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request path of a set")]
 #[test_case("c:\n  validate-guard: HAVE-VALIDATE\n  outputs:\n    family: stock_nl_family.h\n", "the validate guard: `HAVE-VALIDATE` cannot be part of a C identifier" ; "a validate guard with a hyphen")]
-#[test_case("c:\n  licence: GPL-2.0\n  outputs:\n    uapi: stock.h\n", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "a licence that the spec does not have")]
+#[test_case("c:\n  license: GPL-2.0\n  outputs:\n    uapi: stock.h\n", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "a license that the spec does not have")]
 fn a_value_that_the_builder_refuses_gives_its_error_and_names_the_settings_file(
     text: &str,
     message: &str,

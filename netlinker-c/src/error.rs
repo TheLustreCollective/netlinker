@@ -93,9 +93,9 @@ pub enum Error {
         max: i128,
     },
     #[error("the spec has no SPDX line, but `{required}` is required")]
-    NoLicence { required: String },
+    NoLicense { required: String },
     #[error("the SPDX line of the spec is `{found}`, but `{required}` is required")]
-    Licence { found: String, required: String },
+    License { found: String, required: String },
     #[error(
         "the SPDX line of the spec is `{found}`, but an SPDX expression has only letters, digits, spaces and `. - + : ( )`"
     )]

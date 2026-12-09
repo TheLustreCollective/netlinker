@@ -49,7 +49,7 @@ struct Rust {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct C {
-    pub licence: Option<String>,
+    pub license: Option<String>,
     pub validate_guard: Option<String>,
     pub resv_start_op_guard: Option<String>,
     pub parallel_ops: bool,

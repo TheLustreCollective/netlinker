@@ -687,7 +687,7 @@ error:
   characters, and `doc` strings allow only whitespace control characters.
   String constants escape `"`, `\`, and `?` (avoiding trigraphs), and `/*`/`*/`
   inside `doc` or spec paths are broken up inside comments. Calling
-  `licence("<SPDX>")` requires `# SPDX-License-Identifier: <SPDX>` on line 1.
+  `license("<SPDX>")` requires `# SPDX-License-Identifier: <SPDX>` on line 1.
 
 ## Rust API
 
@@ -707,7 +707,7 @@ operations:
 ";
 
 let source = Source::parse("tiny.yaml", spec)?;
-let policy = configure().licence("MIT").generate(&source, Output::Policy)?;
+let policy = configure().license("MIT").generate(&source, Output::Policy)?;
 
 assert!(policy.contains("[TINY_A_ID] = { .type = NLA_U32, },"));
 # Ok::<(), netlinker_c::Error>(())
@@ -740,7 +740,7 @@ netlinker-c --settings stock.settings.yaml --root include
 ```
 
 `--check` writes nothing; it prints every out-of-date file and exits `1` (other
-errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
+errors exit `2`). `--kernel-doc`, `--license <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags and `--reply-header` require `--family`, `--optional`,
 `--optional-request`, `--optional-reply`, `--one-of`, `--push` and `--push-values` require `--reply`,
@@ -787,7 +787,7 @@ directory.
 | `rust.type-attribute`      | `netlinker-build` | map of path to outer attributes       | `{}`           | `type_attribute`                                    |
 | `rust.field-attribute`     | `netlinker-build` | map of path to outer attributes       | `{}`           | `field_attribute`                                   |
 | `rust.extern-path`         | `netlinker-build` | map of path to Rust path              | `{}`           | `extern_path`                                       |
-| `c.licence`                | `netlinker-c`     | SPDX expression                       | none           | `licence` / `--licence`                             |
+| `c.license`                | `netlinker-c`     | SPDX expression                       | none           | `license` / `--license`                             |
 | `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
 | `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
 | `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |

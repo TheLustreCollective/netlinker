@@ -61,7 +61,7 @@ pub fn compare(committed: &str, generated: &str) -> Option<Difference> {
 #[derive(Clone, Debug)]
 pub struct Builder {
     kernel_doc: bool,
-    licence: Option<String>,
+    license: Option<String>,
     kernel: kernel::Settings,
     runtime_header: Cow<'static, str>,
     sized_reads: Vec<String>,
@@ -71,7 +71,7 @@ pub struct Builder {
 pub const fn configure() -> Builder {
     Builder {
         kernel_doc: false,
-        licence: None,
+        license: None,
         kernel: kernel::Settings::new(),
         runtime_header: Cow::Borrowed("netlinker.h"),
         sized_reads: vec![],
@@ -95,8 +95,8 @@ impl Builder {
     }
 
     #[must_use]
-    pub fn licence(mut self, spdx: impl Into<String>) -> Self {
-        self.licence = Some(spdx.into());
+    pub fn license(mut self, spdx: impl Into<String>) -> Self {
+        self.license = Some(spdx.into());
 
         self
     }
@@ -194,7 +194,7 @@ impl Builder {
     }
 
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
-        let family = Family::new(source, self.licence.as_deref())?;
+        let family = Family::new(source, self.license.as_deref())?;
 
         match x {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
@@ -223,7 +223,7 @@ impl Builder {
     }
 
     pub fn runtime(&self) -> Result<String, Error> {
-        runtime::render(self.licence.as_deref())
+        runtime::render(self.license.as_deref())
     }
 
     pub fn write_runtime(&self, path: impl AsRef<Path>) -> Result<(), Error> {

@@ -15,7 +15,7 @@ use std::{
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
 #[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 #[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
-#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "licence"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
@@ -153,7 +153,7 @@ struct Args {
         value_name = "SPDX",
         help = "The SPDX expression that the spec must have"
     )]
-    licence: Option<String>,
+    license: Option<String>,
     #[arg(
         long,
         help = "Write nothing; exit 1 when a file differs from the generator"
@@ -178,7 +178,7 @@ fn sections(args: &Args) -> (Records, C) {
             one_of: args.one_of.clone(),
         },
         C {
-            licence: args.licence.clone(),
+            license: args.license.clone(),
             validate_guard: args.validate_guard.clone(),
             resv_start_op_guard: args.resv_start_op_guard.clone(),
             parallel_ops: args.parallel_ops,

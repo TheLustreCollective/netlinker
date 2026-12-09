@@ -41,7 +41,7 @@ pub(crate) trait Header: Names {
 
 pub(crate) struct Family<'s> {
     source: &'s Source,
-    licence: Option<Spdx>,
+    license: Option<Spdx>,
     path: Line,
     pub(crate) header: Include,
     pub(crate) resolved: Resolved<'s, Strict>,
@@ -75,15 +75,15 @@ impl Prefix {
     }
 }
 
-fn licence(source: &Source, required: Option<&str>) -> Result<Option<Spdx>, Error> {
-    let found = source.licence.as_deref().map(Spdx::new).transpose()?;
+fn license(source: &Source, required: Option<&str>) -> Result<Option<Spdx>, Error> {
+    let found = source.license.as_deref().map(Spdx::new).transpose()?;
 
     match (required, &found) {
         (None, _) => Ok(found),
-        (Some(required), None) => Err(Error::NoLicence {
+        (Some(required), None) => Err(Error::NoLicense {
             required: required.to_owned(),
         }),
-        (Some(required), Some(found)) if found.to_string() != required => Err(Error::Licence {
+        (Some(required), Some(found)) if found.to_string() != required => Err(Error::License {
             found: found.to_string(),
             required: required.to_owned(),
         }),
@@ -100,7 +100,7 @@ fn header(spec: &Spec) -> Result<Include, Error> {
 
 impl<'s> Family<'s> {
     pub(crate) fn new(source: &'s Source, required: Option<&str>) -> Result<Self, Error> {
-        let licence = licence(source, required)?;
+        let license = license(source, required)?;
         let path = Line::new(&source.path)?;
 
         plain::check(&source.spec)?;
@@ -122,7 +122,7 @@ impl<'s> Family<'s> {
 
         Ok(Self {
             source,
-            licence,
+            license,
             path,
             header: header(&source.spec)?,
             resolved,
@@ -172,7 +172,7 @@ impl<'s> Family<'s> {
         let blocks = header.body()?;
 
         print(&quote! {
-            $(if let Some(x) = &self.licence => $OPEN SPDX-License-Identifier: $x $CLOSE)
+            $(if let Some(x) = &self.license => $OPEN SPDX-License-Identifier: $x $CLOSE)
             $OPEN Generated from $(&self.path) by netlinker-c. Do not edit. $CLOSE
 
             #ifndef $guard
