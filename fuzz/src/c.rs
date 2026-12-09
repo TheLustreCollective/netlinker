@@ -31,6 +31,7 @@ pub fn stock_text(command: u8, payload: &[u8]) -> Option<String> {
     let cap = 16 * len + 4096;
     let mut out = vec![0_u8; cap];
 
+    // SAFETY: the message holds its length in its header, and `out` holds `cap` bytes.
     let n = unsafe { fuzz_stock_text(message.as_ptr(), out.as_mut_ptr(), cap) };
 
     match n {
@@ -195,6 +196,9 @@ pub fn reader_put(x: &Reader<'_>) -> Option<Written> {
     };
 
     let mut out = vec![0_u8; LIMIT];
+    // SAFETY: each pointer of the request points into a slice that lives to the
+    // end of the call with its count, each string ends with its zero byte, and
+    // `out` holds `out.len()` bytes.
     let put = unsafe { fuzz_reader_put(&request, out.as_mut_ptr(), out.len()) };
 
     Some(match put.len {
