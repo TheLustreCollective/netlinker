@@ -12,7 +12,7 @@ use netlinker_fixtures::{
         Walk,
     },
 };
-use std::{fmt::Display, fs, net::Ipv4Addr, process::Command};
+use std::{collections::BTreeSet, fmt::Display, fs, net::Ipv4Addr, process::Command, thread};
 use test_case::test_case;
 
 const ID: u16 = 2;
@@ -23,6 +23,8 @@ const RECEIVE_BUFFER: usize = 8192;
 const ENOENT: i32 = 2;
 const EINVAL: i32 = 22;
 const ERANGE: i32 = 34;
+const CLOSED_DUMPS: usize = 200;
+const CALLERS: usize = 8;
 const SETTINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
@@ -210,6 +212,29 @@ async fn counted() -> Result<(String, usize), Error> {
     }
 
     Ok((ids(&seen), genl.transport().reads - before))
+}
+
+async fn first_count() -> Result<Option<u32>, Error> {
+    let mut genl = connect().await;
+    let mut client = TallyClient::new(&mut genl);
+    let mut xs = client.count_dump().await?;
+
+    xs.next().await.map(|x| x.map(|x| x.id))
+}
+
+fn caller() -> String {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+
+    let request = one(1);
+
+    runtime.block_on(async {
+        let (dump, call) = tokio::join!(counted(), get(&request));
+
+        format!("{}{}", rendered(dump.map(|(x, _)| x)), rendered(call))
+    })
 }
 
 async fn rust(case: Case) -> Result<String, Error> {
@@ -503,6 +528,40 @@ async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
         replies.next().await.err(),
         Some(refused(ERANGE, "integer out of range"))
     );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_closed_after_its_first_record_gives_that_record_each_time() {
+    let mut wrong = vec![];
+
+    for _ in 0..CLOSED_DUMPS {
+        let first = first_count().await;
+
+        if first != Ok(Some(1)) {
+            wrong.push(first);
+        }
+    }
+
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+fn callers_in_parallel_each_get_the_dump_and_the_record() {
+    let seen: BTreeSet<String> = thread::scope(|s| {
+        let callers: Vec<_> = (0..CALLERS).map(|_| s.spawn(caller)).collect();
+
+        callers
+            .into_iter()
+            .map(|x| x.join().expect("a caller that did not panic"))
+            .collect()
+    });
+
+    assert_snapshot!(seen.into_iter().collect::<String>(), @r"
+    2000 records, in order: true
+    id 1, name one, mode idle, limit 200000, note first, peer 10.0.0.1, via peer 10.0.0.9, tags [7, 8]
+    ");
 }
 
 #[test_case(Case::One, "one")]
