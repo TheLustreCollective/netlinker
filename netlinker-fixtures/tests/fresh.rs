@@ -98,21 +98,21 @@ fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
 
     let spec: Spec = fs::read_to_string(dir.join(format!("{name}.yaml")))
-        .unwrap()
+        .expect("the spec")
         .parse()
-        .unwrap();
+        .expect("a valid spec");
 
     let file = from_settings(dir.join(format!("{name}.settings.yaml")))
-        .unwrap()
+        .expect("a valid settings file")
         .out_dir(scratch(
             env!("CARGO_TARGET_TMPDIR"),
             &format!("{name}-settings"),
         ))
         .compile::<Strict>()
-        .unwrap();
+        .expect("a written family file");
 
     assert_eq!(
-        fs::read_to_string(file).unwrap(),
-        builder.generate(&spec).unwrap()
+        fs::read_to_string(file).expect("the family file"),
+        builder.generate(&spec).expect("output for the spec")
     );
 }

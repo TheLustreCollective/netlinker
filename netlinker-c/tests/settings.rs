@@ -82,9 +82,16 @@ fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
         &format!("{name}-{}", std::process::id()),
     );
 
-    from_settings(file).unwrap().write(&root).unwrap();
+    from_settings(file)
+        .expect("a valid settings file")
+        .write(&root)
+        .expect("written outputs");
 
-    let source = Source::parse("stock.yaml", &fs::read_to_string(STOCK).unwrap()).unwrap();
+    let source = Source::parse(
+        "stock.yaml",
+        &fs::read_to_string(STOCK).expect("the stock spec"),
+    )
+    .expect("a valid stock spec");
 
     let expected = [
         ("stock.h", builder.generate(&source, Output::Uapi)),
@@ -100,11 +107,14 @@ fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
         ("stock_nl_user.h", builder.generate(&source, Output::User)),
         ("netlinker.h", builder.runtime()),
     ]
-    .map(|(name, x)| (name, x.unwrap()));
+    .map(|(name, x)| (name, x.expect("an output")));
 
-    let written = expected
-        .clone()
-        .map(|(name, _)| (name, fs::read_to_string(root.join(name)).unwrap()));
+    let written = expected.clone().map(|(name, _)| {
+        (
+            name,
+            fs::read_to_string(root.join(name)).expect("a written output"),
+        )
+    });
 
     assert_eq!(written, expected);
 }
@@ -151,9 +161,9 @@ fn a_value_that_the_builder_refuses_gives_its_error_and_names_the_settings_file(
     );
 
     let error = from_settings(&x)
-        .unwrap()
-        .write(x.parent().unwrap())
-        .unwrap_err();
+        .expect("a valid settings file")
+        .write(x.parent().expect("a directory"))
+        .expect_err("a refused value");
 
     assert_eq!(error.to_string(), format!("{}: {message}", x.display()));
 }
