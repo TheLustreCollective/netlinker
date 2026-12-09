@@ -114,7 +114,8 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update
       - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
-      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only
+      # The live tests need the tally module; the Kernel Module job loads it and runs them.
+      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only -E 'not binary(live)'
   kernel_module:
     name: Kernel Module
     runs-on: ubuntu-latest

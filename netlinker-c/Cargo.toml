@@ -31,10 +31,11 @@ thiserror.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
-netlinker = { path = "../netlinker" }
+netlinker = { path = "../netlinker", features = ["transport"] }
 netlinker-fixtures = { path = "../netlinker-fixtures" }
 proptest.workspace = true
 test-case.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

@@ -8,6 +8,9 @@
 //! The family `stock` is the spec of the reply writer tests of netlinker-c
 //! (`netlinker-c/tests/reply/stock.yaml`), so they compare the C bytes with
 //! this encoder.
+//! The family `tally` is the spec of the kernel module test of netlinker-c
+//! (`netlinker-c/tests/module/tally.yaml`), so its live tests talk to the
+//! module with this client.
 //! `tests/fresh.rs` keeps the generated files equal to the generator output.
 //! `datagram` builds raw netlink datagrams by hand, so the tests check the
 //! framing of the runtime against an independent copy of the ABI, and
@@ -74,4 +77,8 @@ pub mod relay {
 
 pub mod stock {
     include!("../stock/stock.rs");
+}
+
+pub mod tally {
+    include!("../tally/tally.rs");
 }

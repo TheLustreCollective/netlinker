@@ -1,0 +1,430 @@
+#![cfg(target_os = "linux")]
+
+use insta::assert_snapshot;
+use netlinker::{
+    Client, Error, Family, Place, RawRequest, Request, Socket, SocketOptions, Transport,
+};
+use netlinker_fixtures::{
+    raw,
+    tally::{
+        Get, GetDoRequest, GetDumpRequest, Mode, Peer, Sample, Tally, TallyClient, Via, ViaOneOf,
+        Walk,
+    },
+};
+use std::{fmt::Display, net::Ipv4Addr};
+
+const ID: u16 = 2;
+const MODE: u16 = 7;
+const UNKNOWN: u16 = 99;
+const OUT_OF_ENUM: u8 = 3;
+const RECEIVE_BUFFER: usize = 8192;
+const ENOENT: i32 = 2;
+const EINVAL: i32 = 22;
+const ERANGE: i32 = 34;
+
+#[derive(Clone, Copy)]
+enum Case {
+    One,
+    Each,
+    Busy,
+    Reset,
+    Walk,
+    Sample,
+    IdZero,
+    LimitLow,
+    OffsetHigh,
+    NoSuchId,
+}
+
+struct Counted {
+    socket: Socket,
+    reads: usize,
+}
+
+impl Transport for Counted {
+    async fn send(&mut self, datagram: &[u8]) -> Result<(), Error> {
+        self.socket.send(datagram).await
+    }
+
+    async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
+        self.reads += 1;
+
+        self.socket.recv(buf).await
+    }
+}
+
+async fn loaded<T: Transport>(mut genl: Client<T>) -> Client<T> {
+    match genl.family_id(Tally::NAME).await {
+        Err(Error::NoFamily { .. }) => panic!(
+            "the kernel has no tally family: load the module first, as `Running the module test` in netlinker-c/README.md says"
+        ),
+        Err(e) => panic!("the lookup of the tally family failed: {e}"),
+        Ok(_) => genl,
+    }
+}
+
+async fn connect() -> Client<Socket> {
+    loaded(Client::connect().expect("a generic netlink socket")).await
+}
+
+fn list<T: Display>(xs: impl IntoIterator<Item = T>) -> String {
+    let xs: Vec<String> = xs.into_iter().map(|x| x.to_string()).collect();
+
+    format!("[{}]", xs.join(", "))
+}
+
+fn or_none<T: Display>(x: Option<T>) -> String {
+    x.map_or_else(|| "none".to_owned(), |x| x.to_string())
+}
+
+fn peer(x: &Peer) -> Ipv4Addr {
+    Ipv4Addr::from(x.addr)
+}
+
+fn via(x: &Via) -> String {
+    match ViaOneOf::try_from(x.clone()) {
+        Ok(ViaOneOf::Peer(x)) => format!("peer {}", peer(&x)),
+        Ok(ViaOneOf::Port(x)) => format!("port {x}"),
+        Err(e) => e.to_string(),
+    }
+}
+
+fn tally(x: &Get<'_>) -> String {
+    format!(
+        "id {}, name {}, mode {}, limit {}, note {}, peer {}, via {}, tags {}\n",
+        x.id,
+        x.name,
+        x.mode.name(),
+        or_none(x.limit),
+        or_none(x.note),
+        peer(&x.peer),
+        via(&x.via),
+        list(&x.tag)
+    )
+}
+
+fn walk(x: &Walk) -> String {
+    format!(
+        "tags {}, peers {}\n",
+        list(&x.tag),
+        list(x.peers.iter().map(peer))
+    )
+}
+
+fn sample(x: &Sample<'_>) -> String {
+    format!(
+        "small {}, half {}, word {}, size {}, delta {}, shift {}, offset {}, balance {}, count {}, change {}, live {}, port {}, addr {}, label {}, blob {}\n",
+        x.small,
+        x.half,
+        x.word,
+        x.size,
+        x.delta,
+        x.shift,
+        x.offset,
+        x.balance,
+        x.count,
+        x.change,
+        x.live,
+        x.port,
+        Ipv4Addr::from(x.addr),
+        x.label,
+        list(x.blob)
+    )
+}
+
+fn ids(xs: &[u32]) -> String {
+    let n = u32::try_from(xs.len()).expect("a count of ids");
+
+    format!(
+        "{} records, in order: {}\n",
+        xs.len(),
+        xs.iter().copied().eq(1..=n)
+    )
+}
+
+async fn tallies(request: &GetDumpRequest) -> Result<String, Error> {
+    let mut genl = connect().await;
+    let mut client = TallyClient::new(&mut genl);
+    let mut xs = client.get_dump(request).await?;
+    let mut text = String::new();
+
+    while let Some(x) = xs.next().await? {
+        text.push_str(&tally(&x));
+    }
+
+    Ok(text)
+}
+
+async fn get(request: &GetDoRequest) -> Result<String, Error> {
+    let mut genl = connect().await;
+
+    TallyClient::new(&mut genl)
+        .get(request)
+        .await
+        .map(|x| tally(&x))
+}
+
+fn one(id: u32) -> GetDoRequest {
+    GetDoRequest {
+        id,
+        peer: None,
+        limit: None,
+        offset: None,
+        mode: None,
+    }
+}
+
+async fn walks() -> Result<String, Error> {
+    let mut genl = connect().await;
+    let mut client = TallyClient::new(&mut genl);
+    let mut xs = client.walk_dump().await?;
+    let mut text = String::new();
+
+    while let Some(x) = xs.next().await? {
+        text.push_str(&walk(&x));
+    }
+
+    Ok(text)
+}
+
+async fn counted() -> Result<(String, usize), Error> {
+    let socket = Client::connect_with(SocketOptions::default().receive_buffer(RECEIVE_BUFFER))
+        .expect("a generic netlink socket")
+        .into_transport();
+
+    let mut genl = loaded(Client::new(Counted { socket, reads: 0 })).await;
+    let before = genl.transport().reads;
+    let mut client = TallyClient::new(&mut genl);
+    let mut xs = client.count_dump().await?;
+    let mut seen = vec![];
+
+    while let Some(x) = xs.next().await? {
+        seen.push(x.id);
+    }
+
+    Ok((ids(&seen), genl.transport().reads - before))
+}
+
+async fn rust(case: Case) -> Result<String, Error> {
+    match case {
+        Case::One => get(&one(1)).await,
+        Case::Each => tallies(&GetDumpRequest { mode: None }).await,
+        Case::Busy => {
+            tallies(&GetDumpRequest {
+                mode: Some(Mode::Busy),
+            })
+            .await
+        }
+        Case::Reset => {
+            let mut genl = connect().await;
+
+            TallyClient::new(&mut genl)
+                .reset()
+                .await
+                .map(|()| "acknowledged\n".to_owned())
+        }
+        Case::Walk => walks().await,
+        Case::Sample => {
+            let mut genl = connect().await;
+
+            TallyClient::new(&mut genl)
+                .sample()
+                .await
+                .map(|x| sample(&x))
+        }
+        Case::IdZero => get(&one(0)).await,
+        Case::LimitLow => {
+            get(&GetDoRequest {
+                limit: Some(5),
+                ..one(1)
+            })
+            .await
+        }
+        Case::OffsetHigh => {
+            get(&GetDoRequest {
+                offset: Some(0),
+                ..one(1)
+            })
+            .await
+        }
+        Case::NoSuchId => get(&one(9)).await,
+    }
+}
+
+fn refused(errno: i32, text: &str) -> Error {
+    Error::Kernel {
+        errno,
+        message: Some(text.to_owned()),
+        place: Place::ErrorMessage,
+    }
+}
+
+async fn raw_get(attributes: &[u8]) -> Option<Error> {
+    let mut genl = connect().await;
+    let family = genl.family_id(Tally::NAME).await.expect("the tally family");
+
+    let request = RawRequest::call(
+        family,
+        <GetDoRequest as Request>::COMMAND,
+        Tally::VERSION,
+        attributes,
+    );
+
+    let mut replies = genl.raw(&request).await.expect("a sent request");
+
+    replies.next().await.err()
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_do_gets_the_record_of_one_tally() {
+    assert_snapshot!(rust(Case::One).await.expect("a tally"), @"id 1, name one, mode idle, limit 200000, note first, peer 10.0.0.1, via peer 10.0.0.9, tags [7, 8]");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_gets_each_tally_after_the_event() {
+    assert_snapshot!(rust(Case::Each).await.expect("each tally"), @r"
+    id 1, name one, mode idle, limit 200000, note first, peer 10.0.0.1, via peer 10.0.0.9, tags [7, 8]
+    id 2, name two, mode busy, limit none, note none, peer 10.0.0.2, via port 8080, tags []
+    id 3, name three, mode busy, limit 300000, note none, peer 10.0.0.3, via port 8080, tags [9]
+    ");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_with_a_filter_gets_the_tallies_of_one_mode() {
+    assert_snapshot!(rust(Case::Busy).await.expect("the busy tallies"), @r"
+    id 2, name two, mode busy, limit none, note none, peer 10.0.0.2, via port 8080, tags []
+    id 3, name three, mode busy, limit 300000, note none, peer 10.0.0.3, via port 8080, tags [9]
+    ");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn the_first_message_of_a_dump_is_the_event() {
+    let mut genl = connect().await;
+    let family = genl.family_id(Tally::NAME).await.expect("the tally family");
+
+    let request = RawRequest::dump(
+        family,
+        <GetDumpRequest as Request>::COMMAND,
+        Tally::VERSION,
+        &[],
+    );
+
+    let mut replies = genl.raw(&request).await.expect("a sent dump");
+    let first = format!("{:?}", replies.next().await);
+
+    assert_snapshot!(first, @"Ok(Some(Message { command: 6, version: 1, attributes: [8, 0, 2, 0, 1, 0, 0, 0] }))");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_do_with_no_reply_is_acknowledged() {
+    assert_eq!(rust(Case::Reset).await, Ok("acknowledged\n".to_owned()));
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_of_pushed_lists_gets_each_tag_and_peer() {
+    assert_snapshot!(rust(Case::Walk).await.expect("a walk"), @"tags [7, 8], peers [10.0.0.1, 10.0.0.2]");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_do_gets_one_value_of_each_type() {
+    assert_snapshot!(rust(Case::Sample).await.expect("a sample"), @"small 200, half 60000, word 4000000000, size 1099511627776, delta -8, shift -16000, offset -2000000000, balance -1099511627776, count 8589934592, change -9, live true, port 8080, addr 192.168.1.2, label every kind, blob [1, 2, 3]");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_larger_than_a_message_resumes_over_several_reads() {
+    let (records, reads) = counted().await.expect("each counted tally");
+
+    // One read can hold only the end of the dump, so a dump that resumed takes more than two.
+    assert_snapshot!(format!("{records}several reads: {}", reads > 2), @r"
+    2000 records, in order: true
+    several reads: true
+    ");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn an_id_below_its_min_is_refused() {
+    assert_eq!(
+        rust(Case::IdZero).await,
+        Err(refused(ERANGE, "integer out of range"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_limit_below_its_full_range_is_refused() {
+    assert_eq!(
+        rust(Case::LimitLow).await,
+        Err(refused(ERANGE, "integer out of range"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn an_offset_above_its_signed_range_is_refused() {
+    assert_eq!(
+        rust(Case::OffsetHigh).await,
+        Err(refused(ERANGE, "integer out of range"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_handler_error_gives_the_text_of_the_handler() {
+    assert_eq!(
+        rust(Case::NoSuchId).await,
+        Err(refused(ENOENT, "no tally has this id"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_mode_out_of_the_enum_is_refused() {
+    let attributes = [raw(ID, &1_u32.to_ne_bytes()), raw(MODE, &[OUT_OF_ENUM])].concat();
+
+    assert_eq!(
+        raw_get(&attributes).await,
+        Some(refused(ERANGE, "integer out of range"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn an_unknown_attribute_is_refused() {
+    let attributes = [raw(ID, &1_u32.to_ne_bytes()), raw(UNKNOWN, &[])].concat();
+
+    assert_eq!(
+        raw_get(&attributes).await,
+        Some(refused(EINVAL, "Unknown attribute type"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
+    let mut genl = connect().await;
+    let family = genl.family_id(Tally::NAME).await.expect("the tally family");
+    let attributes = raw(MODE, &[OUT_OF_ENUM]);
+
+    let request = RawRequest::dump(
+        family,
+        <GetDumpRequest as Request>::COMMAND,
+        Tally::VERSION,
+        &attributes,
+    );
+
+    let mut replies = genl.raw(&request).await.expect("a sent dump");
+
+    assert_eq!(
+        replies.next().await.err(),
+        Some(refused(ERANGE, "integer out of range"))
+    );
+}
