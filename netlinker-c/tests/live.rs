@@ -579,7 +579,7 @@ async fn an_unknown_attribute_is_refused() {
 
     assert_eq!(
         raw_get(&attributes).await,
-        Some(refused(EINVAL, "Unknown attribute type"))
+        Some(refused(EINVAL, "unknown attribute"))
     );
 }
 
