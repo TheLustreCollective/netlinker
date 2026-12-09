@@ -17,9 +17,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  # Each Callgrind function name then carries its callers, so the dumps give the stacks of a flame graph. The names
-  # change, not the counts.
-  VALGRIND_OPTS: --separate-callers=64
 
 defaults:
   run:
@@ -50,11 +47,19 @@ jobs:
           name: callgrind
           path: callgrind/
           retention-days: 14
-      # `.1` is the dump that hotpath writes when the measure ends: the instructions that the count holds.
+      # With --separate-callers each function name carries its callers: the stacks of a flame graph. Hotpath then also
+      # counts the callees of a measure as the measure, so these runs give no count.
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind -- counts "$RUNNER_TEMP/stacks.json" --callgrind "$PWD/stacks"
+        env:
+          VALGRIND_OPTS: --separate-callers=64
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind,replay -- counts "$RUNNER_TEMP/stacks.json" --callgrind "$PWD/stacks"
+        env:
+          VALGRIND_OPTS: --separate-callers=64
+      # `.1` is the dump that hotpath writes when the measure ends.
       - run: |
           mkdir flamegraph
 
-          for dir in callgrind/*/; do
+          for dir in stacks/*/; do
             name=$(basename "$dir")
 
             awk -f netlinker-bench/fold.awk "$dir"callgrind.out.*.1 > "flamegraph/$name.folded"
