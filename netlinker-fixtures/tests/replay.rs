@@ -24,7 +24,7 @@ fn link() -> PeerDo<'static> {
 fn lookup() -> Sent {
     Sent {
         family: CTRL,
-        flags: REQUEST | ACK,
+        flags: REQUEST,
         command: 3,
         payload: raw(2, b"gadget\0"),
     }

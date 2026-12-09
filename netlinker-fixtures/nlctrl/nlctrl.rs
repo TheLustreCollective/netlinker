@@ -63,7 +63,9 @@ impl ::netlinker::Request for GetfamilyDoRequest<'_> {
     type Reply<'r> = Getfamily<'r>;
     const COMMAND: u8 = 3;
 }
-impl ::netlinker::Do for GetfamilyDoRequest<'_> {}
+impl ::netlinker::Do for GetfamilyDoRequest<'_> {
+    const ACK: bool = false;
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GetfamilyDumpRequest;
 impl ::netlinker::Encode for GetfamilyDumpRequest {

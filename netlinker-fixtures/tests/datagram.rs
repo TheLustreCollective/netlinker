@@ -182,7 +182,7 @@ async fn each_request_carries_family_flags_sequence_command_and_version() {
     assert_eq!(
         sent,
         [
-            (CTRL, REQUEST | ACK, 1, [3, 2]),
+            (CTRL, REQUEST, 1, [3, 2]),
             (GADGET, REQUEST | ACK, 2, [4, 2]),
             (GADGET, REQUEST | DUMP, 3, [3, 2]),
         ]

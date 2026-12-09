@@ -133,6 +133,11 @@ pub enum Error {
     /// The dump does not end: the next call gives the flagged message.
     #[error("the dump changed while it ran: start it again")]
     Interrupted,
+    /// Nothing was queued for a `do` when its send returned. The kernel runs
+    /// the handler of a `do` inside the send, so its handler returned with no
+    /// reply, no error and no ACK: a kernel bug.
+    #[error("the kernel sent no answer to the request")]
+    NoReply,
     /// A message type that the request does not expect, such as the end of a dump in a `do`.
     #[error("netlink message type {kind} was not expected here")]
     Unexpected { kind: u16 },

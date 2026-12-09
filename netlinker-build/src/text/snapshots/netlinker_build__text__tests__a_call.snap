@@ -10,7 +10,7 @@ entries:
   - sent:
       - family: nlctrl
         command: getfamily
-        flags: [request, ack]
+        flags: [request]
         seq: 1
         attributes:
           - family-name: gadget
@@ -20,15 +20,6 @@ entries:
         seq: 1
         attributes:
           - family-id: 26
-  - received:
-      - error: 0
-        flags: [capped]
-        seq: 1
-        request:
-          length: 32
-          family: nlctrl
-          flags: [request, ack]
-          seq: 1
   - sent:
       - family: gadget
         command: get
