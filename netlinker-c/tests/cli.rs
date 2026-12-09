@@ -576,6 +576,42 @@ fn check_of_the_settings_file_names_a_stale_file_and_writes_nothing() {
 }
 
 #[test]
+fn check_of_the_settings_file_with_an_output_that_does_not_exist_exits_2_and_names_both_files() {
+    let root = fresh("cli-settings-absent");
+
+    let out = settings(&root, &["--check"]);
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).starts_with(&format!(
+                "error: tests/reply/stock.settings.yaml: {}: ",
+                root.join("stock.h").display()
+            ))
+        ),
+        (Some(2), true)
+    );
+}
+
+#[test]
+fn a_settings_file_that_does_not_exist_exits_2_and_names_it() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--settings", "tests/reply/none.settings.yaml"])
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .starts_with("error: tests/reply/none.settings.yaml: ")
+        ),
+        (Some(2), true)
+    );
+}
+
+#[test]
 fn check_of_the_settings_file_passes_from_each_working_directory() {
     let root = fresh("cli-settings-directories");
 

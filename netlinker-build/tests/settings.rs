@@ -94,3 +94,13 @@ fn a_refused_path_gives_the_error_of_the_builder_and_names_the_settings_file(
 
     assert_eq!(error.to_string(), format!("{}: {message}", x.display()));
 }
+
+#[test]
+fn a_settings_file_that_does_not_exist_is_an_error_that_names_it() {
+    let x = settings("absent", "spec: sample.yaml\n").with_file_name("none.settings.yaml");
+
+    assert!(matches!(
+        from_settings(&x),
+        Err(Error::Io { path, .. }) if path == x.display().to_string()
+    ));
+}
