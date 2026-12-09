@@ -10,12 +10,12 @@ use crate::{
         stem,
     },
     text::Ident,
-    uapi,
+    uapi::named,
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
     resolve::{Attr, Set},
-    spec::{AttrType, DefinitionType, Strict},
+    spec::{AttrType, Strict},
 };
 pub(super) use values::ByValue;
 
@@ -231,24 +231,6 @@ pub(super) struct Field {
     constant: Ident,
     value: Value,
     form: Form,
-}
-
-fn named(x: &Family<'_>, a: &Attr<'_, Strict>) -> Result<Option<Ident>, Error> {
-    let flags = a.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
-
-    let Some(d) = a
-        .property(|x| x.r#enum.as_ref())
-        .and_then(|name| x.resolved.definition(name))
-        .filter(|d| d.r#type == DefinitionType::Enum && !flags && uapi::foreign(d).is_none())
-    else {
-        return Ok(None);
-    };
-
-    Ident::new(
-        Place::Definition(d.name.clone()),
-        lower(&format!("{}-{}", x.spec().name, d.name)),
-    )
-    .map(Some)
 }
 
 fn pad(x: &Family<'_>, set: &Set<'_, Strict>, place: &Place) -> Result<Ident, Error> {

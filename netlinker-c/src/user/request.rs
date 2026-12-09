@@ -3,9 +3,10 @@ use crate::{
     family::{Family, Mode, lower, unsupported},
     place::Place,
     policy::{Side, nla::Nla},
+    read::{Attribute, Slot, presence},
     text::{Ident, Names},
     user::{
-        attribute::{Attribute, Slot, Type, presence},
+        attribute::{Type, slot},
         stem,
     },
 };
@@ -182,7 +183,7 @@ impl Request {
         let mut fields = vec![];
 
         for a in attributes {
-            if let Slot::Attribute(attribute) = Attribute::slot(x, set, a, Side::Request)? {
+            if let Slot::Attribute(attribute) = slot(x, set, a, Side::Request)? {
                 let place = Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
 
                 fields.push(Field::new(x, place, attribute)?);

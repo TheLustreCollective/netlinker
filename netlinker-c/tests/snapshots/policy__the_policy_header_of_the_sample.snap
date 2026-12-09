@@ -8,6 +8,7 @@ expression: x
 #ifndef _SAMPLE_NL_POLICY_H
 #define _SAMPLE_NL_POLICY_H
 
+#include <net/genetlink.h>
 #include <net/netlink.h>
 
 #include <linux/sample.h>
@@ -56,5 +57,329 @@ static const struct nla_policy sample_set_nl_policy[SAMPLE_A_MAX + 1] = {
 	[SAMPLE_A_VLAN] = { .type = NLA_U16, },
 	[SAMPLE_A_OPAQUE] = { .type = NLA_NESTED, },
 };
+
+struct sample_nl_bytes {
+	const void *data;
+	u16 len;
+};
+
+struct sample_nl_cursor {
+	const struct nlattr *pos;
+	int rem;
+};
+
+static inline const struct nlattr *sample_nl_cursor_next(struct sample_nl_cursor *c, int type)
+{
+	while (nla_ok(c->pos, c->rem)) {
+		const struct nlattr *a = c->pos;
+
+		c->pos = nla_next(a, &c->rem);
+
+		if (nla_type(a) == type)
+			return a;
+	}
+
+	return NULL;
+}
+
+struct sample_nl_link_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int mask : 1;
+		unsigned int key : 1;
+		unsigned int salt : 1;
+		unsigned int data : 1;
+	} present;
+	u32 id;
+	u32 mask;
+	struct sample_nl_bytes key;
+	struct sample_nl_bytes salt;
+	struct sample_nl_bytes data;
+};
+
+static inline int sample_nl_link_req_parse_nest(const struct nlattr *nest, struct sample_nl_link_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SAMPLE_LINK_MAX + 1];
+	int err;
+
+	err = nla_parse_nested(tb, SAMPLE_LINK_MAX, nest, sample_link_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SAMPLE_LINK_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[SAMPLE_LINK_ID]);
+	}
+
+	if (tb[SAMPLE_LINK_MASK]) {
+		x->present.mask = 1;
+		x->mask = nla_get_u32(tb[SAMPLE_LINK_MASK]);
+	}
+
+	if (tb[SAMPLE_LINK_KEY]) {
+		x->present.key = 1;
+		x->key = (struct sample_nl_bytes){ nla_data(tb[SAMPLE_LINK_KEY]), nla_len(tb[SAMPLE_LINK_KEY]) };
+	}
+
+	if (tb[SAMPLE_LINK_SALT]) {
+		x->present.salt = 1;
+		x->salt = (struct sample_nl_bytes){ nla_data(tb[SAMPLE_LINK_SALT]), nla_len(tb[SAMPLE_LINK_SALT]) };
+	}
+
+	if (tb[SAMPLE_LINK_DATA]) {
+		x->present.data = 1;
+		x->data = (struct sample_nl_bytes){ nla_data(tb[SAMPLE_LINK_DATA]), nla_len(tb[SAMPLE_LINK_DATA]) };
+	}
+
+	return 0;
+}
+
+struct sample_nl_link_id_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int sample_nl_link_id_req_parse_nest(const struct nlattr *nest, struct sample_nl_link_id_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SAMPLE_LINK_MAX + 1];
+	int err;
+
+	err = nla_parse_nested(tb, SAMPLE_LINK_MAX, nest, sample_link_id_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SAMPLE_LINK_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[SAMPLE_LINK_ID]);
+	}
+
+	return 0;
+}
+
+struct sample_nl_get_do_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int sample_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct sample_nl_get_do_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SAMPLE_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_get_do_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SAMPLE_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[SAMPLE_A_ID]);
+	}
+
+	return 0;
+}
+
+struct sample_nl_get_dump_req {
+	struct {
+		unsigned int name : 1;
+		unsigned int mode : 1;
+	} present;
+	const char *name;
+	enum sample_mode mode;
+};
+
+static inline int sample_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struct sample_nl_get_dump_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SAMPLE_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_get_dump_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SAMPLE_A_NAME]) {
+		x->present.name = 1;
+		x->name = nla_data(tb[SAMPLE_A_NAME]);
+	}
+
+	if (tb[SAMPLE_A_MODE]) {
+		x->present.mode = 1;
+		x->mode = nla_get_u8(tb[SAMPLE_A_MODE]);
+	}
+
+	return 0;
+}
+
+struct sample_nl_set_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int flag : 1;
+		unsigned int blob : 1;
+		unsigned int uint : 1;
+		unsigned int sint : 1;
+		unsigned int port : 1;
+		unsigned int bytes : 1;
+		unsigned int s8 : 1;
+		unsigned int s16 : 1;
+		unsigned int s32 : 1;
+		unsigned int s64 : 1;
+		unsigned int link : 1;
+		unsigned int links : 1;
+		unsigned int label : 1;
+		unsigned int raw : 1;
+		unsigned int addr : 1;
+		unsigned int vlan : 1;
+		unsigned int opaque : 1;
+	} present;
+	u32 id;
+	struct sample_nl_bytes blob;
+	u64 uint;
+	s64 sint;
+	u16 port;
+	u64 bytes;
+	s8 s8;
+	s16 s16;
+	s32 s32;
+	s64 s64;
+	const struct nlattr *link;
+	struct sample_nl_cursor links;
+	const char *label;
+	struct sample_nl_bytes raw;
+	u32 addr;
+	u16 vlan;
+	const struct nlattr *opaque;
+};
+
+static inline int sample_nl_set_req_parse(const struct nlmsghdr *nlh, struct sample_nl_set_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SAMPLE_A_MAX + 1];
+	struct sample_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_set_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SAMPLE_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[SAMPLE_A_ID]);
+	}
+
+	if (tb[SAMPLE_A_FLAG]) {
+		x->present.flag = 1;
+	}
+
+	if (tb[SAMPLE_A_BLOB]) {
+		x->present.blob = 1;
+		x->blob = (struct sample_nl_bytes){ nla_data(tb[SAMPLE_A_BLOB]), nla_len(tb[SAMPLE_A_BLOB]) };
+	}
+
+	if (tb[SAMPLE_A_UINT]) {
+		x->present.uint = 1;
+		x->uint = nla_get_uint(tb[SAMPLE_A_UINT]);
+	}
+
+	if (tb[SAMPLE_A_SINT]) {
+		x->present.sint = 1;
+		x->sint = nla_get_sint(tb[SAMPLE_A_SINT]);
+	}
+
+	if (tb[SAMPLE_A_PORT]) {
+		x->present.port = 1;
+		x->port = be16_to_cpu(nla_get_be16(tb[SAMPLE_A_PORT]));
+	}
+
+	if (tb[SAMPLE_A_BYTES]) {
+		x->present.bytes = 1;
+		x->bytes = nla_get_u64(tb[SAMPLE_A_BYTES]);
+	}
+
+	if (tb[SAMPLE_A_S8]) {
+		x->present.s8 = 1;
+		x->s8 = nla_get_s8(tb[SAMPLE_A_S8]);
+	}
+
+	if (tb[SAMPLE_A_S16]) {
+		x->present.s16 = 1;
+		x->s16 = nla_get_s16(tb[SAMPLE_A_S16]);
+	}
+
+	if (tb[SAMPLE_A_S32]) {
+		x->present.s32 = 1;
+		x->s32 = nla_get_s32(tb[SAMPLE_A_S32]);
+	}
+
+	if (tb[SAMPLE_A_S64]) {
+		x->present.s64 = 1;
+		x->s64 = nla_get_s64(tb[SAMPLE_A_S64]);
+	}
+
+	if (tb[SAMPLE_A_LINK]) {
+		x->present.link = 1;
+		x->link = tb[SAMPLE_A_LINK];
+	}
+
+	if (tb[SAMPLE_A_LINKS]) {
+		x->present.links = 1;
+		x->links = all;
+	}
+
+	if (tb[SAMPLE_A_LABEL]) {
+		x->present.label = 1;
+		x->label = nla_data(tb[SAMPLE_A_LABEL]);
+	}
+
+	if (tb[SAMPLE_A_RAW]) {
+		x->present.raw = 1;
+		x->raw = (struct sample_nl_bytes){ nla_data(tb[SAMPLE_A_RAW]), nla_len(tb[SAMPLE_A_RAW]) };
+	}
+
+	if (tb[SAMPLE_A_ADDR]) {
+		x->present.addr = 1;
+		x->addr = be32_to_cpu(nla_get_be32(tb[SAMPLE_A_ADDR]));
+	}
+
+	if (tb[SAMPLE_A_VLAN]) {
+		x->present.vlan = 1;
+		x->vlan = nla_get_u16(tb[SAMPLE_A_VLAN]);
+	}
+
+	if (tb[SAMPLE_A_OPAQUE]) {
+		x->present.opaque = 1;
+		x->opaque = tb[SAMPLE_A_OPAQUE];
+	}
+
+	return 0;
+}
+
+static inline int sample_nl_set_req_links_next(struct sample_nl_cursor *c, const struct nlattr **x)
+{
+	const struct nlattr *a = sample_nl_cursor_next(c, SAMPLE_A_LINKS);
+
+	if (!a)
+		return 0;
+
+	*x = a;
+
+	return 1;
+}
 
 #endif /* _SAMPLE_NL_POLICY_H */

@@ -58,6 +58,33 @@ fn stock() -> Builder {
     .one_of("route")
 }
 
+fn intake() -> Builder {
+    [
+        "item.small",
+        "item.half",
+        "item.id",
+        "item.size",
+        "item.delta",
+        "item.shift",
+        "item.offset",
+        "item.balance",
+        "item.count",
+        "item.change",
+        "item.port",
+        "item.addr",
+        "item.state",
+        "item.name",
+        "item.blob",
+        "item.owner",
+        "owner.uid",
+        "owner.home",
+        "home.path",
+        "shelf.row",
+    ]
+    .into_iter()
+    .fold(configure(), Builder::optional)
+}
+
 #[test_case(configure().build_server(true), "gadget/gadget.yaml", "gadget/strict.rs" ; "strict")]
 #[test_case(configure().build_server(true).operations(["stat"]).unknown_attributes(Unknown::Ignore), "gadget/gadget.yaml", "gadget/lenient.rs" ; "lenient")]
 #[test_case(tuned(), "gadget/gadget.yaml", "gadget/tuned.rs" ; "tuned")]
@@ -67,6 +94,7 @@ fn stock() -> Builder {
 #[test_case(configure().unknown_attributes(Unknown::Ignore), "nlctrl/nlctrl.yaml", "nlctrl/nlctrl.rs" ; "nlctrl")]
 #[test_case(configure().optional("via.wire").optional("via.radio").one_of("via"), "relay/relay.yaml", "relay/relay.rs" ; "relay")]
 #[test_case(stock(), "../netlinker-c/tests/reply/stock.yaml", "stock/stock.rs" ; "stock")]
+#[test_case(intake(), "../netlinker-c/tests/intake/intake.yaml", "intake/intake.rs" ; "intake")]
 fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 

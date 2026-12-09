@@ -19,6 +19,33 @@ static const struct nla_policy stock_get_nl_policy[STOCK_A_ITEM_MAX + 1] = {
 	[STOCK_A_ITEM_ID] = { .type = NLA_U32, },
 };
 
+struct stock_nl_get_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int stock_nl_get_req_parse(const struct nlmsghdr *nlh, struct stock_nl_get_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[STOCK_A_ITEM_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, STOCK_A_ITEM_MAX, stock_get_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[STOCK_A_ITEM_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[STOCK_A_ITEM_ID]);
+	}
+
+	return 0;
+}
+
 static struct genl_family stock_nl_family;
 
 static int stock_nl_widths_dumpit(struct sk_buff *skb, struct netlink_callback *cb);

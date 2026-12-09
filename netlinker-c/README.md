@@ -9,8 +9,8 @@ It uses the spec parser from [`netlinker-build`](https://docs.rs/netlinker-build
 | Output             | What it generates                                                                                               |
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `Output::Uapi`     | uAPI header: family name/version macros, constants and enums, attribute set enums, and command enum             |
-| `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array for each request                          |
-| `Output::Family`   | Single-TU kernel header with the policies, `genl_ops` table, and `genl_family` struct                           |
+| `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array and a request reader for each request     |
+| `Output::Family`   | Single-TU kernel header with the policies, request readers, `genl_ops` table, and `genl_family` struct          |
 | `Output::Reply`    | Kernel header with a record and a put function for each reply, so that a handler fills a struct, not attributes |
 | `Output::User`     | libnl3 user-space header: reply structs/parsers, request structs/serializers, and `do`/`dump` call wrappers     |
 | `Builder::runtime` | Shared libnl3 runtime header included by generated user headers (no spec needed)                                |
@@ -74,7 +74,8 @@ Each `do` or `dump` operation with request attributes gets a
 attribute gets a single-instance entry (the kernel validates every instance
 against it). `pad` and `unused` attributes are skipped.
 
-The policy header includes `<net/netlink.h>` and the uAPI header. A kernel tree
+The policy header includes `<net/genetlink.h>`, `<net/netlink.h>` and the uAPI
+header. A kernel tree
 includes its uAPI headers as `<uapi/linux/<family>.h>`, so
 `kernel_include_prefix("uapi/")` (`--kernel-include-prefix uapi/`) writes that
 prefix before the uAPI include of the policy and family headers. The prefix is
@@ -114,6 +115,106 @@ A request attribute that names an `enum` with `enum:` gets the range of its
 entries, and one that names `flags` (or sets `enum-as-flags`) gets their mask; a
 bound in `checks` comes before the derived one. An enum with a gap between its
 values needs `min` or `max` in `checks` on a request attribute.
+
+## Kernel request readers
+
+The policy header and the family header have a reader for each request
+policy, after the policies. A reader parses a request into a record, so a
+handler reads fields, not attributes. A reader allocates no memory.
+
+| Spec item                          | Record                                                        | Parse function                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| request of an operation            | `struct <family>_nl_<op>_req`                                 | `int <record>_parse(const struct nlmsghdr *nlh, struct <record> *x, struct netlink_ext_ack *extack)`     |
+| `do` and `dump` with attributes    | `struct <family>_nl_<op>_do_req`, `<family>_nl_<op>_dump_req` | one parse function for each                                                                              |
+| attribute set that a request nests | `struct <family>_nl_<set>_req`                                | `int <record>_parse_nest(const struct nlattr *nest, struct <record> *x, struct netlink_ext_ack *extack)` |
+
+The record starts with `present`, a struct with one bit for each attribute.
+The fields have the C names of their attributes:
+
+| Attribute                | Field                                                        |
+| ------------------------ | ------------------------------------------------------------ |
+| `u8` to `s64`            | `u8` to `s64`; the enum type when `enum:` names an enum      |
+| `uint`, `sint`           | `u64`, `s64`                                                 |
+| `byte-order: big-endian` | a host-order value                                           |
+| `flag`                   | no field: the present bit is the value                       |
+| `string`                 | `const char *`                                               |
+| `binary`                 | `struct <family>_nl_bytes { const void *data; u16 len; }`    |
+| `nest`                   | `const struct nlattr *`; give it to `_parse_nest` of its set |
+| `multi-attr`             | `struct <family>_nl_cursor` (see below)                      |
+
+The parse function of an operation calls `nlmsg_parse` after `GENL_HDRLEN`
+with the policy of the request; `_parse_nest` calls `nla_parse_nested` with
+the policy of the set. Each returns 0 or the error of that call. On success
+the record is complete: a field without its present bit is 0. The
+pointers point into the request message, so they are valid while the
+message is. The reader checks what the policy checks and no more: a required
+attribute is a check of the handler.
+
+A `multi-attr` attribute gets a cursor over its items and a function
+`int <record>_<attribute>_next(struct <family>_nl_cursor *c, T *x)`. It
+gives 1 and the next item in `*x`, or 0 at the end. `T` is the field type of
+one item, as in the table: a `nest` gives `const struct nlattr *`. The
+present bit of a list is set when it has an item. The cursor is two plain
+values in the request message, so a dump can copy it into `cb->args`, and the
+next call of the dump goes on from the same item. This dump reads the
+`multi-attr` attribute `tag` of its request in its `pre` function and puts
+one reply for each tag. A tag is taken from the cursor only after its reply
+fits:
+
+```c
+static int intake_get_start(struct netlink_callback *cb)
+{
+	struct intake_nl_cursor *tags = (void *)cb->args;
+	struct intake_nl_get_dump_req req;
+	int err;
+
+	BUILD_BUG_ON(sizeof(*tags) > sizeof(cb->args));
+
+	err = intake_nl_get_dump_req_parse(cb->nlh, &req, NULL);
+
+	if (err)
+		return err;
+
+	*tags = req.tag;
+
+	return 0;
+}
+
+static int intake_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	struct intake_nl_cursor *tags = (void *)cb->args;
+	struct intake_nl_cursor next = *tags;
+	u32 tag;
+
+	while (intake_nl_get_dump_req_tag_next(&next, &tag)) {
+		if (intake_put_tag(skb, cb, tag))
+			break;
+
+		*tags = next;
+	}
+
+	return skb->len;
+}
+```
+
+The readers need Linux 4.12 or later, for the `extack` argument of the parse
+calls. Up to Linux 5.1 the parse skips an attribute that is above the max of
+its set, and an attribute that the policy has no entry for; Linux 5.2 and
+later refuse both with `-EINVAL`, because `nlmsg_parse` and
+`nla_parse_nested` became strict there. A `uint` or `sint`
+reader needs `nla_get_uint` and `nla_get_sint` of Linux 6.7.
+
+So on Linux 5.2 and later a reader parses strictly. An operation with
+`dont-validate: [strict]`, or `[dump-strict]` for its dump, asks the kernel for
+the liberal parse; a reader does not give it, so such an operation reads its
+request by hand. A `multi-attr` flag has only its present bit, as a flag has.
+The bytes struct has the shape of `struct <family>_nl_binary` of the reply
+header but its own name, because each header compiles alone and the family
+header includes both.
+
+A reader record, the cursor and the bytes struct have struct tags, and C
+keeps struct and enum tags in one namespace: a tag that the uAPI header or
+the reply header also has is a generator error with both places.
 
 ## Kernel family header
 
@@ -166,7 +267,8 @@ family header does not use the `mcgrp` of an event operation.
 Your hand-written kernel `.c` file still handles:
 
 - Filling replies (or the records of the reply header, see below)
-- Parsing requests using the generated policies
+- Checking the values that a request reader gives, for example a required
+  attribute
 - Implementing each handler plus any `pre`/`post` hooks
 - Registering and unregistering `<family>_nl_family`
 
@@ -175,8 +277,8 @@ The family header rejects specs that use `pre`/`post` on `do`, `config-cond`
 `kernel-family.sock-priv`, `notify`, `event` together with `do` or `dump`,
 `mcgrp` on an operation that is not an event operation, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
 also rejects `pre`/`post` names that collide with symbols generated in the
-family or uAPI header (include guards, policies, handlers, family/ops records,
-uAPI macros, and enum constants). Multiple operations can share the same `pre`
+family or uAPI header (include guards, policies, request readers, handlers,
+family/ops records, uAPI macros, and enum constants). Multiple operations can share the same `pre`
 or `post` function; enum tags and kernel macros like `current` or `NULL` aren't
 checked.
 

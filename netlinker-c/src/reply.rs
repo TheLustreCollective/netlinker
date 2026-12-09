@@ -322,6 +322,16 @@ impl<'s> Tree<'s> {
     }
 }
 
+pub(crate) fn tags<'s>(x: &'s Family<'s>) -> Result<Vec<Ident>, Error> {
+    let tree = Tree::new(x, &plans(x)?)?;
+
+    tree.nested
+        .keys()
+        .map(|name| Ident::new(Place::Set((*name).to_owned()), stem(x, name)))
+        .chain(tree.operations.iter().map(|o| Ok(o.tag.clone())))
+        .collect()
+}
+
 pub(crate) fn render(
     x: &Family<'_>,
     include: &Include,

@@ -6,7 +6,10 @@ use crate::{
     text::{Doc, Ident, Names, Quoted, unique},
 };
 use genco::{lang::c, prelude::*};
-use netlinker_build::spec::{Definition, DefinitionType, Entry, Literal, Scope};
+use netlinker_build::{
+    resolve::Attr,
+    spec::{Definition, DefinitionType, Entry, Literal, Scope, Strict},
+};
 
 pub(crate) struct Member<'s> {
     pub(crate) name: Ident,
@@ -223,6 +226,23 @@ pub(crate) fn member(x: &Family<'_>, d: &Definition, entry: &Entry) -> Result<Id
     )
 }
 
+fn tag(x: &Family<'_>, d: &Definition) -> Result<Ident, Error> {
+    Ident::new(
+        Place::Definition(d.name.clone()),
+        lower(&format!("{}-{}", x.spec().name, d.name)),
+    )
+}
+
+pub(crate) fn named(x: &Family<'_>, a: &Attr<'_, Strict>) -> Result<Option<Ident>, Error> {
+    let flags = a.property(|x| x.enum_as_flags.as_ref()) == Some(&true);
+
+    a.property(|x| x.r#enum.as_ref())
+        .and_then(|name| x.resolved.definition(name))
+        .filter(|d| d.r#type == DefinitionType::Enum && !flags && foreign(d).is_none())
+        .map(|d| tag(x, d))
+        .transpose()
+}
+
 fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error> {
     let place = || Place::Definition(d.name.clone());
 
@@ -282,10 +302,7 @@ fn definition<'s>(x: &Family<'s>, d: &'s Definition) -> Result<Block<'s>, Error>
     }
 
     Ok(Block::Enum(Box::new(Enum {
-        name: Some(Ident::new(
-            place(),
-            lower(&format!("{}-{}", x.spec().name, d.name)),
-        )?),
+        name: Some(tag(x, d)?),
         doc: d.doc.as_deref().map(|x| Doc::new(place(), x)).transpose()?,
         members: members
             .into_iter()

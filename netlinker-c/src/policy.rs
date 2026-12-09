@@ -1,6 +1,7 @@
 mod entry;
 mod limit;
 pub(crate) mod nla;
+mod reader;
 
 use crate::{
     Error,
@@ -8,7 +9,8 @@ use crate::{
     nest::{self, Nest, Shape},
     place::Place,
     print::{CLOSE, OPEN},
-    text::{Ident, Include, Names},
+    reply,
+    text::{Ident, Include, Names, unique},
     uapi,
 };
 pub(crate) use entry::{Side, entry};
@@ -20,6 +22,7 @@ use netlinker_build::{
 };
 use nla::Nla;
 use ordermap::OrderMap;
+use reader::{Reader, Readers, Shared, Source};
 use std::collections::BTreeSet;
 
 pub(crate) enum Bound {
@@ -245,6 +248,7 @@ pub(crate) struct Request<'s> {
     pub(crate) operation: &'s str,
     pub(crate) mode: Mode,
     name: Ident,
+    reader: Ident,
     command: Ident,
     pub(crate) attributes: Vec<&'s Attr<'s, Strict>>,
 }
@@ -303,17 +307,21 @@ fn operations<'s>(x: &'s Family<'s>) -> Result<Vec<Request<'s>>, Error> {
             }
 
             let op_name = lower(&op.spec.name);
+            let request = || Place::Request(*mode, op.spec.name.clone());
+
+            let suffix = match modes.len() {
+                1 => String::new(),
+                _ => format!("_{mode}"),
+            };
 
             out.push(Request {
                 set,
                 operation: &op.spec.name,
                 mode: *mode,
-                name: Ident::new(
-                    Place::Request(*mode, op.spec.name.clone()),
-                    match modes.len() {
-                        1 => format!("{family}_{op_name}_nl_policy"),
-                        _ => format!("{family}_{op_name}_{mode}_nl_policy"),
-                    },
+                name: Ident::new(request(), format!("{family}_{op_name}{suffix}_nl_policy"))?,
+                reader: Ident::new(
+                    Place::Reader(Box::new(request())),
+                    format!("{family}_nl_{op_name}{suffix}_req"),
                 )?,
                 command: commands.name(place(), &op.spec.name)?,
                 attributes,
@@ -348,13 +356,17 @@ pub(crate) fn requests<'s>(x: &'s Family<'s>) -> Result<Requests<'s>, Error> {
     Ok(Requests { operations, nested })
 }
 
-pub(crate) struct Policies(Vec<Policy>);
+pub(crate) struct Policies {
+    policies: Vec<Policy>,
+    readers: Readers,
+    uapi: Vec<Ident>,
+}
 
 impl Policies {
     fn records(&self) -> Vec<&Record> {
         let mut seen = BTreeSet::new();
 
-        self.0
+        self.policies
             .iter()
             .flat_map(|x| &x.entries)
             .filter_map(|(_, rule)| match rule {
@@ -369,7 +381,18 @@ impl Policies {
         self.records()
             .into_iter()
             .map(Record::render)
-            .chain(self.0.iter().map(Policy::render))
+            .chain(self.policies.iter().map(Policy::render))
+            .chain(self.readers.render())
+    }
+
+    pub(crate) fn tags(&self, taken: Vec<Ident>) -> Result<(), Error> {
+        unique(
+            self.uapi
+                .iter()
+                .cloned()
+                .chain(taken)
+                .chain(self.readers.tags()),
+        )
     }
 }
 
@@ -378,34 +401,66 @@ impl Names for Policies {
         self.records()
             .into_iter()
             .map(|x| x.name.clone())
-            .chain(self.0.iter().flat_map(Names::names))
+            .chain(self.policies.iter().flat_map(Names::names))
+            .chain(self.readers.names())
     }
 }
 
 pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
     let requests = requests(x)?;
+    let shared = Shared::new(x)?;
 
-    let nested = requests.nested.iter().map(|(name, nest)| {
-        policy(
+    let mut policies = vec![];
+    let mut readers = vec![];
+
+    for (name, nest) in &requests.nested {
+        let attributes: Vec<_> = nest.set.attributes().collect();
+        let tag = Ident::new(
+            Place::Reader(Box::new(Place::Set((*name).to_owned()))),
+            format!("{}_req", reply::stem(x, name)),
+        )?;
+
+        let policy = policy(x, nest.set, nested_name(x, name)?, None, attributes.clone())?;
+
+        readers.push(Reader::new(
             x,
-            nest.set,
-            nested_name(x, name)?,
-            None,
-            nest.set.attributes().collect(),
-        )
-    });
+            (tag, Source::Nest),
+            (&policy, nest.set),
+            &attributes,
+            &shared,
+        )?);
 
-    let ops = requests.operations.iter().map(|r| {
-        policy(
+        policies.push(policy);
+    }
+
+    for r in &requests.operations {
+        let policy = policy(
             x,
             r.set,
             r.name.clone(),
             Some((r.command.clone(), r.mode)),
             r.attributes.clone(),
-        )
-    });
+        )?;
 
-    Ok(Policies(nested.chain(ops).collect::<Result<_, _>>()?))
+        readers.push(Reader::new(
+            x,
+            (r.reader.clone(), Source::Message),
+            (&policy, r.set),
+            &r.attributes,
+            &shared,
+        )?);
+
+        policies.push(policy);
+    }
+
+    Ok(Policies {
+        policies,
+        readers: Readers::new(shared, readers),
+        uapi: match uapi::header(x, false) {
+            Ok(header) => header.tags().collect(),
+            Err(_) => vec![],
+        },
+    })
 }
 
 pub(crate) struct Header<'x> {
@@ -429,10 +484,13 @@ impl family::Header for Header<'_> {
 
     fn body(&self) -> Result<Vec<c::Tokens>, Error> {
         let includes = quote! {
+            #include <net/genetlink.h>
             #include <net/netlink.h>
 
             #include <$(self.include)>
         };
+
+        self.policies.tags(vec![])?;
 
         Ok([includes]
             .into_iter()

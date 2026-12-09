@@ -463,6 +463,46 @@ fn a_name_of_a_set_or_command_enum_that_another_member_has_is_refused(
     );
 }
 
+const READER: [(&str, &str); 1] = [(
+    "{ name: perm, type: flags, entries: [ read ] }",
+    "{ name: nl-get-req, type: enum, entries: [ read ] }",
+)];
+
+#[test_case(Output::Policy ; "the policy header")]
+#[test_case(Output::Family ; "the family header")]
+fn a_definition_with_the_tag_of_a_request_reader_is_refused(x: Output) {
+    assert_eq!(
+        generate(&edited(&READER), x).map_err(|e| e.to_string()),
+        Err("definition `nl-get-req` and the request reader of the `do` request of operation `get` give the same C name `tiny_nl_get_req`".to_owned())
+    );
+}
+
+const REPLY_SET: [(&str, &str); 3] = [
+    ("  - name: get\n", "  - name: get-req\n"),
+    (
+        "      - { name: name, type: string }\n",
+        "      - { name: name, type: string }\n      - { name: inner, type: nest, nested-attributes: get-req }\n",
+    ),
+    (
+        "attributes: [ id, name ] } } }",
+        "attributes: [ id, name ] }, reply: { attributes: [ inner ] } } }",
+    ),
+];
+
+#[test]
+fn a_reply_record_with_the_tag_of_a_request_reader_is_refused() {
+    assert_eq!(
+        spec::generate(
+            &configure().reply_header("tiny_nl_reply.h"),
+            "tiny.yaml",
+            &edited(&REPLY_SET),
+            Output::Family,
+        )
+        .map_err(|e| e.to_string()),
+        Err("attribute set `get-req` and the request reader of the `do` request of operation `get` give the same C name `tiny_nl_get_req`".to_owned())
+    );
+}
+
 #[test_case(Output::Policy ; "the policy header")]
 #[test_case(Output::Family ; "the family header")]
 fn a_spec_whose_set_or_command_enums_cannot_be_made_is_refused(x: Output) {

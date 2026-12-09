@@ -8,6 +8,8 @@
 //! The family `stock` is the spec of the reply writer tests of netlinker-c
 //! (`netlinker-c/tests/reply/stock.yaml`), so they compare the C bytes with
 //! this encoder.
+//! The family `intake` exists so that the request reader tests of netlinker-c
+//! read bytes that an independent encoder wrote, not bytes of their own.
 //! The family `tally` is the spec of the kernel module test of netlinker-c
 //! (`netlinker-c/tests/module/tally.yaml`), so its live tests talk to the
 //! module with this client.
@@ -77,6 +79,10 @@ pub mod relay {
 
 pub mod stock {
     include!("../stock/stock.rs");
+}
+
+pub mod intake {
+    include!("../intake/intake.rs");
 }
 
 pub mod tally {

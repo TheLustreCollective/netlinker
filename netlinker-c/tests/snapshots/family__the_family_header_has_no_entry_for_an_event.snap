@@ -18,6 +18,33 @@ static const struct nla_policy watch_get_nl_policy[WATCH_A_ITEM_MAX + 1] = {
 	[WATCH_A_ITEM_ID] = { .type = NLA_U32, },
 };
 
+struct watch_nl_get_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int watch_nl_get_req_parse(const struct nlmsghdr *nlh, struct watch_nl_get_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[WATCH_A_ITEM_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, WATCH_A_ITEM_MAX, watch_get_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[WATCH_A_ITEM_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[WATCH_A_ITEM_ID]);
+	}
+
+	return 0;
+}
+
 static struct genl_family watch_nl_family;
 
 static int watch_nl_get_doit(struct sk_buff *skb, struct genl_info *info);

@@ -36,24 +36,41 @@ fn stock() -> Builder {
         .reply_header("stock_nl_reply.h")
 }
 
-fn compile(name: &str, builder: &Builder, args: &[&str]) -> (PathBuf, Vec<u8>) {
+struct Spec {
+    path: &'static str,
+    text: &'static str,
+    headers: &'static [(&'static str, Output)],
+}
+
+const STOCK: Spec = Spec {
+    path: "tests/reply/stock.yaml",
+    text: include_str!("../reply/stock.yaml"),
+    headers: &[
+        ("linux/stock.h", Output::Uapi),
+        ("stock_nl_reply.h", Output::Reply),
+        ("stock_nl_family.h", Output::Family),
+    ],
+};
+
+const INTAKE: Spec = Spec {
+    path: "tests/intake/intake.yaml",
+    text: include_str!("../intake/intake.yaml"),
+    headers: &[
+        ("linux/intake.h", Output::Uapi),
+        ("intake_nl_policy.h", Output::Policy),
+    ],
+};
+
+fn compile(name: &str, spec: &Spec, builder: &Builder, args: &[&str]) -> (PathBuf, Vec<u8>) {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let dir = scratch(
         env!("CARGO_TARGET_TMPDIR"),
         &format!("{name}-driver-{}", std::process::id()),
     );
 
-    let source = Source::parse(
-        "tests/reply/stock.yaml",
-        include_str!("../reply/stock.yaml"),
-    )
-    .expect("a valid spec");
+    let source = Source::parse(spec.path, spec.text).expect("a valid spec");
 
-    for (path, x) in [
-        ("linux/stock.h", Output::Uapi),
-        ("stock_nl_reply.h", Output::Reply),
-        ("stock_nl_family.h", Output::Family),
-    ] {
+    for &(path, x) in spec.headers {
         let path = dir.join(path);
 
         fs::create_dir_all(path.parent().expect("a parent directory"))
@@ -80,13 +97,16 @@ fn compile(name: &str, builder: &Builder, args: &[&str]) -> (PathBuf, Vec<u8>) {
     (dir, build.stdout)
 }
 
-fn build(name: &str, builder: &Builder) -> PathBuf {
-    compile(name, builder, &["-o", "driver"]).0.join("driver")
+fn build(name: &str, spec: &Spec, builder: &Builder) -> PathBuf {
+    compile(name, spec, builder, &["-o", "driver"])
+        .0
+        .join("driver")
 }
 
 pub(crate) fn assembly(name: &str) -> String {
     let (_, out) = compile(
         name,
+        &STOCK,
         &stock().push_values(VALUES),
         &["-O2", "-S", "-o", "-"],
     );
@@ -97,19 +117,31 @@ pub(crate) fn assembly(name: &str) -> String {
 pub(crate) fn driver() -> &'static Path {
     static DRIVER: OnceLock<PathBuf> = OnceLock::new();
 
-    DRIVER.get_or_init(|| build("reply", &stock()))
+    DRIVER.get_or_init(|| build("reply", &STOCK, &stock()))
 }
 
 pub(crate) fn pusher() -> &'static Path {
     static DRIVER: OnceLock<PathBuf> = OnceLock::new();
 
-    DRIVER.get_or_init(|| build("push", &PUSH.into_iter().fold(stock(), Builder::push)))
+    DRIVER.get_or_init(|| {
+        build(
+            "push",
+            &STOCK,
+            &PUSH.into_iter().fold(stock(), Builder::push),
+        )
+    })
 }
 
 pub(crate) fn valuer() -> &'static Path {
     static DRIVER: OnceLock<PathBuf> = OnceLock::new();
 
-    DRIVER.get_or_init(|| build("values", &stock().push_values(VALUES)))
+    DRIVER.get_or_init(|| build("values", &STOCK, &stock().push_values(VALUES)))
+}
+
+pub(crate) fn reader() -> &'static Path {
+    static DRIVER: OnceLock<PathBuf> = OnceLock::new();
+
+    DRIVER.get_or_init(|| build("reader", &INTAKE, &configure()))
 }
 
 pub(crate) fn drive(driver: &Path, case: &str, room: usize, strict: bool) -> String {

@@ -85,6 +85,19 @@ const NETLINK: &str = "#pragma once
 #include <stddef.h>
 #include <stdint.h>
 
+void *memset(void *s, int c, size_t n);
+
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef int8_t s8;
+typedef int16_t s16;
+typedef int32_t s32;
+typedef int64_t s64;
+typedef uint16_t __be16;
+typedef uint32_t __be32;
+
 #define U8_MAX UINT8_MAX
 #define U16_MAX UINT16_MAX
 #define U32_MAX UINT32_MAX
@@ -147,6 +160,36 @@ enum {
 #define NLA_POLICY_MASK(t, m) { .type = t, .mask = m }
 #define NLA_POLICY_MIN_LEN(n) { .type = NLA_BINARY, .min = n }
 #define NLA_POLICY_EXACT_LEN(n) { .type = NLA_BINARY, .min = n, .max = n }
+
+struct nlattr;
+struct nlmsghdr;
+struct netlink_ext_ack;
+
+int nla_type(const struct nlattr *nla);
+void *nla_data(const struct nlattr *nla);
+int nla_len(const struct nlattr *nla);
+int nla_ok(const struct nlattr *nla, int remaining);
+struct nlattr *nla_next(const struct nlattr *nla, int *remaining);
+struct nlattr *nlmsg_attrdata(const struct nlmsghdr *nlh, int hdrlen);
+int nlmsg_attrlen(const struct nlmsghdr *nlh, int hdrlen);
+int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen, struct nlattr *tb[], int maxtype,
+\tconst struct nla_policy *policy, struct netlink_ext_ack *extack);
+int nla_parse_nested(struct nlattr *tb[], int maxtype, const struct nlattr *nla,
+\tconst struct nla_policy *policy, struct netlink_ext_ack *extack);
+u8 nla_get_u8(const struct nlattr *nla);
+u16 nla_get_u16(const struct nlattr *nla);
+u32 nla_get_u32(const struct nlattr *nla);
+u64 nla_get_u64(const struct nlattr *nla);
+s8 nla_get_s8(const struct nlattr *nla);
+s16 nla_get_s16(const struct nlattr *nla);
+s32 nla_get_s32(const struct nlattr *nla);
+s64 nla_get_s64(const struct nlattr *nla);
+u64 nla_get_uint(const struct nlattr *nla);
+s64 nla_get_sint(const struct nlattr *nla);
+__be16 nla_get_be16(const struct nlattr *nla);
+__be32 nla_get_be32(const struct nlattr *nla);
+u16 be16_to_cpu(__be16 x);
+u32 be32_to_cpu(__be32 x);
 ";
 
 const GENETLINK: &str = "#pragma once
@@ -161,6 +204,7 @@ struct module;
 #define THIS_MODULE ((struct module *)0)
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 
+#define GENL_HDRLEN 4
 #define GENL_ADMIN_PERM 1
 #define GENL_UNS_ADMIN_PERM 2
 #define GENL_DONT_VALIDATE_STRICT 1
