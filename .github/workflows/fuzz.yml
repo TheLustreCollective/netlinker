@@ -1,0 +1,129 @@
+name: Fuzz
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes of fuzzing for each target
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  TOOLCHAIN: nightly-2026-08-24
+
+defaults:
+  run:
+    shell: bash -euxo pipefail {0}
+    working-directory: fuzz
+
+jobs:
+  check:
+    name: Fuzz crate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ env.TOOLCHAIN }}
+          components: clippy, rustfmt
+          cache-workspaces: fuzz
+          rustflags: ""
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config
+      - run: cargo fmt --all -- --check
+      - run: cargo deny --locked check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      # The seeds come from the records, specs and settings of the repository: they must match them.
+      - run: cargo run --locked --bin seeds && git diff --exit-code -- seeds && test -z "$(git status --porcelain -- seeds)"
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 120 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wire
+          - target: readers
+          - target: reply_diff
+          - target: request_diff
+            flags: -max_len=70000
+          - target: round_trip
+          - target: spec_text
+            flags: -dict=dict/yaml.dict -max_len=65536
+          - target: settings_text
+            flags: -dict=dict/yaml.dict
+    env:
+      TARGET: ${{ matrix.target }}
+      FLAGS: ${{ matrix.flags }}
+      # A pull request gets a short run of each target. In 10-minute local runs, six of
+      # the seven targets still found new inputs near the end, so the nightly run is
+      # longer and keeps its corpus in the cache: each night goes on from the last.
+      MINUTES: ${{ github.event_name == 'pull_request' && '1' || inputs.minutes || '30' }}
+      # The C glue takes the coverage and sanitizer flags of clang.
+      CC: clang
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ env.TOOLCHAIN }}
+          cache-workspaces: fuzz
+          cache-key: ${{ matrix.target }}
+          rustflags: ""
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
+      - uses: actions/cache/restore@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      - run: cargo fuzz build -O "$TARGET"
+      - run: mkdir -p "corpus/$TARGET" "regressions/$TARGET" "artifacts/$TARGET"
+      - name: Replay the seeds and the regression inputs
+        run: |
+          read -ra flags <<< "$FLAGS"
+          cargo fuzz run -O "$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- -runs=0 -close_fd_mask=1 "${flags[@]}"
+      - name: Fuzz
+        run: |
+          read -ra flags <<< "$FLAGS"
+          cargo fuzz run -O "$TARGET" "corpus/$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- \
+            -max_total_time="$((MINUTES * 60))" -print_final_stats=1 -close_fd_mask=1 "${flags[@]}" \
+            2>&1 | tee "artifacts/$TARGET/fuzz.log"
+      - run: cargo fuzz cmin -O "$TARGET" "corpus/$TARGET" -- -close_fd_mask=1
+        if: github.event_name != 'pull_request'
+      - uses: actions/cache/save@v5
+        if: always() && github.event_name != 'pull_request'
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
