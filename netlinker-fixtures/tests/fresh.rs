@@ -21,6 +21,27 @@ fn tuned() -> Builder {
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
 }
 
+fn every() -> Builder {
+    configure()
+        .optional("link.peer")
+        .optional("link.speed")
+        .optional_request("get.name")
+        .optional_reply("stat.mode")
+        .one_of("link")
+        .operations(["get", "stat", "peer"])
+        .build_client(false)
+        .build_server(true)
+        .unknown_attributes(Unknown::Ignore)
+        .visibility(Visibility::Crate)
+        .rename(".", "Widget")
+        .rename("stat", "Status")
+        .rename("device.counter", "count")
+        .field_type("device.port", "super::Port")
+        .type_attribute("stat", "#[derive(Eq)]")
+        .field_attribute("device.id", "#[doc(alias = \"ident\")]")
+        .extern_path("mode", "super::strict::Mode")
+}
+
 fn stock() -> Builder {
     [
         "optionals.weight",
@@ -67,23 +88,31 @@ fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file
     );
 }
 
-#[test]
-fn the_settings_file_of_the_stock_spec_gives_the_output_of_the_equal_builder_calls() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../netlinker-c/tests/reply");
+#[test_case(stock(), "../netlinker-c/tests/reply", "stock" ; "stock")]
+#[test_case(every(), "gadget", "gadget" ; "every key")]
+fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
+    builder: Builder,
+    dir: &str,
+    name: &str,
+) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
 
-    let spec: Spec = fs::read_to_string(dir.join("stock.yaml"))
+    let spec: Spec = fs::read_to_string(dir.join(format!("{name}.yaml")))
         .unwrap()
         .parse()
         .unwrap();
 
-    let file = from_settings(dir.join("stock.settings.yaml"))
+    let file = from_settings(dir.join(format!("{name}.settings.yaml")))
         .unwrap()
-        .out_dir(scratch(env!("CARGO_TARGET_TMPDIR"), "stock-settings"))
+        .out_dir(scratch(
+            env!("CARGO_TARGET_TMPDIR"),
+            &format!("{name}-settings"),
+        ))
         .compile::<Strict>()
         .unwrap();
 
     assert_eq!(
         fs::read_to_string(file).unwrap(),
-        stock().generate(&spec).unwrap()
+        builder.generate(&spec).unwrap()
     );
 }
