@@ -137,14 +137,21 @@ jobs:
       - run: uname -a
       - run: modinfo "$RUNNER_TEMP/module/tally.ko"
       - run: echo "$MARKER" | sudo tee /dev/kmsg
+      - run: >-
+          cargo nextest list --all-features -p netlinker-c --test live --run-ignored all
+          --message-format json > "$RUNNER_TEMP/live-list.json"
       - run: sudo insmod "$RUNNER_TEMP/module/tally.ko"
-      - run: cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
+      - run: >-
+          cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
+          --color never 2>&1 | tee "$RUNNER_TEMP/live-run.txt"
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
       - if: ${{ !cancelled() }}
         run: sudo rmmod tally
       - if: ${{ !cancelled() }}
         run: sudo netlinker-c/tests/module/check-log.sh "$MARKER"
+      - if: ${{ !cancelled() }}
+        run: netlinker-c/tests/module/check-count.sh "$RUNNER_TEMP/live-list.json" "$RUNNER_TEMP/live-run.txt"
       - if: failure()
         run: sudo dmesg
   cargo_msrv:

@@ -821,3 +821,5 @@ sudo netlinker-c/tests/module/check-log.sh "tally start"
 `check-log.sh` fails when the kernel log after the marker line has a warning,
 a bug, an oops, or a report from KASAN, UBSAN, lockdep, RCU, or `refcount_t`.
 CI runs these steps in the Kernel Module job.
+CI also lists the `live` binary and runs `check-count.sh`, which fails when
+fewer tests ran and passed than the binary holds, or when it holds none.
