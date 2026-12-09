@@ -142,9 +142,11 @@ The fields have the C names of their attributes:
 | `nest`                   | `const struct nlattr *`; give it to `_parse_nest` of its set |
 | `multi-attr`             | `struct <family>_nl_cursor` (see below)                      |
 
-The parse function of an operation calls `nlmsg_parse` after `GENL_HDRLEN`
-with the policy of the request; `_parse_nest` calls `nla_parse_nested` with
-the policy of the set. Each returns 0 or the error of that call. On success
+The parse function of an operation first checks its attributes with
+`<family>_nl_strict` (see below), then calls `nlmsg_parse` after
+`GENL_HDRLEN` with the policy of the request; `_parse_nest` does the same with
+`nla_parse_nested` and the policy of the set. Each returns 0 or the first
+error of these calls. On success
 the record is complete: a field without its present bit is 0. The
 pointers point into the request message, so they are valid while the
 message is. The reader checks what the policy checks and no more: a required
@@ -198,13 +200,23 @@ static int intake_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb
 ```
 
 The readers need Linux 4.12 or later, for the `extack` argument of the parse
-calls. Up to Linux 5.1 the parse skips an attribute that is above the max of
-its set, and an attribute that the policy has no entry for; Linux 5.2 and
-later refuse both with `-EINVAL`, because `nlmsg_parse` and
-`nla_parse_nested` became strict there. A `uint` or `sint`
-reader needs `nla_get_uint` and `nla_get_sint` of Linux 6.7.
+calls. A `uint` or `sint` reader needs `nla_get_uint` and `nla_get_sint` of
+Linux 6.7.
 
-So on Linux 5.2 and later a reader parses strictly. An operation with
+A reader refuses an unknown attribute on every kernel. Up to Linux 5.1,
+`nlmsg_parse` and `nla_parse_nested` skip an attribute that the policy does
+not know, so the readers check the attributes themselves before the parse,
+with `<family>_nl_strict`. It gives `-EINVAL` and names the attribute in
+`extack` for:
+
+- an attribute above the max of its set, or with no entry in the policy of
+  the request: `unknown attribute`;
+- an attribute with `NLA_F_NESTED` whose policy is not a nest: `nested flag on
+  a scalar attribute`;
+- a second attribute of one type that is not `multi-attr`: `duplicate
+  attribute`, at the second one.
+
+A reader always parses strictly. An operation with
 `dont-validate: [strict]`, or `[dump-strict]` for its dump, asks the kernel for
 the liberal parse; a reader does not give it, so such an operation reads its
 request by hand. A `multi-attr` flag has only its present bit, as a flag has.

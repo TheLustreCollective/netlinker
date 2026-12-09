@@ -133,7 +133,8 @@ struct nla_policy {
 };
 
 enum {
-\tNLA_U8 = 1,
+\tNLA_UNSPEC,
+\tNLA_U8,
 \tNLA_U16,
 \tNLA_U32,
 \tNLA_U64,
@@ -161,9 +162,21 @@ enum {
 #define NLA_POLICY_MIN_LEN(n) { .type = NLA_BINARY, .min = n }
 #define NLA_POLICY_EXACT_LEN(n) { .type = NLA_BINARY, .min = n, .max = n }
 
-struct nlattr;
+#define NLA_F_NESTED (1 << 15)
+#define EINVAL 22
+
+struct nlattr {
+\tu16 nla_len;
+\tu16 nla_type;
+};
+
 struct nlmsghdr;
 struct netlink_ext_ack;
+
+#define NL_SET_BAD_ATTR(extack, attr) ((void)(extack), (void)(attr))
+#define NL_SET_ERR_MSG(extack, msg) ((void)(extack), (void)(msg))
+#define nla_for_each_attr(pos, head, len, rem) \\
+\tfor (pos = head, rem = len; nla_ok(pos, rem); pos = nla_next(pos, &(rem)))
 
 int nla_type(const struct nlattr *nla);
 void *nla_data(const struct nlattr *nla);

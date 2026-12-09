@@ -262,7 +262,7 @@ impl Reader {
             .any(|x| x.get.as_ref().is_some_and(Get::binary))
     }
 
-    fn render(&self, cursor: &Cursor) -> c::Tokens {
+    fn render(&self, cursor: &Cursor, strict: &Ident) -> c::Tokens {
         let tag = &self.tag;
         let max = &self.max;
         let policy = &self.policy;
@@ -283,6 +283,18 @@ impl Reader {
             ),
         };
 
+        let repeat: Vec<&Ident> = self
+            .fields
+            .iter()
+            .filter(|x| x.attribute.multi)
+            .map(|x| &x.attribute.constant)
+            .collect();
+
+        let table = match repeat.is_empty() {
+            true => quote!(NULL),
+            false => quote!(repeat),
+        };
+
         quote! {
             struct $tag {
                 $(&self.presence)
@@ -292,8 +304,14 @@ impl Reader {
             static inline int $(&self.parse)($from, struct $tag *x, struct netlink_ext_ack *extack)
             {
                 struct nlattr *tb[$max + 1];
-                $(if self.listed() => struct $(&cursor.tag) all = { $start, $length };)
+                $(if !repeat.is_empty() => static const u8 repeat[$max + 1] = { $(for x in &repeat join (, ) => [$(*x)] = 1) };)
+                $(if self.listed() => struct $(&cursor.tag) all = { $(&start), $(&length) };)
                 int err;
+
+                err = $strict($start, $length, $max, $policy, $table, tb, extack);
+
+                if (err)
+                    return err;
 
                 err = $call;
 
@@ -327,6 +345,7 @@ struct Cursor {
 pub(super) struct Shared {
     cursor: Cursor,
     bytes: Ident,
+    strict: Ident,
 }
 
 impl Shared {
@@ -341,6 +360,7 @@ impl Shared {
                 tag,
             },
             bytes: Ident::new(place(), format!("{family}_nl_bytes"))?,
+            strict: Ident::new(place(), format!("{family}_nl_strict"))?,
         })
     }
 }
@@ -362,6 +382,10 @@ impl Readers {
             .then_some(&self.shared.cursor)
     }
 
+    fn strict(&self) -> Option<&Ident> {
+        (!self.records.is_empty()).then_some(&self.shared.strict)
+    }
+
     fn bytes(&self) -> Option<&Ident> {
         self.records
             .iter()
@@ -379,6 +403,7 @@ impl Readers {
 
     pub(super) fn render(&self) -> impl Iterator<Item = c::Tokens> {
         let cursor = &self.shared.cursor;
+        let strict = &self.shared.strict;
 
         let bytes = self.bytes().map(|x| {
             quote! {
@@ -414,10 +439,49 @@ impl Readers {
             }
         });
 
+        let check = self.strict().map(|x| {
+            quote! {
+                static inline int $x(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
+                {
+                    const struct nlattr *a;
+                    int rem;
+
+                    memset(seen, 0, sizeof(*seen) * (maxtype + 1));
+
+                    nla_for_each_attr(a, head, len, rem) {
+                        int type = nla_type(a);
+
+                        if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+                            NL_SET_BAD_ATTR(extack, a);
+                            NL_SET_ERR_MSG(extack, "unknown attribute");
+                            return -EINVAL;
+                        }
+
+                        if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+                            NL_SET_BAD_ATTR(extack, a);
+                            NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+                            return -EINVAL;
+                        }
+
+                        if (seen[type] && !(repeat && repeat[type])) {
+                            NL_SET_BAD_ATTR(extack, a);
+                            NL_SET_ERR_MSG(extack, "duplicate attribute");
+                            return -EINVAL;
+                        }
+
+                        seen[type] = (struct nlattr *)a;
+                    }
+
+                    return 0;
+                }
+            }
+        });
+
         bytes
             .into_iter()
             .chain(stream)
-            .chain(self.records.iter().map(move |x| x.render(cursor)))
+            .chain(check)
+            .chain(self.records.iter().map(move |x| x.render(cursor, strict)))
     }
 }
 
@@ -426,6 +490,7 @@ impl Names for Readers {
         self.cursor()
             .map(|x| x.next.clone())
             .into_iter()
+            .chain(self.strict().cloned())
             .chain(self.records.iter().flat_map(Names::names))
     }
 }

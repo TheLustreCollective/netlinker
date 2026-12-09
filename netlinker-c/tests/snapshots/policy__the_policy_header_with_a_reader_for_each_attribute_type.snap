@@ -86,6 +86,40 @@ static inline const struct nlattr *intake_nl_cursor_next(struct intake_nl_cursor
 	return NULL;
 }
 
+static inline int intake_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	memset(seen, 0, sizeof(*seen) * (maxtype + 1));
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+
+		if (seen[type] && !(repeat && repeat[type])) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "duplicate attribute");
+			return -EINVAL;
+		}
+
+		seen[type] = (struct nlattr *)a;
+	}
+
+	return 0;
+}
+
 struct intake_nl_home_req {
 	struct {
 		unsigned int path : 1;
@@ -97,6 +131,11 @@ static inline int intake_nl_home_req_parse_nest(const struct nlattr *nest, struc
 {
 	struct nlattr *tb[INTAKE_A_HOME_MAX + 1];
 	int err;
+
+	err = intake_nl_strict(nla_data(nest), nla_len(nest), INTAKE_A_HOME_MAX, intake_home_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, INTAKE_A_HOME_MAX, nest, intake_home_nl_policy, extack);
 
@@ -126,6 +165,11 @@ static inline int intake_nl_owner_req_parse_nest(const struct nlattr *nest, stru
 {
 	struct nlattr *tb[INTAKE_A_OWNER_MAX + 1];
 	int err;
+
+	err = intake_nl_strict(nla_data(nest), nla_len(nest), INTAKE_A_OWNER_MAX, intake_owner_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, INTAKE_A_OWNER_MAX, nest, intake_owner_nl_policy, extack);
 
@@ -159,8 +203,14 @@ struct intake_nl_shelf_req {
 static inline int intake_nl_shelf_req_parse_nest(const struct nlattr *nest, struct intake_nl_shelf_req *x, struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[INTAKE_A_SHELF_MAX + 1];
+	static const u8 repeat[INTAKE_A_SHELF_MAX + 1] = { [INTAKE_A_SHELF_SLOT] = 1 };
 	struct intake_nl_cursor all = { nla_data(nest), nla_len(nest) };
 	int err;
+
+	err = intake_nl_strict(nla_data(nest), nla_len(nest), INTAKE_A_SHELF_MAX, intake_shelf_nl_policy, repeat, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, INTAKE_A_SHELF_MAX, nest, intake_shelf_nl_policy, extack);
 
@@ -241,8 +291,14 @@ struct intake_nl_put_req {
 static inline int intake_nl_put_req_parse(const struct nlmsghdr *nlh, struct intake_nl_put_req *x, struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
+	static const u8 repeat[INTAKE_A_ITEM_MAX + 1] = { [INTAKE_A_ITEM_TAG] = 1, [INTAKE_A_ITEM_LABEL] = 1, [INTAKE_A_ITEM_SHELF] = 1 };
 	struct intake_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
 	int err;
+
+	err = intake_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), INTAKE_A_ITEM_MAX, intake_put_nl_policy, repeat, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_put_nl_policy, extack);
 
@@ -401,6 +457,11 @@ static inline int intake_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct 
 	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
 	int err;
 
+	err = intake_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), INTAKE_A_ITEM_MAX, intake_get_do_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_get_do_nl_policy, extack);
 
 	if (err)
@@ -428,8 +489,14 @@ struct intake_nl_get_dump_req {
 static inline int intake_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struct intake_nl_get_dump_req *x, struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
+	static const u8 repeat[INTAKE_A_ITEM_MAX + 1] = { [INTAKE_A_ITEM_TAG] = 1 };
 	struct intake_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
 	int err;
+
+	err = intake_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), INTAKE_A_ITEM_MAX, intake_get_dump_nl_policy, repeat, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_get_dump_nl_policy, extack);
 
