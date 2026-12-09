@@ -161,18 +161,6 @@ static void reply(void)
 	pair_close(&p);
 }
 
-static void wrong_seq(void)
-{
-	struct pair p;
-	struct answer x;
-
-	pair_open(&p);
-	x = answer(&p, FAMILY, 0);
-	x.seq++;
-	send_reply(&p, &x);
-	get("wrong sequence", &p);
-	pair_close(&p);
-}
 
 static void wrong_port(void)
 {
@@ -302,6 +290,73 @@ static void no_ack(void)
 	pair_close(&p);
 }
 
+/* A reply with the sequence number of an old request comes before the reply. */
+static void wrong_seq(void)
+{
+	struct pair p;
+	struct nl_sock *sk;
+	struct answer x;
+	struct answer stale;
+
+	pair_open(&p);
+	sk = p.s.sk;
+	x = answer(&p, FAMILY, 0);
+	stale = x;
+	stale.seq = 9;
+	send_reply(&p, &stale);
+	send_reply(&p, &x);
+	get("wrong sequence", &p);
+
+	x = answer(&p, FAMILY, 0);
+	send_reply(&p, &x);
+	get("next do", &p);
+	same(&p, sk);
+
+	pair_close(&p);
+}
+
+static void wrong_seq_alone(void)
+{
+	struct pair p;
+	struct answer x;
+
+	pair_open(&p);
+	x = answer(&p, FAMILY, 0);
+	x.seq = 9;
+	send_reply(&p, &x);
+	get("wrong sequence alone", &p);
+	pair_close(&p);
+}
+
+static void wrong_seq_dump(void)
+{
+	static const struct batch_nl_get_dump_req req;
+	struct pair p;
+	struct answer x;
+	struct answer stale;
+	struct netlinker_error e;
+	struct count c = { 0, 0 };
+	int err;
+
+	pair_open(&p);
+	x = answer(&p, FAMILY, NLM_F_MULTI);
+	stale = x;
+	stale.seq = 9;
+	send_reply(&p, &x);
+	send_reply(&p, &stale);
+	send_reply(&p, &x);
+	send_done(&p);
+
+	err = batch_nl_get_dump(&p.s, FAMILY, &req, each, &c, &e);
+	result("wrong sequence in a dump", err, &e, &c, &p.s);
+
+	x = answer(&p, FAMILY, 0);
+	send_reply(&p, &x);
+	get("next do", &p);
+
+	pair_close(&p);
+}
+
 static const struct {
 	const char *name;
 	void (*run)(void);
@@ -309,6 +364,7 @@ static const struct {
 	{ "reply", reply },	    { "wrong-seq", wrong_seq },	    { "wrong-port", wrong_port },
 	{ "stranger", stranger },   { "overrun", overrun },	    { "short-error", short_error },
 	{ "stopped", stopped },	    { "no-reply", no_reply },	    { "no-ack", no_ack },
+	{ "wrong-seq-alone", wrong_seq_alone }, { "wrong-seq-dump", wrong_seq_dump },
 };
 
 int main(int argc, char **argv)

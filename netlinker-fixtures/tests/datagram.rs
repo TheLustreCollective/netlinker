@@ -164,8 +164,56 @@ async fn a_second_reply_to_a_do_is_unexpected() {
 }
 
 #[tokio::test]
-async fn a_message_with_another_sequence_number_is_skipped() {
-    let mut client = kernel([[linked(1, "old"), ack(1), linked(2, "a")].concat(), ack(2)]);
+async fn a_wrong_sequence_number_before_the_reply_is_refused_and_the_next_do_runs() {
+    let mut client = kernel([
+        [linked(9, "old"), linked(2, "a")].concat(),
+        ack(2),
+        [linked(3, "b"), ack(3)].concat(),
+    ]);
+
+    let refused = client.call(&up()).await.err();
+
+    assert_eq!(
+        (refused, client.call(&up()).await),
+        (
+            Some(Error::WrongSequence {
+                seq: 9,
+                expected: 2
+            }),
+            Ok(link("b"))
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_do_answered_only_by_a_wrong_sequence_number_is_refused() {
+    let mut client = kernel([linked(9, "old")]);
+
+    assert_eq!(
+        client.call(&up()).await,
+        Err(Error::WrongSequence {
+            seq: 9,
+            expected: 2
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_sequence_number_comes_before_a_kernel_error() {
+    let mut client = kernel([[linked(9, "old"), error(2, EINVAL, 0, None)].concat()]);
+
+    assert_eq!(
+        client.call(&up()).await,
+        Err(Error::WrongSequence {
+            seq: 9,
+            expected: 2
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_notification_between_the_request_and_the_reply_is_not_refused() {
+    let mut client = kernel([[event(0, 0), linked(2, "a"), ack(2)].concat()]);
 
     assert_eq!(client.call(&up()).await, Ok(link("a")));
 }
@@ -535,6 +583,65 @@ async fn a_dump_skips_an_event_message(datagrams: Vec<Vec<u8>>) {
         peers(&mut client).await,
         Ok(vec!["a".to_owned(), "b".to_owned()])
     );
+}
+
+#[tokio::test]
+async fn a_wrong_sequence_number_in_a_dump_is_refused_at_its_step_and_the_dump_reads_on() {
+    let mut client = kernel([[
+        record(2, "a"),
+        record(9, "old"),
+        record(2, "b"),
+        done(2, 0, 0, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        steps(&mut client, 4).await,
+        Ok(vec![
+            Ok(Some("a".to_owned())),
+            Err(Error::WrongSequence {
+                seq: 9,
+                expected: 2
+            }),
+            Ok(Some("b".to_owned())),
+            Ok(None),
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_dump_skips_a_notification() {
+    let mut client = kernel([[
+        record(2, "a"),
+        event(0, 0),
+        record(2, "b"),
+        done(2, 0, 0, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        peers(&mut client).await,
+        Ok(vec!["a".to_owned(), "b".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn a_left_dump_with_a_wrong_sequence_number_is_drained_and_the_next_request_runs() {
+    let mut client = kernel([
+        [record(2, "a"), record(9, "old")].concat(),
+        done(2, 0, 0, None),
+        ack(3),
+    ]);
+
+    client
+        .dump(&PeerDumpRequest)
+        .await
+        .expect("a sent dump")
+        .next()
+        .await
+        .expect("a first record");
+
+    assert_eq!(client.call(&set()).await, Ok(()));
 }
 
 #[tokio::test]

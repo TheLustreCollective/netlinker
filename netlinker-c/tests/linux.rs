@@ -356,7 +356,9 @@ fn a_fixed_dump_of_a_datagram_above_the_default_buffer_is_eio() {
 }
 
 #[test_case("reply", "reply: 0, error: 0, replies: 1, socket open\n" ; "a do with a reply ends at the reply")]
-#[test_case("wrong-seq", "wrong sequence: -5, error: 0, replies: 0, socket closed\n" ; "a wrong sequence number is eio")]
+#[test_case("wrong-seq", "wrong sequence: -5, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 1, socket open\nsame socket: yes\n" ; "a wrong sequence number before the reply is eio and the socket serves the next do")]
+#[test_case("wrong-seq-alone", "wrong sequence alone: -5, error: 0, replies: 0, socket open\n" ; "a do answered only by a wrong sequence number is eio")]
+#[test_case("wrong-seq-dump", "wrong sequence in a dump: -5, error: 0, replies: 1, socket open\nnext do: 0, error: 0, replies: 1, socket open\n" ; "a wrong sequence number in a dump is eio at its end and the socket serves the next do")]
 #[test_case("wrong-port", "wrong port: -5, error: 0, replies: 0, socket closed\n" ; "a wrong port is eio")]
 #[test_case("stranger", "not the peer: -5, error: 0, replies: 0, socket closed\n" ; "a sender that is not the peer is eio")]
 #[test_case("overrun", "overrun: -5, error: 0, replies: 0, socket closed\n" ; "an overrun message is eio")]

@@ -807,8 +807,14 @@ with different values can share one socket. The runtime sends the request and
 reads its replies itself, not with `nl_send_auto` and `nl_recvmsgs`; libnl3
 still opens the socket and resolves families. Each datagram must come from the
 peer port of the socket (the kernel, unless the caller set another one), and
-each message must carry the sequence number of the request and the port of the
-socket, or the call fails with `-EIO`. A socket that the caller connected
+each message must carry the port of the socket, or the call fails with `-EIO`
+and closes the socket. A message with a wrong sequence number, any but the one
+of the request, is refused: the callback gets no more messages, the call reads
+its answer to the end, so the socket stays in step, and then fails with
+`-EIO`; the socket stays open and serves the next call. The Rust client
+refuses the same messages with `Error::WrongSequence`, except a notification
+(sequence number 0), which it skips; the runtime joins no multicast group, so
+its socket gets none unless the caller joins one. A socket that the caller connected
 itself (`s.sk` set, `s.io` `NULL`) gets the buffers on its first call.
 
 Each call computes the size of its request first. A request larger than
@@ -836,7 +842,7 @@ queued, the call fails at once with `-ENOMSG`. The socket stays open and
 serves the next call: the handler has returned, so no reply comes later, and
 closing a socket that a consumer may bind a session to is the caller's choice.
 A message that did come later would carry an old sequence number, and the next
-call refuses it with `-EIO`. So a kernel handler must send its reply before it
+call refuses it with `-EIO` and keeps the socket open. So a kernel handler must send its reply before it
 returns: a handler that returns success with no reply, or replies later from a
 work queue, a thread or a callback, gives `-ENOMSG`.
 

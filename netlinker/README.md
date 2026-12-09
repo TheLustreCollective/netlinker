@@ -131,6 +131,18 @@ Error mapping:
   The C client gives each row and reports the flag at the end, in its return
   code and in `e->interrupted`.
 - Nothing queued after the send of a `do` becomes `Error::NoReply`.
+- A message with a wrong sequence number becomes `Error::WrongSequence`, as
+  the C client refuses it with `-EIO`. A wrong sequence number is any but the
+  one of the request, 0 (a kernel notification, which a socket that joined a
+  multicast group gets between the request and its reply; the client skips
+  it as before), and the one of an answer that `RawReplies::end` left (whose
+  late messages the client skips). A `call` reads its answer to the end and
+  then gives the error; a dump gives it at the step of the message, and the
+  next step reads on. A dump that the caller left is still drained before the
+  next request, and a wrong sequence number in it does not stop the next
+  request. The client stays in step and serves the next request. Up to
+  0.12, the client skipped these messages with no error: code that relied on
+  that now gets the error. The client never sends the sequence number 0.
 - Transport I/O errors become `Error::Transport`.
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of

@@ -256,13 +256,20 @@ async fn a_raw_answer_gives_a_message_with_an_event_command() {
 }
 
 #[tokio::test]
-async fn a_raw_answer_skips_a_message_with_another_sequence_number() {
+async fn a_raw_answer_refuses_a_wrong_sequence_number_at_its_step_and_reads_on() {
     let mut client =
         kernel([[record(7, "old"), record(2, "a"), status(DONE, 2, 0, None)].concat()]);
 
     assert_eq!(
-        steps(&mut client, DUMP_PEERS, 2).await,
-        Ok(vec![peer("a"), Ok(Some(Seen::Done))])
+        steps(&mut client, DUMP_PEERS, 3).await,
+        Ok(vec![
+            Err(Error::WrongSequence {
+                seq: 7,
+                expected: 2
+            }),
+            peer("a"),
+            Ok(Some(Seen::Done))
+        ])
     );
 }
 
