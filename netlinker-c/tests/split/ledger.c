@@ -26,7 +26,13 @@ int ledger_walk_done(struct netlink_callback *cb)
 
 static int ledger_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	return info->attrs[LEDGER_A_ID] ? 0 : -EINVAL;
+	struct ledger_nl_get_do_req req;
+	int err = ledger_nl_get_do_req_parse(info->nlhdr, &req, info->extack);
+
+	if (err)
+		return err;
+
+	return req.present.id ? 0 : -EINVAL;
 }
 
 static int ledger_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
@@ -36,7 +42,13 @@ static int ledger_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb
 
 static int ledger_nl_put_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	return info->attrs[LEDGER_A_DATA] ? 0 : -EINVAL;
+	struct ledger_nl_put_req req;
+	int err = ledger_nl_put_req_parse(info->nlhdr, &req, info->extack);
+
+	if (err)
+		return err;
+
+	return req.present.data ? 0 : -EINVAL;
 }
 
 static int ledger_nl_scan_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
