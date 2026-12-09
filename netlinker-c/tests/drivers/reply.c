@@ -101,6 +101,14 @@ static int stock_nl_lists_dumpit(struct sk_buff *skb, struct netlink_callback *c
 	return stock_nl_lists_dump_reply(skb, cb, &x);
 }
 
+static int stock_nl_counters_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	struct counters counters = counters_case();
+	struct stock_nl_counters_attrs x = { .counter = { counter_step, &counters } };
+
+	return stock_nl_counters_dump_reply(skb, cb, &x);
+}
+
 static int notice(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct stock_nl_notice_attrs x = { .id = 12 };
@@ -140,6 +148,7 @@ static const struct dump_case cases[] = {
 	{ "routes", stock_nl_routes_dumpit },
 	{ "lists", stock_nl_lists_dumpit },
 	{ "get", stock_nl_get_dumpit },
+	{ "counters", stock_nl_counters_dumpit },
 };
 
 int main(int argc, char **argv)

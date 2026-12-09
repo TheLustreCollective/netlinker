@@ -15,6 +15,8 @@ c:
   push:
     - walk.tag
     - walk.peers
+  push-values:
+    - walk.hosts
   outputs:
     uapi: linux/tally.h
     policy: tally/policy.h

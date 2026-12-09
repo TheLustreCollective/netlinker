@@ -23,7 +23,7 @@ struct module;
 #define GENL_DONT_VALIDATE_DUMP_STRICT 4
 
 /* Set by the driver: the room of a message that genlmsg_new makes. */
-static size_t standin_default_size = 4096;
+static size_t __attribute__((unused)) standin_default_size = 4096;
 
 #define NLMSG_DEFAULT_SIZE standin_default_size
 

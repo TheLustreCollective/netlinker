@@ -18,6 +18,7 @@ attribute-sets:
       - { name: peers, type: nest, nested-attributes: peer, multi-attr: true }
       - { name: note, type: string }
       - { name: via, type: nest, nested-attributes: via }
+      - { name: hosts, type: nest, nested-attributes: peer, multi-attr: true }
   - name: peer
     attributes:
       - { name: addr, type: u32, byte-order: big-endian }
@@ -65,11 +66,11 @@ operations:
       flags: [ admin-perm ]
       do: {}
     - name: walk
-      doc: Dump the tags and peers of a table.
+      doc: Dump the tags, peers and hosts of a table.
       attribute-set: tally
       dump:
         reply:
-          attributes: [ tag, peers ]
+          attributes: [ tag, peers, hosts ]
     - name: sample
       doc: Get one value of each type.
       attribute-set: sample

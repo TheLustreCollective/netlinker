@@ -395,6 +395,64 @@ fn the_reply_header_writes_each_list_of_the_push_flags_as_a_pushed_list() {
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
+const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply/values.yaml");
+
+#[test]
+fn the_reply_header_writes_each_list_of_the_push_values_flags_as_a_list_put_by_value() {
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-push-values").join("values_nl_reply.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(VALUES)
+        .arg("--reply")
+        .arg(&path)
+        .args([
+            "--push-values",
+            "walk.counter",
+            "--push-values",
+            "shelf.counter",
+        ])
+        .output()
+        .expect("the tool runs");
+
+    let expected = netlinker_c::configure()
+        .push_values("walk.counter")
+        .push_values("shelf.counter")
+        .generate(
+            &netlinker_c::Source::read(VALUES).unwrap(),
+            netlinker_c::Output::Reply,
+        )
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn the_push_values_flag_requires_the_reply_header() {
+    let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(VALUES)
+        .arg("--uapi")
+        .arg(scratch(env!("CARGO_TARGET_TMPDIR"), "cli-push-values-requires").join("values.h"))
+        .args(["--push-values", "walk.counter"])
+        .output()
+        .expect("the tool runs");
+
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        (
+            Some(2),
+            "error: the following required arguments were not provided:\n  --reply <REPLY>"
+                .to_owned()
+        )
+    );
+}
+
 #[test]
 fn the_push_flag_requires_the_reply_header() {
     let out = Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
@@ -506,6 +564,8 @@ fn the_settings_flag_gives_the_bytes_of_the_equal_flags() {
             "route.wire",
             "--optional",
             "route.hops",
+            "--optional",
+            "counter.limit",
             "--one-of",
             "route",
             "--reply-header",

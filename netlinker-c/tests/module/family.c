@@ -243,11 +243,27 @@ static int tally_peer_each(void *ctx, int (*put)(void *to, const struct tally_nl
 	return tally_for_each(tally_peer_one, &x);
 }
 
+static __always_inline int tally_nl_walk_attrs_hosts_each(void *ctx, struct sk_buff *msg, int type)
+{
+	size_t i;
+	int err;
+
+	for (i = 0; i < ARRAY_SIZE(tally_table); i++) {
+		err = tally_nl_peer_nest_values(msg, type, tally_table[i].addr);
+
+		if (err < 0)
+			return err;
+	}
+
+	return 0;
+}
+
 static int tally_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct tally_nl_walk_attrs x = {
 		.tag = { tally_tag_each, NULL },
 		.peers = { tally_peer_each, NULL },
+		.hosts = { NULL },
 	};
 	int err;
 

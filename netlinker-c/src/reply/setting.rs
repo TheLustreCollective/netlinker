@@ -1,3 +1,5 @@
+mod walked;
+
 use crate::{
     Error,
     family::{Family, unsupported},
@@ -8,6 +10,8 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, Strict},
 };
+pub(crate) use walked::Walk;
+use walked::{Walked, walked};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sides {
@@ -21,21 +25,22 @@ pub(crate) enum Setting {
     Optional(Sides),
     OneOf,
     Push,
+    PushValues,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mark {
     Plain,
     Optional,
-    Push,
+    Walked(Walk),
 }
 
 impl Mark {
-    const fn new(optional: bool, push: bool) -> Self {
-        match (optional, push) {
-            (_, true) => Self::Push,
-            (true, false) => Self::Optional,
-            (false, false) => Self::Plain,
+    const fn new(optional: bool, walk: Option<Walk>) -> Self {
+        match (optional, walk) {
+            (_, Some(x)) => Self::Walked(x),
+            (true, None) => Self::Optional,
+            (false, None) => Self::Plain,
         }
     }
 }
@@ -80,15 +85,10 @@ struct Optional<'b> {
     sides: Sides,
 }
 
-struct Pushed<'b> {
-    owner: &'b str,
-    attribute: &'b str,
-}
-
 pub(crate) struct Settings<'b> {
     optional: Vec<Optional<'b>>,
     one_of: Vec<&'b str>,
-    push: Vec<Pushed<'b>>,
+    walked: Vec<Walked<'b>>,
 }
 
 fn flag_or_list(a: &Attr<'_, Strict>) -> bool {
@@ -105,7 +105,7 @@ impl<'b> Settings<'b> {
         let mut out = Self {
             optional: vec![],
             one_of: vec![],
-            push: vec![],
+            walked: vec![],
         };
 
         for (text, setting) in list {
@@ -115,9 +115,14 @@ impl<'b> Settings<'b> {
                         .push(optional(x, text, (owner, attribute), *sides)?);
                 }
                 (Setting::Push, Path::Field(owner, attribute)) => {
-                    out.push.push(push(x, text, (owner, attribute), &replied)?);
+                    out.walked
+                        .push(walked(x, text, (owner, attribute), &replied, Walk::Push)?);
                 }
-                (Setting::Optional(_) | Setting::Push, Path::Item(_)) => {
+                (Setting::PushValues, Path::Field(owner, attribute)) => {
+                    out.walked
+                        .push(walked(x, text, (owner, attribute), &replied, Walk::Values)?);
+                }
+                (Setting::Optional(_) | Setting::Push | Setting::PushValues, Path::Item(_)) => {
                     return Err(problem(
                         text,
                         "this setting needs a `<set|op>.<attribute>` path",
@@ -140,7 +145,28 @@ impl<'b> Settings<'b> {
             out.choice(x.set(set)?)?;
         }
 
+        out.apart()?;
+
         Ok(out)
+    }
+
+    fn apart(&self) -> Result<(), Error> {
+        let both = self
+            .walked
+            .iter()
+            .filter(|x| x.walk == Walk::Values)
+            .find(|v| {
+                self.walked
+                    .iter()
+                    .any(|p| p.walk == Walk::Push && p.overlaps(v))
+            });
+
+        match both {
+            Some(x) => Err(Error::ValuesPushed {
+                path: x.path.to_owned(),
+            }),
+            None => Ok(()),
+        }
     }
 
     fn choice(&self, set: &Set<'_, Strict>) -> Result<(), Error> {
@@ -158,10 +184,18 @@ impl<'b> Settings<'b> {
         }
     }
 
-    fn pushed(&self, owners: &[&str], attribute: &str) -> bool {
-        self.push
+    fn walk(&self, owners: &[&str], attribute: &str) -> Option<Walk> {
+        self.walked
             .iter()
-            .any(|x| x.attribute == attribute && owners.contains(&x.owner))
+            .find(|x| x.attribute == attribute && owners.contains(&x.owner))
+            .map(|x| x.walk)
+    }
+
+    pub(crate) fn values(&self, set: &str) -> Option<&str> {
+        self.walked
+            .iter()
+            .find(|x| x.walk == Walk::Values && x.item.as_deref() == Some(set))
+            .map(|x| x.path)
     }
 
     pub(crate) fn nested(&self, set: &str, attribute: &str) -> Mark {
@@ -170,7 +204,7 @@ impl<'b> Settings<'b> {
             .iter()
             .any(|x| x.attribute == attribute && x.owner == set && x.sides == Sides::Both);
 
-        Mark::new(optional, self.pushed(&[set], attribute))
+        Mark::new(optional, self.walk(&[set], attribute))
     }
 
     pub(crate) fn reply(&self, op: &str, set: &str, attribute: &str) -> Mark {
@@ -183,7 +217,7 @@ impl<'b> Settings<'b> {
                 }
         });
 
-        Mark::new(optional, self.pushed(&[op, set], attribute))
+        Mark::new(optional, self.walk(&[op, set], attribute))
     }
 
     pub(crate) fn one_of(&self, set: &str) -> bool {
@@ -215,11 +249,15 @@ impl<'x, 's> Owner<'x, 's> {
         })
     }
 
-    fn attribute(&self, text: &str, attribute: &str) -> Result<&'x Attr<'s, Strict>, Error> {
+    fn attribute(
+        &self,
+        text: &str,
+        attribute: &str,
+    ) -> Result<(&'x Set<'s, Strict>, &'x Attr<'s, Strict>), Error> {
         self.sets
             .into_iter()
             .flatten()
-            .find_map(|set| set.attribute(attribute))
+            .find_map(|set| set.attribute(attribute).map(|a| (set, a)))
             .ok_or_else(|| reference(text, "attribute", attribute))
     }
 }
@@ -253,28 +291,11 @@ fn optional<'b>(
     let found = Owner::new(x, text, owner)?;
 
     one_side(text, found.op, sides)?;
-    plain(text, found.attribute(text, attribute)?)?;
+    plain(text, found.attribute(text, attribute)?.1)?;
 
     Ok(Optional {
         owner,
         attribute,
         sides,
     })
-}
-
-fn pushable(found: &Attr<'_, Strict>, replied: bool) -> bool {
-    found.property(|x| x.multi_attr.as_ref()) == Some(&true) && replied
-}
-
-fn push<'b>(
-    x: &Family<'_>,
-    text: &str,
-    (owner, attribute): (&'b str, &'b str),
-    replied: impl Fn(&str, &str) -> bool,
-) -> Result<Pushed<'b>, Error> {
-    let found = Owner::new(x, text, owner)?.attribute(text, attribute)?;
-
-    pushable(found, replied(owner, attribute))
-        .then_some(Pushed { owner, attribute })
-        .ok_or_else(|| problem(text, "push needs a `multi-attr` attribute of a reply"))
 }

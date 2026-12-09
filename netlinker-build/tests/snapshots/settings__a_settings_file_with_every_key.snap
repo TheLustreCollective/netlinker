@@ -81,6 +81,9 @@ File {
         push: [
             "top.tag",
         ],
+        push_values: [
+            "top.tags",
+        ],
         outputs: Outputs {
             uapi: Some(
                 "sample.h",

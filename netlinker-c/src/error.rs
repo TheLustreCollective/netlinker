@@ -111,6 +111,24 @@ pub enum Error {
         setting: &'static str,
         value: String,
     },
+    #[error("setting `{path}`: push-values needs a `multi-attr` nest attribute of a reply")]
+    ValuesNotList { path: String },
+    #[error(
+        "setting `{path}`: push-values needs a list of nests; a list of scalars or strings is a pulled or a pushed list"
+    )]
+    ValuesOfScalars { path: String },
+    #[error("setting `{path}`: {place} is {shape}, but push-values needs flat items")]
+    ValuesNotFlat {
+        path: String,
+        place: String,
+        shape: &'static str,
+    },
+    #[error(
+        "setting `{path}`: the item set `{set}` is a one_of set, but push-values needs flat items"
+    )]
+    ValuesOneOf { path: String, set: String },
+    #[error("setting `{path}`: the list is in push and in push-values")]
+    ValuesPushed { path: String },
     #[error("the C printer failed")]
     Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]

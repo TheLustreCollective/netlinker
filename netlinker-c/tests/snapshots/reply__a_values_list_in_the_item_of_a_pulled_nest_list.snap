@@ -1,0 +1,323 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "values(&configure().push_values(\"shelf.counter\"))"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/values.yaml by netlinker-c. Do not edit. */
+
+#ifndef _VALUES_NL_REPLY_H
+#define _VALUES_NL_REPLY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/values.h>
+
+struct values_nl_binary {
+	const void *data;
+	u16 len;
+};
+
+struct values_nl_counter {
+	const char *name;
+	u8 unit;
+	u64 count;
+};
+
+static inline int values_nl_counter_put(struct sk_buff *msg, const struct values_nl_counter *x)
+{
+	int err;
+
+	err = x->name ? nla_put_string(msg, VALUES_A_COUNTER_NAME, x->name) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u8(msg, VALUES_A_COUNTER_UNIT, x->unit);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u64_64bit(msg, VALUES_A_COUNTER_COUNT, x->count, VALUES_A_COUNTER_PAD);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int values_nl_counter_nest(struct sk_buff *msg, int type, const struct values_nl_counter *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = values_nl_counter_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+static __always_inline int values_nl_counter_put_values(struct sk_buff *msg, const char *name, u8 unit, u64 count)
+{
+	int err;
+
+	err = name ? nla_put_string(msg, VALUES_A_COUNTER_NAME, name) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u8(msg, VALUES_A_COUNTER_UNIT, unit);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u64_64bit(msg, VALUES_A_COUNTER_COUNT, count, VALUES_A_COUNTER_PAD);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static __always_inline int values_nl_counter_nest_values(struct sk_buff *msg, int type, const char *name, u8 unit, u64 count)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = values_nl_counter_put_values(msg, name, unit, count);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct values_nl_chunk {
+	u32 id;
+	struct values_nl_binary data;
+};
+
+static inline int values_nl_chunk_put(struct sk_buff *msg, const struct values_nl_chunk *x)
+{
+	int err;
+
+	err = nla_put_u32(msg, VALUES_A_CHUNK_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	err = x->data.data ? nla_put(msg, VALUES_A_CHUNK_DATA, x->data.len, x->data.data) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int values_nl_chunk_nest(struct sk_buff *msg, int type, const struct values_nl_chunk *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = values_nl_chunk_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct values_nl_shelf {
+	u16 row;
+	const struct values_nl_chunk *spot;
+	struct {
+		void *ctx;
+	} counter;
+};
+
+static __always_inline int values_nl_shelf_counter_each(void *ctx, struct sk_buff *msg, int type);
+
+static inline int values_nl_shelf_put(struct sk_buff *msg, const struct values_nl_shelf *x)
+{
+	int err;
+
+	err = nla_put_u16(msg, VALUES_A_SHELF_ROW, x->row);
+
+	if (err < 0)
+		return err;
+
+	err = x->spot ? values_nl_chunk_nest(msg, VALUES_A_SHELF_SPOT, x->spot) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	err = values_nl_shelf_counter_each(x->counter.ctx, msg, VALUES_A_SHELF_COUNTER);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int values_nl_shelf_nest(struct sk_buff *msg, int type, const struct values_nl_shelf *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = values_nl_shelf_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct values_nl_walk_attrs {
+	struct {
+		int (*next)(void *ctx, struct values_nl_counter *out);
+		void *ctx;
+	} counter;
+	struct {
+		int (*next)(void *ctx, struct values_nl_chunk *out);
+		void *ctx;
+	} chunk;
+	struct {
+		int (*next)(void *ctx, struct values_nl_shelf *out);
+		void *ctx;
+	} shelf;
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} tag;
+};
+
+static inline int values_nl_walk_attrs_put(struct sk_buff *msg, const struct values_nl_walk_attrs *x)
+{
+	int err;
+
+	if (!x->counter.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct values_nl_counter item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->counter.next(x->counter.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = values_nl_counter_nest(msg, VALUES_A_ITEM_COUNTER, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->chunk.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct values_nl_chunk item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->chunk.next(x->chunk.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = values_nl_chunk_nest(msg, VALUES_A_ITEM_CHUNK, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->shelf.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct values_nl_shelf item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->shelf.next(x->shelf.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = values_nl_shelf_nest(msg, VALUES_A_ITEM_SHELF, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	if (!x->tag.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->tag.next(x->tag.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, VALUES_A_ITEM_TAG, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+#endif /* _VALUES_NL_REPLY_H */

@@ -6,9 +6,14 @@ use test_case::test_case;
 
 const STOCK: &str = include_str!("reply/stock.yaml");
 const LISTS: &str = include_str!("reply/lists.yaml");
+const VALUES: &str = include_str!("reply/values.yaml");
 
 fn lists(builder: &Builder) -> String {
     spec::generate(builder, "tests/reply/lists.yaml", LISTS, Output::Reply).expect("a header")
+}
+
+fn values(builder: &Builder) -> String {
+    spec::generate(builder, "tests/reply/values.yaml", VALUES, Output::Reply).expect("a header")
 }
 
 fn stock() -> Builder {
@@ -68,6 +73,31 @@ fn a_pulled_list_in_the_item_of_a_pushed_nest_list() {
 }
 
 #[test]
+fn a_values_list_of_scalars_and_strings() {
+    assert_snapshot!(values(&configure().push_values("walk.counter")));
+}
+
+#[test]
+fn a_values_list_with_optional_attributes() {
+    assert_snapshot!(values(
+        &configure()
+            .push_values("walk.counter")
+            .optional("counter.unit")
+            .optional("counter.name")
+    ));
+}
+
+#[test]
+fn a_values_list_with_a_binary_attribute() {
+    assert_snapshot!(values(&configure().push_values("walk.chunk")));
+}
+
+#[test]
+fn a_values_list_in_the_item_of_a_pulled_nest_list() {
+    assert_snapshot!(values(&configure().push_values("shelf.counter")));
+}
+
+#[test]
 fn a_push_path_given_twice_is_a_push_path_given_once() {
     assert_eq!(
         lists(&configure().push("walk.tag").push("walk.tag")),
@@ -123,6 +153,8 @@ const LIST: &str = "id, name, owner ]";
 #[test_case(configure().optional_reply("owner.uid"), &[], "setting `owner.uid`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a one-side optional on a set")]
 #[test_case(configure().optional("a.b.c"), &[], "setting `a.b.c`: a path is `<set|op>` or `<set|op>.<attribute>`" ; "a path of three parts")]
 #[test_case(configure().optional("nope.id"), &[], "setting `nope.id`: no attribute set or operation `nope`" ; "an owner that does not exist")]
+#[test_case(configure().push("nope.id"), &[], "setting `nope.id`: no attribute set or operation `nope`" ; "a pushed list of an owner that does not exist")]
+#[test_case(configure().push_values("nope.id"), &[], "setting `nope.id`: no attribute set or operation `nope`" ; "a values list of an owner that does not exist")]
 #[test_case(configure().optional("get.nope"), &[], "setting `get.nope`: no attribute `nope`" ; "an attribute that does not exist")]
 #[test_case(configure().optional("get"), &[], "setting `get`: this setting needs a `<set|op>.<attribute>` path" ; "optional with no attribute")]
 #[test_case(configure().one_of("owner.uid"), &[], "setting `owner.uid`: this setting needs the path of an attribute set" ; "one_of on an attribute")]
@@ -154,5 +186,50 @@ fn a_reply_header_that_cannot_be_made_names_the_place(
         spec::generate(&builder, "tests/reply/stock.yaml", &text, Output::Reply)
             .map_err(|e| e.to_string()),
         Err(message.to_owned())
+    );
+}
+
+#[test_case(configure().push_values("walk.nope"), VALUES, &[], "setting `walk.nope`: no attribute `nope`" ; "a path that names no attribute")]
+#[test_case(configure().push_values("walk"), VALUES, &[], "setting `walk`: this setting needs a `<set|op>.<attribute>` path" ; "a path with no attribute")]
+#[test_case(configure().push_values("counter.unit"), VALUES, &[], "setting `counter.unit`: push-values needs a `multi-attr` nest attribute of a reply" ; "an attribute that is not a list")]
+#[test_case(configure().push_values("walk.tag"), VALUES, &[], "setting `walk.tag`: push-values needs a list of nests; a list of scalars or strings is a pulled or a pushed list" ; "a list of scalars")]
+#[test_case(configure().push_values("walk.shelf"), VALUES, &[], "setting `walk.shelf`: attribute `shelf.spot` is a nest, but push-values needs flat items" ; "an item with a nest")]
+#[test_case(configure().push_values("walk.shelf"), VALUES, &[("      - { name: spot, type: nest, nested-attributes: chunk }\n", "")], "setting `walk.shelf`: attribute `shelf.counter` is a list, but push-values needs flat items" ; "an item with a list")]
+#[test_case(configure().optional("chunk.id").optional("chunk.data").one_of("chunk").push_values("walk.chunk"), VALUES, &[], "setting `walk.chunk`: the item set `chunk` is a one_of set, but push-values needs flat items" ; "an item of a one_of set")]
+#[test_case(configure().push("walk.counter").push_values("walk.counter"), VALUES, &[], "setting `walk.counter`: the list is in push and in push-values" ; "a list in push")]
+#[test_case(configure().push("item.counter").push_values("walk.counter"), VALUES, &[], "setting `walk.counter`: the list is in push and in push-values" ; "a list of an operation that push names by its set")]
+#[test_case(configure().push_values("walk.counter"), VALUES, &[("name: unit", "name: type")], "the values functions of attribute set `counter` and attribute `counter.type` give the same C name `type`" ; "an item attribute with the name of a parameter")]
+fn a_values_list_that_cannot_be_made_names_the_path(
+    builder: Builder,
+    text: &str,
+    edits: &[(&str, &str)],
+    message: &str,
+) {
+    let text = edits
+        .iter()
+        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to));
+
+    assert_eq!(
+        spec::generate(&builder, "tests/reply/values.yaml", &text, Output::Reply)
+            .map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test]
+fn a_values_list_and_a_pushed_list_of_two_operations_with_one_set_are_made() {
+    let text = VALUES.replace(
+        "operations:\n  list:\n",
+        "operations:\n  list:\n    - { name: scan, doc: Scan., attribute-set: item, dump: { reply: { attributes: [ counter ] } } }\n",
+    );
+
+    assert!(
+        spec::generate(
+            &configure().push("scan.counter").push_values("walk.counter"),
+            "tests/reply/values.yaml",
+            &text,
+            Output::Reply,
+        )
+        .is_ok()
     );
 }
