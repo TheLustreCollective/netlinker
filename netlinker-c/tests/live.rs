@@ -603,6 +603,17 @@ async fn an_attribute_that_the_dump_request_does_not_have_is_refused_by_the_read
 
 #[tokio::test]
 #[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_mode_twice_in_the_dump_request_is_refused_by_the_reader() {
+    let attributes = [raw(MODE, &[1]), raw(MODE, &[2])].concat();
+
+    assert_eq!(
+        raw_dump(&attributes).await,
+        Some(refused(EINVAL, "duplicate attribute"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
 async fn a_dump_closed_after_its_first_record_gives_that_record_each_time() {
     let mut wrong = vec![];
 
