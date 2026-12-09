@@ -138,9 +138,9 @@ jobs:
       - run: modinfo "$RUNNER_TEMP/module/tally.ko"
       - run: echo "$MARKER" | sudo tee /dev/kmsg
       - run: sudo insmod "$RUNNER_TEMP/module/tally.ko"
-      - run: cargo nextest run --all-features -p netlinker-c --test live --run-ignored only
+      - run: cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
         env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
       - if: ${{ !cancelled() }}
         run: sudo rmmod tally
       - if: ${{ !cancelled() }}

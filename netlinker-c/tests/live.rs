@@ -296,7 +296,7 @@ fn c(case: &str) -> String {
         .write(&dir)
         .expect("the tally headers");
 
-    let program = dir.join("tally");
+    let program = dir.join("driver");
 
     let build = Command::new("cc")
         .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])

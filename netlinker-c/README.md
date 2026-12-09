@@ -812,8 +812,8 @@ make -C "/lib/modules/$(uname -r)/build" M=/tmp/tally modules
 
 echo "tally start" | sudo tee /dev/kmsg
 sudo insmod /tmp/tally/tally.ko
-CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER='sudo -E' \
-  cargo nextest run --all-features -p netlinker-c --test live --run-ignored only
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=sudo \
+  cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
 sudo rmmod tally
 sudo netlinker-c/tests/module/check-log.sh "tally start"
 ```
