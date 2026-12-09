@@ -9,6 +9,10 @@ const TALLY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
 );
+const HUSH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/module/hush.settings.yaml"
+);
 
 const CASES: &str = "struct wire {
 \tconst char *name;
@@ -265,14 +269,16 @@ fn the_tally_driver_is_valid_c(compiler: &str, std: &str) {
     let label = format!("tally-driver-{compiler}{std}");
     let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &label);
 
-    for x in ["linux", "tally"] {
+    for x in ["linux", "tally", "hush"] {
         fs::create_dir_all(dir.join(x)).expect("a scratch directory");
     }
 
-    from_settings(TALLY)
-        .expect("a valid settings file")
-        .write(&dir)
-        .expect("the tally headers");
+    for x in [TALLY, HUSH] {
+        from_settings(x)
+            .expect("a valid settings file")
+            .write(&dir)
+            .expect("the headers of the family");
+    }
 
     let files = [("main.c", include_str!("drivers/tally.c").to_owned())];
 

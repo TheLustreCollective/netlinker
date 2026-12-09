@@ -1,0 +1,9 @@
+spec: hush.yaml
+c:
+  reply-header: hush/reply.h
+  outputs:
+    uapi: linux/hush.h
+    family: hush/family.h
+    reply: hush/reply.h
+    user: hush.h
+    runtime: netlinker.h
