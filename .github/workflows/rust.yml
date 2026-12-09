@@ -148,10 +148,16 @@ jobs:
       - run: echo "ccflags-y += -DHAVE_GENL_SPLIT_OPS" >> "$RUNNER_TEMP/guarded/Kbuild"
       - run: >-
           echo "  policy-header: tally/policy.h" >> "$RUNNER_TEMP/guarded/tally.settings.yaml"
-      - run: mkdir -p "$RUNNER_TEMP/guarded/include/linux" "$RUNNER_TEMP/guarded/include/tally"
+      - run: >-
+          mkdir -p "$RUNNER_TEMP/guarded/include/linux" "$RUNNER_TEMP/guarded/include/tally"
+          "$RUNNER_TEMP/guarded/include/hush"
       - run: >-
           cargo run --locked --features cli -p netlinker-c --
           --settings "$RUNNER_TEMP/guarded/tally.settings.yaml"
+          --root "$RUNNER_TEMP/guarded/include"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/module/hush.settings.yaml
           --root "$RUNNER_TEMP/guarded/include"
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/guarded" modules
       - run: cp -R netlinker-c/tests/split "$RUNNER_TEMP/split"
