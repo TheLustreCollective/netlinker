@@ -46,7 +46,7 @@ jobs:
         with:
           name: callgrind
           path: callgrind/
-          retention-days: 14
+          retention-days: 5
       # With --separate-callers each function name carries its callers: the stacks of a flame graph. Hotpath then also
       # counts the callees of a measure as the measure, so these runs give no count.
       - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind -- counts "$RUNNER_TEMP/stacks.json" --callgrind "$PWD/stacks"
@@ -72,7 +72,7 @@ jobs:
         with:
           name: flamegraph
           path: flamegraph/
-          retention-days: 14
+          retention-days: 5
       # `*` of jq replaces arrays, and a BMF benchmark is an array.
       - run: |
           jq -s 'reduce (.[] | to_entries[]) as $x ({}; .[$x.key][0].measures += $x.value[0].measures)' \
