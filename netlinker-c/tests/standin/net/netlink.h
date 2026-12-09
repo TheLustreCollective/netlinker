@@ -101,7 +101,8 @@ struct nla_policy {
 };
 
 enum {
-	NLA_U8 = 1,
+	NLA_UNSPEC,
+	NLA_U8,
 	NLA_U16,
 	NLA_U32,
 	NLA_U64,
@@ -293,6 +294,18 @@ struct netlink_ext_ack {
 	const struct nlattr *bad_attr;
 };
 
+#define NL_SET_BAD_ATTR(extack, attr)			\
+	do {						\
+		if (extack)				\
+			(extack)->bad_attr = (attr);	\
+	} while (0)
+
+#define NL_SET_ERR_MSG(extack, msg)		\
+	do {					\
+		if (extack)			\
+			(extack)->_msg = (msg);	\
+	} while (0)
+
 static inline int nla_type(const struct nlattr *nla)
 {
 	return nla->nla_type & NLA_TYPE_MASK;
@@ -322,6 +335,9 @@ static inline struct nlattr *nla_next(const struct nlattr *nla, int *remaining)
 
 	return (struct nlattr *)((unsigned char *)nla + total);
 }
+
+#define nla_for_each_attr(pos, head, len, rem) \
+	for (pos = head, rem = len; nla_ok(pos, rem); pos = nla_next(pos, &(rem)))
 
 #define STANDIN_GET(name, type)						\
 	static inline type nla_get_##name(const struct nlattr *nla)	\

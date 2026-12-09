@@ -13,7 +13,12 @@ static void failed(int err, const struct netlink_ext_ack *ack)
 {
 	long at = ack->bad_attr ? (long)((const unsigned char *)ack->bad_attr - in.bytes) : -1;
 
-	printf("error %d at %ld\n", err, at);
+	printf("error %d at %ld", err, at);
+
+	if (ack->_msg)
+		printf(": %s", ack->_msg);
+
+	printf("\n");
 }
 
 static void shelf(const struct nlattr *nest)

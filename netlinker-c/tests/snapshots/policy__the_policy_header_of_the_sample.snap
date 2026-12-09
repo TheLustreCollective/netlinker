@@ -82,6 +82,30 @@ static inline const struct nlattr *sample_nl_cursor_next(struct sample_nl_cursor
 	return NULL;
 }
 
+static inline int sample_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 struct sample_nl_link_req {
 	struct {
 		unsigned int id : 1;
@@ -101,6 +125,11 @@ static inline int sample_nl_link_req_parse_nest(const struct nlattr *nest, struc
 {
 	struct nlattr *tb[SAMPLE_LINK_MAX + 1];
 	int err;
+
+	err = sample_nl_strict(nla_data(nest), nla_len(nest), SAMPLE_LINK_MAX, sample_link_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, SAMPLE_LINK_MAX, nest, sample_link_nl_policy, extack);
 
@@ -149,6 +178,11 @@ static inline int sample_nl_link_id_req_parse_nest(const struct nlattr *nest, st
 	struct nlattr *tb[SAMPLE_LINK_MAX + 1];
 	int err;
 
+	err = sample_nl_strict(nla_data(nest), nla_len(nest), SAMPLE_LINK_MAX, sample_link_id_nl_policy, extack);
+
+	if (err)
+		return err;
+
 	err = nla_parse_nested(tb, SAMPLE_LINK_MAX, nest, sample_link_id_nl_policy, extack);
 
 	if (err)
@@ -175,6 +209,11 @@ static inline int sample_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct 
 {
 	struct nlattr *tb[SAMPLE_A_MAX + 1];
 	int err;
+
+	err = sample_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), SAMPLE_A_MAX, sample_get_do_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_get_do_nl_policy, extack);
 
@@ -204,6 +243,11 @@ static inline int sample_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struc
 {
 	struct nlattr *tb[SAMPLE_A_MAX + 1];
 	int err;
+
+	err = sample_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), SAMPLE_A_MAX, sample_get_dump_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_get_dump_nl_policy, extack);
 
@@ -270,6 +314,11 @@ static inline int sample_nl_set_req_parse(const struct nlmsghdr *nlh, struct sam
 	struct nlattr *tb[SAMPLE_A_MAX + 1];
 	struct sample_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
 	int err;
+
+	err = sample_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), SAMPLE_A_MAX, sample_set_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SAMPLE_A_MAX, sample_set_nl_policy, extack);
 

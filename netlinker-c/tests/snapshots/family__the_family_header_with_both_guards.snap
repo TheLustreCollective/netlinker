@@ -30,6 +30,30 @@ static const struct nla_policy relay_get_nl_policy[RELAY_A_MAX + 1] = {
 	[RELAY_A_PEER] = NLA_POLICY_NESTED(relay_peer_nl_policy),
 };
 
+static inline int relay_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 struct relay_nl_peer_req {
 	struct {
 		unsigned int addr : 1;
@@ -41,6 +65,11 @@ static inline int relay_nl_peer_req_parse_nest(const struct nlattr *nest, struct
 {
 	struct nlattr *tb[RELAY_A_PEER_MAX + 1];
 	int err;
+
+	err = relay_nl_strict(nla_data(nest), nla_len(nest), RELAY_A_PEER_MAX, relay_peer_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, RELAY_A_PEER_MAX, nest, relay_peer_nl_policy, extack);
 
@@ -68,6 +97,11 @@ static inline int relay_nl_walk_req_parse(const struct nlmsghdr *nlh, struct rel
 {
 	struct nlattr *tb[RELAY_A_MAX + 1];
 	int err;
+
+	err = relay_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), RELAY_A_MAX, relay_walk_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_walk_nl_policy, extack);
 
@@ -97,6 +131,11 @@ static inline int relay_nl_get_req_parse(const struct nlmsghdr *nlh, struct rela
 {
 	struct nlattr *tb[RELAY_A_MAX + 1];
 	int err;
+
+	err = relay_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), RELAY_A_MAX, relay_get_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_get_nl_policy, extack);
 

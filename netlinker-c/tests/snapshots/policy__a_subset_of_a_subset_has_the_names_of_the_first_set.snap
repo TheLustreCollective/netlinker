@@ -17,6 +17,30 @@ static const struct nla_policy tiny_get_nl_policy[TINY_A_MAX + 1] = {
 	[TINY_A_ID] = { .type = NLA_U32, },
 };
 
+static inline int tiny_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 struct tiny_nl_get_req {
 	struct {
 		unsigned int id : 1;
@@ -28,6 +52,11 @@ static inline int tiny_nl_get_req_parse(const struct nlmsghdr *nlh, struct tiny_
 {
 	struct nlattr *tb[TINY_A_MAX + 1];
 	int err;
+
+	err = tiny_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), TINY_A_MAX, tiny_get_nl_policy, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, TINY_A_MAX, tiny_get_nl_policy, extack);
 

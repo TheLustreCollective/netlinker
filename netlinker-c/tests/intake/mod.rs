@@ -11,6 +11,7 @@ const PUT: u8 = 1;
 const GET: u8 = 2;
 const TAG: u16 = 19;
 const ABOVE_MAX: u16 = 22;
+const HEADERS: usize = 20;
 
 fn read(case: &str, command: u8, body: &[u8]) -> String {
     let mut x = Command::new(reader())
@@ -159,10 +160,18 @@ fn a_list_item_shorter_than_its_type_is_refused_at_its_offset() {
     );
 }
 
+fn refused(at: usize, message: &str) -> String {
+    format!("error -22 at {at}: {message}\n")
+}
+
+fn end(x: &PutRequest<'_>) -> usize {
+    HEADERS + encode(x).len()
+}
+
 #[test]
-fn an_attribute_above_the_max_is_skipped() {
+fn an_attribute_above_the_max_is_refused_at_its_offset() {
     assert_eq!(
         read("put", PUT, &with(&full(), ABOVE_MAX, &[1, 2, 3, 4])),
-        put(&full())
+        refused(end(&full()), "unknown attribute")
     );
 }
