@@ -137,7 +137,7 @@ Settings that target specific items take a dot-separated path:
 
 | Setting                               | Path               | Effect                                                                                                                                                               |
 | ------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operations([..])`                    | —                  | Generate only the listed operations (default: all operations but notifications and events with `do` or `dump`)                                                                      |
+| `operations([..])`                    | —                  | Generate only the listed operations (default: all operations but notifications and events with `do` or `dump`)                                                       |
 | `build_client(false)`                 | —                  | Omit the generated client (default: `true`)                                                                                                                          |
 | `build_server(true)`                  | —                  | Also implement `Encode` for reply structs (default: `false`)                                                                                                         |
 | `visibility(Visibility::Crate)`       | —                  | Emit `pub(crate)` on generated items, fields, and methods, which helps in private modules when `unreachable_pub` is denied (default: `Visibility::Public`)           |
@@ -147,7 +147,7 @@ Settings that target specific items take a dot-separated path:
 | `optional(path)`                      | attribute          | Wrap the field in `Option<_>` on every matching request and reply (`None` when absent; skipped on encode when `None`)                                                |
 | `optional_request(path)`              | `<op>.<attribute>` | Same as `optional`, but only on the operation's requests                                                                                                             |
 | `optional_reply(path)`                | `<op>.<attribute>` | Same as `optional`, but only on the operation's replies                                                                                                              |
-| `one_of(path)`                        | nested set         | Add an enum `<Record>OneOf` with one variant for each attribute, and `TryFrom<Record>` that fails with `Error::OneOf` unless exactly one is present           |
+| `one_of(path)`                        | nested set         | Add an enum `<Record>OneOf` with one variant for each attribute, and `TryFrom<Record>` that fails with `Error::OneOf` unless exactly one is present                  |
 | `type_attribute(path, "#[..]")`       | `.` or item        | Add outer attributes to generated types (`.` applies to every type)                                                                                                  |
 | `field_attribute(path, "#[..]")`      | attribute          | Add outer attributes to a field                                                                                                                                      |
 | `extern_path(path, "crate::Type")`    | definition         | Map a spec enum to an existing Rust type instead of generating it                                                                                                    |
@@ -213,6 +213,7 @@ after the name of the settings file.
 | `c.kernel-include-prefix`  | `netlinker-c`     | prefix                                | none           | `kernel_include_prefix` / `--kernel-include-prefix` |
 | `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
 | `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
+| `c.push-values`            | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push_values` / `--push-values`                     |
 | `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
 | `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
 | `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |
@@ -234,6 +235,7 @@ records:
     - owner.alias
     - route.wire
     - route.hops
+    - counter.limit
   one-of: [route]
 rust:
   build-server: true

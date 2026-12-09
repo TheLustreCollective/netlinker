@@ -25,6 +25,7 @@ fn stock() -> Builder {
         "owner.alias",
         "route.wire",
         "route.hops",
+        "counter.limit",
     ]
     .into_iter()
     .fold(configure(), Builder::optional)
@@ -37,6 +38,7 @@ fn every() -> Builder {
         .optional_request("get.id")
         .optional_reply("get.name")
         .push("lists.tag")
+        .push_values("counters.counter")
         .licence("MIT")
         .validate_guard("HAVE_VALIDATE")
         .resv_start_op_guard("HAVE_RESV_START_OP")

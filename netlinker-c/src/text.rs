@@ -89,6 +89,13 @@ impl Ident {
         }
     }
 
+    pub(crate) fn fixed(place: Place, c: &'static str) -> Self {
+        Self {
+            place,
+            c: c.to_owned(),
+        }
+    }
+
     pub(crate) const fn place(&self) -> &Place {
         &self.place
     }

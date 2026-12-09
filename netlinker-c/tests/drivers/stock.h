@@ -153,6 +153,71 @@ static int stock_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	return stock_nl_get_dump_reply(skb, cb, &x);
 }
 
+struct counter {
+	const char *name;
+	u8 unit;
+	u64 count;
+	u32 limit;
+	const u8 *mark;
+	u16 len;
+};
+
+static const u8 counter_marks[] = { 0xaa, 0xbb, 0xcc };
+
+static struct counter counter_table[] = {
+	{ "rx", 1, 10, 100, counter_marks, 1 },
+	{ "tx", 2, 1ull << 40, 200, counter_marks + 1, 2 },
+	{ "drop", 3, 0, 300, counter_marks, 0 },
+};
+
+struct counters {
+	const struct counter *v;
+	size_t n, i, fail;
+	bool has_limit;
+};
+
+static struct counters counters_case(void)
+{
+	struct counters x = { counter_table, ARRAY_SIZE(counter_table), 0, (size_t)-1, true };
+
+	if (is("empty"))
+		x.n = 0;
+
+	if (is("absent"))
+		x.has_limit = false;
+
+	if (is("fail"))
+		x.fail = 1;
+
+	if (is("null"))
+		counter_table[1].name = NULL;
+
+	return x;
+}
+
+static inline int counter_step(void *ctx, struct stock_nl_counter *out)
+{
+	struct counters *x = ctx;
+	const struct counter *c;
+
+	if (x->i == x->fail)
+		return -EIO;
+
+	if (x->i == x->n)
+		return 0;
+
+	c = &x->v[x->i++];
+	out->present.limit = x->has_limit;
+	out->name = c->name;
+	out->unit = c->unit;
+	out->count = c->count;
+	out->limit = c->limit;
+	out->mark.data = c->mark;
+	out->mark.len = c->len;
+
+	return 1;
+}
+
 struct dump_case {
 	const char *name;
 	int (*run)(struct sk_buff *skb, struct netlink_callback *cb);

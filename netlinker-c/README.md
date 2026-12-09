@@ -195,22 +195,23 @@ record.
 | `do` and `dump` replies with other lists | `<family>_nl_<op>_do_attrs`, `_dump_attrs` | one put function for each                                               |
 | `event` with attributes                  | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
 | attribute set that a reply nests         | `struct <family>_nl_<set>`                 | `<family>_nl_<set>_put(msg, x)`, `<family>_nl_<set>_nest(msg, type, x)` |
+| item set of a list put by value          | the record of the set, as above            | `<family>_nl_<set>_put_values(msg, …)`, `_nest_values(msg, type, …)`    |
 
 A record of an operation holds the attributes of its reply list. A record of
 a nested set holds each attribute of the set, other than `pad` and `unused`.
 Each field has the C name of its attribute:
 
-| Attribute                    | Field                                                           |
-| ---------------------------- | --------------------------------------------------------------- |
-| `u8` to `u32`, `s8` to `s32` | `u8` to `s32`; the enum type when `enum:` names an enum         |
-| `u64`, `s64`                 | `u64`, `s64`                                                    |
-| `uint`, `sint`               | `u64`, `s64`: 4 bytes on the wire when the value fits, else 8   |
-| `byte-order: big-endian`     | a host-order value; the put function changes the order          |
-| `flag`                       | `bool`                                                          |
-| `string`                     | `const char *`                                                  |
-| `binary`                     | `struct <family>_nl_binary { const void *data; u16 len; }`      |
-| `nest`                       | `const struct <family>_nl_<set> *`                              |
-| `multi-attr`                 | a list: a step or a pushed list (see Lists below)               |
+| Attribute                    | Field                                                            |
+| ---------------------------- | ---------------------------------------------------------------- |
+| `u8` to `u32`, `s8` to `s32` | `u8` to `s32`; the enum type when `enum:` names an enum          |
+| `u64`, `s64`                 | `u64`, `s64`                                                     |
+| `uint`, `sint`               | `u64`, `s64`: 4 bytes on the wire when the value fits, else 8    |
+| `byte-order: big-endian`     | a host-order value; the put function changes the order           |
+| `flag`                       | `bool`                                                           |
+| `string`                     | `const char *`                                                   |
+| `binary`                     | `struct <family>_nl_binary { const void *data; u16 len; }`       |
+| `nest`                       | `const struct <family>_nl_<set> *`                               |
+| `multi-attr`                 | a list: a step, a pushed list or a list put by value (see Lists) |
 
 A put function returns 0, or the first error. A required pointer that is
 `NULL` gives `-EINVAL`. A put that does not fit gives `-EMSGSIZE`; the nest
@@ -219,15 +220,16 @@ message, so the buffer is as it was before the call.
 
 ### Lists
 
-A `multi-attr` attribute is a list. A list has one of two forms. In both
-forms the generated code allocates no memory and holds no array of the list.
-`T` is the same in both forms: the record of the nested set, or the C type of
-a scalar, a string or a binary.
+A `multi-attr` attribute is a list. A list has one of three forms. In each
+form the generated code allocates no memory and holds no array of the list.
+`T` is the same in the first two forms: the record of the nested set, or the
+C type of a scalar, a string or a binary.
 
-| Form            | Field                                                                                          | Use it when                                                    |
-| --------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| step (default)  | `struct { int (*next)(void *ctx, T *out); void *ctx; }`                                        | your handler owns a cursor over the list                       |
-| pushed (`push`) | `struct { int (*each)(void *ctx, int (*put)(void *to, const T *item), void *to); void *ctx; }` | the kernel owns the walk and calls your function for each item |
+| Form                         | Field                                                                                          | Use it when                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| step (default)               | `struct { int (*next)(void *ctx, T *out); void *ctx; }`                                        | your handler owns a cursor over the list                       |
+| pushed (`push`)              | `struct { int (*each)(void *ctx, int (*put)(void *to, const T *item), void *to); void *ctx; }` | the kernel owns the walk and calls your function for each item |
+| put by value (`push_values`) | `struct { void *ctx; }`                                                                        | a hot list of flat items                                       |
 
 A walk that the kernel owns (the shape of `idr_for_each` or
 `bus_for_each_dev`) cannot give one item for each call of a step: a step
@@ -291,28 +293,103 @@ static int tally_tag_each(void *ctx, int (*put)(void *to, const u32 *item), void
 struct tally_nl_walk_attrs x = { .tag = { tally_tag_each, NULL } };
 ```
 
-In both forms, when an item does not fit, the nest function cancels its nest
+**Put by value.** The step and the pushed form give each item through a
+record and a function pointer. A list put by value has neither: your code
+puts each item with its values, and each call is by name, so the compiler can
+inline the whole path. Only a list of nests whose item set is flat (no nest,
+no list, not a `one_of` set) can have this form. For each such item set the
+reply header has two `static __always_inline` functions, after the record put
+of the set:
+
+```c
+int <family>_nl_<set>_put_values(struct sk_buff *msg, <parameters>);
+int <family>_nl_<set>_nest_values(struct sk_buff *msg, int type, <parameters>);
+```
+
+Each attribute of the set gives a parameter group, in the order of the set:
+
+| Attribute          | Parameters                                         |
+| ------------------ | -------------------------------------------------- |
+| scalar or flag     | its field type, by value                           |
+| `string`           | `const char *x`; `NULL` gives `-EINVAL`            |
+| `binary`           | `const void *x, u16 x_len`; `NULL` gives `-EINVAL` |
+| optional attribute | `bool has_x`, then the group of the attribute      |
+
+The bytes that `_put_values` writes are the bytes that `_put` writes for the
+same values. `_nest_values` opens the nest, calls `_put_values`, and closes
+the nest, or cancels it on an error, as `_nest` does.
+
+The record of the operation (or of the set) that holds the list has only
+`void *ctx` for it, and the reply header declares, before the record put:
+
+```c
+static __always_inline int <record>_<attr>_each(void *ctx, struct sk_buff *msg, int type);
+```
+
+The record put calls `<record>_<attr>_each(x-><attr>.ctx, msg, type)` one
+time, at the place of the attribute, and returns its error. You define this
+function after you include the header. The contract of `_each`:
+
+- call `_nest_values(msg, type, …)` for each item, in order;
+- at the first error, stop and return that error;
+- at the end, return 0; or return your own negative error.
+
+A header with a list put by value and no `_each` function does not build.
+With `push_values("counters.counter")`, the stock family of the tests puts
+each counter of a table:
+
+```c
+static __always_inline int stock_nl_counters_attrs_counter_each(void *ctx, struct sk_buff *msg, int type)
+{
+	const struct counters *x = ctx;
+	size_t i;
+	int err;
+
+	for (i = 0; i < x->n; i++) {
+		const struct counter *c = &x->v[i];
+
+		err = stock_nl_counter_nest_values(msg, type, c->name, c->unit, c->count, true, c->limit, c->mark, c->len);
+
+		if (err < 0)
+			return err;
+	}
+
+	return 0;
+}
+
+struct stock_nl_counters_attrs x = { .counter = { &counters } };
+```
+
+Against a step, this form saves the item record that the step fills and the
+put function reads back, and each call through a function pointer; the whole
+path from the record put to `nla_put` inlines.
+
+A list of scalars or strings has no item set, so it cannot be put by value:
+use a step or a pushed list for it.
+
+In each form, when an item does not fit, the nest function cancels its nest
 and the message function cancels the message, so the buffer is as it was
 before the call. The item of a list of nests is a record, and its lists have
 a form again: the path of a list in a nested set has the set as `<owner>`.
 
 The generated code waits on no lock: it calls only the attribute and message
-functions of the kernel and your `next` and `each` functions. A function of
+functions of the kernel and your `next`, `each` and `_each` functions. A function of
 yours that takes a lock decides itself if the handler can sleep.
 
 ### Required and optional fields
 
 The settings have the names and the paths of `netlinker-build`. Each attribute
 is required, unless a setting makes it optional. Each list is a step, unless
-`push` makes it a pushed list:
+`push` makes it a pushed list or `push_values` makes it a list put by value:
 
-| Builder method                    | CLI flag                         | Effect                                                          |
-| --------------------------------- | -------------------------------- | --------------------------------------------------------------- |
-| `optional("<owner>.<attr>")`      | `--optional <owner>.<attr>`      | Optional in the record of the set or of the operation `<owner>` |
-| `optional_request("<op>.<attr>")` | `--optional-request <op>.<attr>` | Optional in requests only: no change to a reply                 |
-| `optional_reply("<op>.<attr>")`   | `--optional-reply <op>.<attr>`   | Optional in the reply record of the operation only              |
-| `one_of("<set>")`                 | `--one-of <set>`                 | The record of the set holds one attribute: a tagged union       |
-| `push("<owner>.<attr>")`          | `--push <owner>.<attr>`          | A pushed list in the record of the set or of the operation      |
+| Builder method                    | CLI flag                         | Effect                                                           |
+| --------------------------------- | -------------------------------- | ---------------------------------------------------------------- |
+| `optional("<owner>.<attr>")`      | `--optional <owner>.<attr>`      | Optional in the record of the set or of the operation `<owner>`  |
+| `optional_request("<op>.<attr>")` | `--optional-request <op>.<attr>` | Optional in requests only: no change to a reply                  |
+| `optional_reply("<op>.<attr>")`   | `--optional-reply <op>.<attr>`   | Optional in the reply record of the operation only               |
+| `one_of("<set>")`                 | `--one-of <set>`                 | The record of the set holds one attribute: a tagged union        |
+| `push("<owner>.<attr>")`          | `--push <owner>.<attr>`          | A pushed list in the record of the set or of the operation       |
+| `push_values("<owner>.<attr>")`   | `--push-values <owner>.<attr>`   | A list put by value in the record of the set or of the operation |
 
 An optional pointer (a string, a binary or a nest) is absent when it is
 `NULL`. An optional scalar has a presence bit in `x->present`. A flag is
@@ -409,7 +486,12 @@ with no `nested-attributes`, an operation with `notify` or `mcgrp`, and a
 family with no reply attributes. A record with no field, or a field named
 `present` or `kind` next to the presence bits or the kind, is an error too.
 A `push` path that names no attribute, or an attribute that is not a
-`multi-attr` attribute of a reply, is an error at generation.
+`multi-attr` attribute of a reply, is an error at generation. A
+`push_values` path is an error when it names no attribute, an attribute that
+is not a `multi-attr` nest of a reply, a list of scalars or strings, a list
+whose item set has a nest, a list or a `one_of` setting, or a list that
+`push` names too. An item attribute with the name of a parameter or a local
+of the values functions (`msg`, `type`, `nest`, `err`) is a name collision.
 
 ## User-space header (libnl3)
 
@@ -661,7 +743,7 @@ netlinker-c --settings stock.settings.yaml --root include
 errors exit `2`). `--kernel-doc`, `--licence <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags and `--reply-header` require `--family`, `--optional`,
-`--optional-request`, `--optional-reply`, `--one-of` and `--push` require `--reply`,
+`--optional-request`, `--optional-reply`, `--one-of`, `--push` and `--push-values` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, and `--runtime` takes no spec.
 
@@ -716,6 +798,7 @@ directory.
 | `c.kernel-include-prefix`  | `netlinker-c`     | prefix                                | none           | `kernel_include_prefix` / `--kernel-include-prefix` |
 | `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
 | `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
+| `c.push-values`            | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push_values` / `--push-values`                     |
 | `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
 | `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
 | `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |
@@ -737,6 +820,7 @@ records:
     - owner.alias
     - route.wire
     - route.hops
+    - counter.limit
   one-of: [route]
 rust:
   build-server: true

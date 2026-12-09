@@ -15,7 +15,7 @@ use std::{
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
 #[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 #[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
-#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "licence"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "licence"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
@@ -117,6 +117,13 @@ struct Args {
     #[arg(
         long,
         value_name = "PATH",
+        requires = "reply",
+        help = "Write the reply list of flat nests `<set|op>.<attribute>` as a pushed list put by value: the handler defines the `_each` function of the list and puts each item with its values; repeat it for more lists"
+    )]
+    push_values: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
         requires = "user",
         help = "The include path of the runtime header in the user header [default: netlinker.h]"
     )]
@@ -182,6 +189,7 @@ fn sections(args: &Args) -> (Records, C) {
             kernel_include_prefix: args.kernel_include_prefix.clone(),
             kernel_doc: args.kernel_doc,
             push: args.push.clone(),
+            push_values: args.push_values.clone(),
             outputs: Outputs::default(),
         },
     )

@@ -137,8 +137,32 @@ static int stock_nl_lists_dumpit(struct sk_buff *skb, struct netlink_callback *c
 	return stock_nl_lists_dump_reply(skb, cb, &x);
 }
 
+static int counter_each(void *ctx, int (*put)(void *to, const struct stock_nl_counter *item), void *to)
+{
+	struct stock_nl_counter item;
+	int err;
+
+	while ((err = counter_step(ctx, &item)) > 0) {
+		err = put(to, &item);
+
+		if (err < 0)
+			return err;
+	}
+
+	return err;
+}
+
+static int stock_nl_counters_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	struct counters counters = counters_case();
+	struct stock_nl_counters_attrs x = { .counter = { counter_each, &counters } };
+
+	return stock_nl_counters_dump_reply(skb, cb, &x);
+}
+
 static const struct dump_case cases[] = {
 	{ "lists", stock_nl_lists_dumpit },
+	{ "counters", stock_nl_counters_dumpit },
 };
 
 int main(int argc, char **argv)

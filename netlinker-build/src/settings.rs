@@ -60,6 +60,7 @@ pub struct C {
     pub kernel_include_prefix: Option<String>,
     pub kernel_doc: bool,
     pub push: Vec<String>,
+    pub push_values: Vec<String>,
     pub outputs: Outputs,
 }
 

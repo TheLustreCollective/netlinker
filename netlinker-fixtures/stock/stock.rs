@@ -88,6 +88,12 @@ impl ::netlinker::Family for Stock {
             kind: ::netlinker::OperationKind::Event,
             permission: ::netlinker::Permission::None,
         },
+        ::netlinker::Operation {
+            name: "counters",
+            command: 14,
+            kind: ::netlinker::OperationKind::Dump,
+            permission: ::netlinker::Permission::None,
+        },
     ];
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -859,6 +865,105 @@ impl ::netlinker::Encode for Get<'_> {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct Counter<'a> {
+    pub name: &'a str,
+    pub unit: u8,
+    pub count: u64,
+    pub limit: ::core::option::Option<u32>,
+    pub mark: &'a [u8],
+}
+impl<'a> ::netlinker::Decode<'a> for Counter<'a> {
+    fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
+        let mut name = ::netlinker::Slot::new("counter", "name");
+        let mut unit = ::netlinker::Slot::new("counter", "unit");
+        let mut count = ::netlinker::Slot::new("counter", "count");
+        let mut limit = ::netlinker::Slot::new("counter", "limit");
+        let mut mark = ::netlinker::Slot::new("counter", "mark");
+        for attr in ::netlinker::Attrs::new("counter", payload) {
+            let attr = attr?;
+            match attr.kind() {
+                2 => name.put(attr.str())?,
+                3 => unit.put(attr.u8())?,
+                4 => count.put(attr.u64())?,
+                5 => limit.put(attr.u32())?,
+                6 => mark.set(attr.bytes())?,
+                1 => {}
+                kind => {
+                    return ::core::result::Result::Err(::netlinker::Error::Unknown {
+                        set: "counter",
+                        kind,
+                    });
+                }
+            }
+        }
+        ::core::result::Result::Ok(Self {
+            name: name.required()?,
+            unit: unit.required()?,
+            count: count.required()?,
+            limit: limit.optional(),
+            mark: mark.required()?,
+        })
+    }
+}
+impl ::netlinker::Encode for Counter<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::netlinker::put_str(buf, 2, self.name).map_err(|e| e.at("counter", "name"))?;
+        ::netlinker::put(buf, 3, &self.unit.to_ne_bytes())
+            .map_err(|e| e.at("counter", "unit"))?;
+        ::netlinker::put(buf, 4, &self.count.to_ne_bytes())
+            .map_err(|e| e.at("counter", "count"))?;
+        if let ::core::option::Option::Some(x) = self.limit {
+            ::netlinker::put(buf, 5, &x.to_ne_bytes())
+                .map_err(|e| e.at("counter", "limit"))?;
+        }
+        ::netlinker::put(buf, 6, self.mark).map_err(|e| e.at("counter", "mark"))?;
+        ::core::result::Result::Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Counters<'a> {
+    pub counter: ::std::vec::Vec<Counter<'a>>,
+}
+impl<'a> ::netlinker::Decode<'a> for Counters<'a> {
+    fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
+        let mut counter = ::netlinker::List::new("item", "counter");
+        for attr in ::netlinker::Attrs::new("item", payload) {
+            let attr = attr?;
+            match attr.kind() {
+                27 => {
+                    counter.set(<Counter as ::netlinker::Decode>::decode(attr.bytes())?)
+                }
+                1 => {}
+                kind => {
+                    return ::core::result::Result::Err(::netlinker::Error::Unknown {
+                        set: "item",
+                        kind,
+                    });
+                }
+            }
+        }
+        ::core::result::Result::Ok(Self {
+            counter: counter.into_vec(),
+        })
+    }
+}
+impl ::netlinker::Encode for Counters<'_> {
+    fn encode(
+        &self,
+        buf: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        for x in &self.counter {
+            let nest = ::netlinker::Nest::begin(buf, 27);
+            ::netlinker::Encode::encode(x, buf)?;
+            nest.end(buf).map_err(|e| e.at("item", "counter"))?;
+        }
+        ::core::result::Result::Ok(())
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct WidthsRequest;
 impl ::netlinker::Encode for WidthsRequest {
     fn encode(
@@ -1054,6 +1159,22 @@ impl ::netlinker::Request for GetDumpRequest {
     const COMMAND: u8 = 11;
 }
 impl ::netlinker::Dump for GetDumpRequest {}
+#[derive(Clone, Debug, PartialEq)]
+pub struct CountersRequest;
+impl ::netlinker::Encode for CountersRequest {
+    fn encode(
+        &self,
+        _: &mut ::std::vec::Vec<u8>,
+    ) -> ::core::result::Result<(), ::netlinker::Error> {
+        ::core::result::Result::Ok(())
+    }
+}
+impl ::netlinker::Request for CountersRequest {
+    type Family = Stock;
+    type Reply<'r> = Counters<'r>;
+    const COMMAND: u8 = 14;
+}
+impl ::netlinker::Dump for CountersRequest {}
 pub struct StockClient<'c, T> {
     inner: &'c mut ::netlinker::Client<T>,
 }
@@ -1154,5 +1275,13 @@ impl<'c, T: ::netlinker::Transport> StockClient<'c, T> {
         ::netlinker::Error,
     > {
         self.inner.dump(&GetDumpRequest).await
+    }
+    pub async fn counters_dump(
+        &mut self,
+    ) -> ::core::result::Result<
+        ::netlinker::Replies<'_, T, CountersRequest>,
+        ::netlinker::Error,
+    > {
+        self.inner.dump(&CountersRequest).await
     }
 }

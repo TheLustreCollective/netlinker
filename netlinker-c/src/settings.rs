@@ -42,6 +42,7 @@ pub fn configure_with(records: &Records, c: &C) -> Builder {
         (&records.optional_reply, |b, x| b.optional_reply(x)),
         (&records.one_of, |b, x| b.one_of(x)),
         (&c.push, |b, x| b.push(x)),
+        (&c.push_values, |b, x| b.push_values(x)),
     ];
 
     let values: &[(&Option<String>, Set)] = &[

@@ -33,6 +33,7 @@ c:
   kernel-include-prefix: uapi/
   kernel-doc: true
   push: [top.tag]
+  push-values: [top.tags]
   outputs:
     uapi: sample.h
     policy: sample_nl_policy.h

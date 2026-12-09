@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+name: values
+doc: A family that the tests of a list put by value use.
+protocol: genetlink
+attribute-sets:
+  - name: item
+    attributes:
+      - { name: counter, type: nest, nested-attributes: counter, multi-attr: true }
+      - { name: chunk, type: nest, nested-attributes: chunk, multi-attr: true }
+      - { name: shelf, type: nest, nested-attributes: shelf, multi-attr: true }
+      - { name: tag, type: u32, multi-attr: true }
+  - name: counter
+    attributes:
+      - { name: pad, type: pad }
+      - { name: name, type: string }
+      - { name: unit, type: u8 }
+      - { name: count, type: u64 }
+  - name: chunk
+    attributes:
+      - { name: id, type: u32 }
+      - { name: data, type: binary }
+  - name: shelf
+    attributes:
+      - { name: row, type: u16 }
+      - { name: spot, type: nest, nested-attributes: chunk }
+      - { name: counter, type: nest, nested-attributes: counter, multi-attr: true }
+operations:
+  list:
+    - name: walk
+      doc: Dump each item.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ counter, chunk, shelf, tag ]

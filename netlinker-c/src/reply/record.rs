@@ -5,6 +5,7 @@ use crate::{
     reply::{
         field::Field,
         setting::{Mark, Settings},
+        values::Values,
     },
     text::{Ident, Names, unique},
 };
@@ -30,6 +31,7 @@ pub(super) struct Record {
     tag: Ident,
     put: Ident,
     nest: Option<Ident>,
+    values: Option<Values>,
     body: Body,
 }
 
@@ -75,6 +77,11 @@ impl Record {
             settings.nested(name, a)
         })?;
 
+        let values = settings
+            .values(name)
+            .map(|path| Values::new(path, (name, &tag), &fields, settings.one_of(name)))
+            .transpose()?;
+
         let body = match settings.one_of(name) {
             true => {
                 let place = Place::Kind(name.clone());
@@ -103,6 +110,7 @@ impl Record {
             set: name.clone(),
             put: tag.between("", "_put"),
             nest: Some(tag.between("", "_nest")),
+            values,
             tag,
             body,
         })
@@ -122,6 +130,7 @@ impl Record {
             set: name.clone(),
             put: tag.between("", "_put"),
             nest: None,
+            values: None,
             tag,
             body: Body::Plain(fields),
         })
@@ -248,12 +257,15 @@ impl Record {
     }
 
     pub(super) fn render(&self) -> Result<c::Tokens, Error> {
+        let before = self.fields().filter_map(|x| x.before());
+
         Ok(quote! {
             $(self.declare()?)
 
-            $(for x in self.fields().filter_map(Field::push) => $x$['\n'])
+            $(for x in before => $x$['\n'])
             $(self.put())
             $(if let Some(nest) = self.nest() => $['\n']$nest)
+            $(if let Some(values) = &self.values => $['\n']$(values.render()))
         })
     }
 }
@@ -269,6 +281,7 @@ impl Names for Record {
             .into_iter()
             .chain(self.nest.clone())
             .chain(variants)
-            .chain(self.fields().filter_map(Field::pusher).cloned())
+            .chain(self.fields().filter_map(Field::walker).cloned())
+            .chain(self.values.iter().flat_map(Values::names))
     }
 }

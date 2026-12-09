@@ -270,6 +270,67 @@ static inline int stock_nl_shelf_nest(struct sk_buff *msg, int type, const struc
 	return 0;
 }
 
+struct stock_nl_counter {
+	const char *name;
+	u8 unit;
+	u64 count;
+	u32 limit;
+	struct stock_nl_binary mark;
+};
+
+static inline int stock_nl_counter_put(struct sk_buff *msg, const struct stock_nl_counter *x)
+{
+	int err;
+
+	err = x->name ? nla_put_string(msg, STOCK_A_COUNTER_NAME, x->name) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u8(msg, STOCK_A_COUNTER_UNIT, x->unit);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u64_64bit(msg, STOCK_A_COUNTER_COUNT, x->count, STOCK_A_COUNTER_PAD);
+
+	if (err < 0)
+		return err;
+
+	err = nla_put_u32(msg, STOCK_A_COUNTER_LIMIT, x->limit);
+
+	if (err < 0)
+		return err;
+
+	err = x->mark.data ? nla_put(msg, STOCK_A_COUNTER_MARK, x->mark.len, x->mark.data) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static inline int stock_nl_counter_nest(struct sk_buff *msg, int type, const struct stock_nl_counter *x)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = stock_nl_counter_put(msg, x);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
 struct stock_nl_widths_attrs {
 	u8 small;
 	u16 half;
@@ -652,6 +713,42 @@ static inline int stock_nl_notice_attrs_put(struct sk_buff *msg, const struct st
 	int err;
 
 	err = nla_put_u32(msg, STOCK_A_ITEM_ID, x->id);
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+struct stock_nl_counters_attrs {
+	struct {
+		int (*next)(void *ctx, struct stock_nl_counter *out);
+		void *ctx;
+	} counter;
+};
+
+static inline int stock_nl_counters_attrs_put(struct sk_buff *msg, const struct stock_nl_counters_attrs *x)
+{
+	int err;
+
+	if (!x->counter.next)
+		return -EINVAL;
+
+	for (;;) {
+		struct stock_nl_counter item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->counter.next(x->counter.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = stock_nl_counter_nest(msg, STOCK_A_ITEM_COUNTER, &item);
+
+		if (err < 0)
+			return err;
+	}
 
 	if (err < 0)
 		return err;

@@ -8,6 +8,7 @@ records:
     - owner.alias
     - route.wire
     - route.hops
+    - counter.limit
   one-of: [route]
 rust:
   build-server: true

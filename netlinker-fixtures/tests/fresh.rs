@@ -51,6 +51,7 @@ fn stock() -> Builder {
         "owner.alias",
         "route.wire",
         "route.hops",
+        "counter.limit",
     ]
     .into_iter()
     .fold(configure().build_server(true), Builder::optional)

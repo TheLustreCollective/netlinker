@@ -8,6 +8,7 @@ records:
     - owner.alias
     - route.wire
     - route.hops
+    - counter.limit
   optional-request: [get.id]
   optional-reply: [get.name]
   one-of: [route]
@@ -23,6 +24,7 @@ c:
   kernel-include-prefix: uapi/
   kernel-doc: true
   push: [lists.tag]
+  push-values: [counters.counter]
   outputs:
     uapi: stock.h
     policy: stock_nl_policy.h

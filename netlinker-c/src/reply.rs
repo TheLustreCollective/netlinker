@@ -2,6 +2,7 @@ mod field;
 mod message;
 mod record;
 mod setting;
+mod values;
 
 use crate::{
     Error,

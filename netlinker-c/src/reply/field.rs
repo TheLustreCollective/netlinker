@@ -1,9 +1,14 @@
+mod values;
+
 use crate::{
     Error,
     family::{Family, lower, unsupported},
     place::Place,
     policy::{Side, entry, nla::Nla},
-    reply::{setting::Mark, stem},
+    reply::{
+        setting::{Mark, Walk},
+        stem,
+    },
     text::Ident,
     uapi,
 };
@@ -12,6 +17,7 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, DefinitionType, Strict},
 };
+pub(super) use values::ByValue;
 
 #[derive(Clone, Copy)]
 enum Width {
@@ -211,6 +217,7 @@ impl Value {
 enum Flow {
     Pull,
     Push(Ident),
+    Values(Ident),
 }
 
 enum Form {
@@ -345,12 +352,15 @@ impl Field {
         let name = Ident::new(place(), lower(&a.spec.name))?;
 
         let form = match (multi, mark) {
-            (true, Mark::Push) => {
+            (true, Mark::Walked(Walk::Push)) => {
                 Form::List(Flow::Push(name.between(&format!("{record}_"), "_push")))
+            }
+            (true, Mark::Walked(Walk::Values)) => {
+                Form::List(Flow::Values(name.between(&format!("{record}_"), "_each")))
             }
             (true, Mark::Plain | Mark::Optional) => Form::List(Flow::Pull),
             (false, Mark::Optional) => Form::Optional,
-            (false, Mark::Plain | Mark::Push) => Form::Required,
+            (false, Mark::Plain | Mark::Walked(_)) => Form::Required,
         };
 
         Ok(Some(Self {
@@ -369,9 +379,9 @@ impl Field {
         matches!(self.form, Form::Optional)
     }
 
-    pub(super) const fn pusher(&self) -> Option<&Ident> {
+    pub(super) const fn walker(&self) -> Option<&Ident> {
         match &self.form {
-            Form::List(Flow::Push(x)) => Some(x),
+            Form::List(Flow::Push(x) | Flow::Values(x)) => Some(x),
             Form::List(Flow::Pull) | Form::Required | Form::Optional => None,
         }
     }
@@ -404,6 +414,11 @@ impl Field {
                     } $name;
                 }
             }
+            Form::List(Flow::Values(_)) => quote! {
+                struct {
+                    void *ctx;
+                } $name;
+            },
             Form::Required | Form::Optional => quote!($(self.value.member().declare(name));),
         }
     }
@@ -428,8 +443,17 @@ impl Field {
         }
     }
 
-    pub(super) fn push(&self) -> Option<c::Tokens> {
-        let pusher = self.pusher()?;
+    pub(super) fn before(&self) -> Option<c::Tokens> {
+        match &self.form {
+            Form::List(Flow::Push(pusher)) => Some(self.pusher(pusher)),
+            Form::List(Flow::Values(each)) => Some(quote! {
+                static __always_inline int $each(void *ctx, struct sk_buff *msg, int type);
+            }),
+            Form::List(Flow::Pull) | Form::Required | Form::Optional => None,
+        }
+    }
+
+    fn pusher(&self, pusher: &Ident) -> c::Tokens {
         let v = self.value.pointed();
 
         let put = match self.value {
@@ -437,14 +461,54 @@ impl Field {
             _ => self.required(&v),
         };
 
-        Some(quote! {
+        quote! {
             static inline int $pusher(void *to, $(self.value.item().constant(quote!(item))))
             {
                 struct sk_buff *msg = to;
 
                 return $put;
             }
-        })
+        }
+    }
+
+    fn pulled(&self) -> c::Tokens {
+        let name = &self.name;
+
+        let item = quote!(item);
+
+        let v = match self.value {
+            Value::Nest { .. } => quote!(&item),
+            _ => item.clone(),
+        };
+
+        let put = match self.value {
+            Value::Nest { .. } => self.value.put(&self.constant, &v),
+            _ => self.required(&v),
+        };
+
+        quote! {
+            if (!x->$name.next)
+                return -EINVAL;
+
+            for (;;) {
+                $(self.value.item().declare(&item));
+
+                memset(&item, 0, sizeof(item));
+
+                err = x->$name.next(x->$name.ctx, &item);
+
+                if (err <= 0)
+                    break;
+
+                err = $put;
+
+                if (err < 0)
+                    return err;
+            }
+
+            if (err < 0)
+                return err;
+        }
     }
 
     pub(super) fn statement(&self) -> c::Tokens {
@@ -460,43 +524,13 @@ impl Field {
                 if (err < 0)
                     return err;
             },
-            Form::List(Flow::Pull) => {
-                let item = quote!(item);
+            Form::List(Flow::Values(each)) => quote! {
+                err = $each(x->$name.ctx, msg, $(&self.constant));
 
-                let v = match self.value {
-                    Value::Nest { .. } => quote!(&item),
-                    _ => item.clone(),
-                };
-
-                let put = match self.value {
-                    Value::Nest { .. } => self.value.put(&self.constant, &v),
-                    _ => self.required(&v),
-                };
-
-                quote! {
-                    if (!x->$name.next)
-                        return -EINVAL;
-
-                    for (;;) {
-                        $(self.value.item().declare(&item));
-
-                        memset(&item, 0, sizeof(item));
-
-                        err = x->$name.next(x->$name.ctx, &item);
-
-                        if (err <= 0)
-                            break;
-
-                        err = $put;
-
-                        if (err < 0)
-                            return err;
-                    }
-
-                    if (err < 0)
-                        return err;
-                }
-            }
+                if (err < 0)
+                    return err;
+            },
+            Form::List(Flow::Pull) => self.pulled(),
             Form::Required | Form::Optional => quote! {
                 err = $(self.expression());
 
