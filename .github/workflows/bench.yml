@@ -32,6 +32,7 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: cargo install --locked inferno --version 0.12.8
       # The replay ids need the replay feature, which changes the code of each other id: one build for each.
       - run: cargo bench -p netlinker-bench --bench decode -- list
       - run: cargo bench -p netlinker-bench --bench decode --features replay -- list
@@ -45,6 +46,32 @@ jobs:
         with:
           name: callgrind
           path: callgrind/
+          retention-days: 14
+      # With --separate-callers each function name carries its callers: the stacks of a flame graph. Hotpath then also
+      # counts the callees of a measure as the measure, so these runs give no count.
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind -- counts "$RUNNER_TEMP/stacks.json" --callgrind "$PWD/stacks"
+        env:
+          VALGRIND_OPTS: --separate-callers=64
+      - run: cargo bench -p netlinker-bench --bench decode --features hotpath-callgrind,replay -- counts "$RUNNER_TEMP/stacks.json" --callgrind "$PWD/stacks"
+        env:
+          VALGRIND_OPTS: --separate-callers=64
+      # `.1` is the dump that hotpath writes when the measure ends.
+      - run: |
+          mkdir flamegraph
+
+          for dir in stacks/*/; do
+            name=$(basename "$dir")
+
+            awk -f netlinker-bench/fold.awk "$dir"callgrind.out.*.1 > "flamegraph/$name.folded"
+
+            inferno-flamegraph --countname instructions --title "$name" < "flamegraph/$name.folded" > "flamegraph/$name.svg"
+
+            grep -Eq '<title>(&lt;)?netlinker::' "flamegraph/$name.svg"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flamegraph
+          path: flamegraph/
           retention-days: 14
       # `*` of jq replaces arrays, and a BMF benchmark is an array.
       - run: |

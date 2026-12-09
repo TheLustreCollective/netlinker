@@ -69,6 +69,10 @@ runs the benchmark's `counts` subcommand in two builds (with and without the
 `replay` feature) because enabling `replay` changes the `Error` enum layout and
 affects the numbers for the non-replay paths.
 
+When a count moves, open the `flamegraph` artifact of the Bench run: one SVG for each benchmark,
+with its folded stacks beside it. The width of a frame is the instructions of that function and
+its callees in the measured run; open the SVG in a browser to zoom in on a frame or search for a name.
+
 Coverage-guided fuzz targets for the readers, the writers and the generators
 live in [`fuzz/`](fuzz/README.md);
 [`.github/workflows/fuzz.yml`](.github/workflows/fuzz.yml) runs them on each PR
