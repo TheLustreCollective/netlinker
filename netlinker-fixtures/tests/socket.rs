@@ -103,6 +103,21 @@ async fn a_do_gets_the_id_of_nlctrl() {
 }
 
 #[tokio::test]
+async fn a_datagram_above_the_read_buffer_is_truncated() {
+    let mut genl = Client::connect_with(SocketOptions::default().read_buffer(HEADER))
+        .expect("a generic netlink socket");
+
+    assert!(matches!(
+        id(&mut genl, "nlctrl").await,
+        Err(Error::Truncated {
+            set: "netlink datagram",
+            have: HEADER,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
 async fn each_socket_gets_its_own_port() {
     assert_ne!(socket().transport().port(), socket().transport().port());
 }

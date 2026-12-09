@@ -19,6 +19,19 @@ pub trait Transport {
     /// A transport must drop a datagram whose sender port id is not 0. The client
     /// matches a reply by its sequence number and cannot see the sender.
     fn recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// As [`Transport::recv`] when a datagram is queued now, and gives true;
+    /// gives false, with no wait, when none is. The client reads the answer
+    /// of a `do` with it: the kernel queues that answer before the send
+    /// returns.
+    ///
+    /// The default awaits [`Transport::recv`], which is right for a transport
+    /// whose `recv` never waits for a datagram that is not queued.
+    fn try_recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<bool, Error>> + Send {
+        let x = self.recv(buf);
+
+        async move { x.await.map(|()| true) }
+    }
 }
 
 enum Stream {
@@ -92,11 +105,21 @@ impl<T: Transport> Client<T> {
         self.transport
     }
 
-    /// Sends a `do` request with the ack flag and gives its reply after the ack.
+    /// Sends a `do` request and gives its reply.
+    ///
+    /// The request asks for an ACK when [`Do::ACK`] is true, and the ACK ends
+    /// the call; otherwise the reply, or an error message, ends it. The reads
+    /// after the send do not wait: the kernel runs the handler inside the
+    /// send, so a `do` with nothing queued after it is [`Error::NoReply`].
     ///
     /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
     pub async fn call<R: Do>(&mut self, request: &R) -> Result<R::Reply<'_>, Error> {
-        let x = self.command::<R>(REQUEST | ACK).await?;
+        let flags = match R::ACK {
+            true => REQUEST | ACK,
+            false => REQUEST,
+        };
+
+        let x = self.command::<R>(flags).await?;
 
         match self.exchange(x, request).await? {
             None => R::Reply::decode(&[]),
@@ -229,7 +252,7 @@ impl<T: Transport> Client<T> {
             family: CTRL,
             command: CTRL_GET_FAMILY,
             version: CTRL_VERSION,
-            flags: REQUEST | ACK,
+            flags: REQUEST,
         };
 
         let reply = self
@@ -268,6 +291,7 @@ impl<T: Transport> Client<T> {
         payload: &impl Encode,
     ) -> Result<Option<Range<usize>>, Error> {
         let seq = self.send(x, payload).await?;
+        let ack = x.flags & ACK != 0;
         let mut reply = None;
 
         loop {
@@ -276,9 +300,11 @@ impl<T: Transport> Client<T> {
                 Some(_) => &mut self.ack,
             };
 
-            self.transport.recv(buf).await?;
+            if !self.transport.try_recv(buf).await? {
+                return Err(Error::NoReply);
+            }
 
-            if acked(buf, seq, x.family, &mut reply)? {
+            if answered(buf, seq, x.family, ack, &mut reply)? {
                 return Ok(reply);
             }
         }
@@ -361,10 +387,11 @@ impl<T: Transport> Client<T> {
     }
 }
 
-fn acked(
+fn answered(
     datagram: &[u8],
     seq: u32,
     family: u16,
+    ack: bool,
     reply: &mut Option<Range<usize>>,
 ) -> Result<bool, Error> {
     let mut at = 0;
@@ -380,7 +407,13 @@ fn acked(
 
         match x.kind {
             ERROR => return x.status().map(|()| true),
-            kind if kind == family && reply.is_none() => *reply = Some(x.message()?.attributes),
+            kind if kind == family && reply.is_none() => {
+                *reply = Some(x.message()?.attributes);
+
+                if !ack {
+                    return Ok(true);
+                }
+            }
             kind => return Err(Error::Unexpected { kind }),
         }
     }
@@ -444,7 +477,7 @@ pub struct RawRequest<'a> {
 
 impl<'a> RawRequest<'a> {
     /// A `do` request that asks for an acknowledgement, with the flags of
-    /// [`Client::call`].
+    /// [`Client::call`] for a [`Do`] whose `ACK` is true.
     #[must_use]
     pub const fn call(family: u16, command: u8, version: u8, attributes: &'a [u8]) -> Self {
         Self {

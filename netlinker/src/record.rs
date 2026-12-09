@@ -115,4 +115,13 @@ impl<T: Transport + Send, W: AsyncWrite + Unpin + Send> Transport for Record<T, 
 
         self.append(Direction::Received, buf).await
     }
+    async fn try_recv(&mut self, buf: &mut Vec<u8>) -> Result<bool, Error> {
+        self.entry.whole()?;
+
+        if !self.transport.try_recv(buf).await? {
+            return Ok(false);
+        }
+
+        self.append(Direction::Received, buf).await.map(|()| true)
+    }
 }

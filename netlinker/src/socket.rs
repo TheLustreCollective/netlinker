@@ -9,14 +9,18 @@ use tokio::{
 const KERNEL: u32 = 0;
 const INT: libc::socklen_t = size_of::<libc::c_int>() as libc::socklen_t;
 
-// The kernel sizes each next datagram of a dump from the largest buffer that a
-// read on the socket offered, up to 32 KiB.
-const READ: usize = 32 << 10;
+// The receive buffer of the LNet tools, whose dumps send datagrams above 32 KiB.
+const READ: usize = 2 << 20;
 
-/// A generic netlink socket for [`Client::connect`]. Each datagram takes two
-/// system calls: a peek for its length, then the read into a buffer of the
-/// socket of 32 KiB or more, from which the datagram is copied into the buffer
-/// of the client. A datagram from a sender other than the kernel is dropped.
+/// A generic netlink socket for [`Client::connect`]. Each datagram takes one
+/// system call: the read into the read buffer of the socket, from which the
+/// datagram is copied into the buffer of the client. A datagram from a sender
+/// other than the kernel is dropped.
+///
+/// A datagram larger than the read buffer is [`Error::Truncated`], and the
+/// rest of the answer is lost: drop the client. The buffer is 2 MiB unless
+/// [`SocketOptions::read_buffer`] sets it; memory that a read does not reach
+/// is not touched.
 pub struct Socket {
     fd: AsyncFd<netlink_sys::Socket>,
     port: u32,
@@ -28,6 +32,7 @@ pub struct Socket {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SocketOptions {
     receive_buffer: Option<usize>,
+    read_buffer: Option<usize>,
 }
 
 impl SocketOptions {
@@ -41,6 +46,17 @@ impl SocketOptions {
     pub const fn receive_buffer(self, bytes: usize) -> Self {
         Self {
             receive_buffer: Some(bytes),
+            ..self
+        }
+    }
+
+    /// Sets the read buffer of the socket to `bytes`: the largest datagram
+    /// that the socket reads. The default is 2 MiB.
+    #[must_use]
+    pub const fn read_buffer(self, bytes: usize) -> Self {
+        Self {
+            read_buffer: Some(bytes),
+            ..self
         }
     }
 }
@@ -83,7 +99,7 @@ impl Socket {
         Ok(Self {
             fd,
             port,
-            read: vec![0; READ],
+            read: vec![0; options.read_buffer.unwrap_or(READ)],
         })
     }
 
@@ -142,34 +158,49 @@ impl Transport for Socket {
 
     async fn recv(&mut self, buf: &mut Vec<u8>) -> Result<(), Error> {
         loop {
-            let from = self
+            let (len, from) = self
                 .fd
-                .async_io(Interest::READABLE, |x| datagram(x, &mut self.read, buf))
+                .async_io(Interest::READABLE, |x| {
+                    x.recv_from(&mut self.read, libc::MSG_TRUNC)
+                })
                 .await?;
 
-            if from == KERNEL {
-                return Ok(());
+            if from.port_number() == KERNEL {
+                return copy(&self.read, len, buf);
+            }
+        }
+    }
+
+    async fn try_recv(&mut self, buf: &mut Vec<u8>) -> Result<bool, Error> {
+        loop {
+            let (len, from) = match self
+                .fd
+                .get_ref()
+                .recv_from(&mut self.read, libc::MSG_TRUNC | libc::MSG_DONTWAIT)
+            {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
+                x => x?,
+            };
+
+            if from.port_number() == KERNEL {
+                return copy(&self.read, len, buf).map(|()| true);
             }
         }
     }
 }
 
-fn datagram(
-    x: &netlink_sys::Socket,
-    read: &mut Vec<u8>,
-    buf: &mut Vec<u8>,
-) -> std::io::Result<u32> {
-    let (len, _) = x.recv_from(&mut [], libc::MSG_PEEK | libc::MSG_TRUNC)?;
-
-    read.resize(len.max(READ), 0);
-
-    let (len, from) = x.recv_from(read, 0)?;
+fn copy(read: &[u8], len: usize, buf: &mut Vec<u8>) -> Result<(), Error> {
+    let x = read.get(..len).ok_or(Error::Truncated {
+        set: "netlink datagram",
+        need: len,
+        have: read.len(),
+    })?;
 
     buf.clear();
 
-    buf.extend(read.iter().take(len));
+    buf.extend_from_slice(x);
 
-    Ok(from.port_number())
+    Ok(())
 }
 
 #[cfg(test)]

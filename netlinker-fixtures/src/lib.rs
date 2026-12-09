@@ -13,6 +13,9 @@
 //! The family `tally` is the spec of the kernel module test of netlinker-c
 //! (`netlinker-c/tests/module/tally.yaml`), so its live tests talk to the
 //! module with this client.
+//! The family `batch` is the spec of the request tests of
+//! netlinker-c (`netlinker-c/tests/request.yaml`), so they compare the
+//! requests of the two clients.
 //! `tests/fresh.rs` keeps the generated files equal to the generator output.
 //! `datagram` builds raw netlink datagrams by hand, so the tests check the
 //! framing of the runtime against an independent copy of the ABI, and
@@ -87,4 +90,8 @@ pub mod intake {
 
 pub mod tally {
     include!("../tally/tally.rs");
+}
+
+pub mod batch {
+    include!("../batch/batch.rs");
 }

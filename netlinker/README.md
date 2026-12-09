@@ -85,7 +85,21 @@ while let Some(x) = devices.next().await? {
 }
 ```
 
-`call` sets the ACK flag and returns the reply. `dump` returns a cursor whose
+`call` sends a `do` and returns the reply, with the wire rule of the C
+client of netlinker-c, so the two clients of one spec send the same bytes:
+
+- A `do` whose operation has reply attributes, in a family with no event
+  operations, asks for no ACK (`Do::ACK` is false): the reply, or an error
+  message, ends it.
+- Any other `do` asks for the ACK, and the ACK ends it.
+- A dump asks for no ACK, and the end of the dump ends it.
+
+The kernel runs the handler of a `do` inside the send, so its answer is
+queued when the send returns. The client reads that answer with
+`Transport::try_recv`, which does not wait: a `do` with nothing queued gives
+`Error::NoReply`. So a kernel handler must reply before it returns.
+
+`dump` returns a cursor whose
 items borrow from the client's receive buffer, so each item stays valid until
 the next call to `next`. A dump skips each message whose command is in
 `Family::EVENTS` of the family; a `call` does not look at the command.
@@ -116,6 +130,7 @@ Error mapping:
   runs the dump again; the rest of the dump is drained before the next request.
   The C client gives each row and reports the flag at the end, in its return
   code and in `e->interrupted`.
+- Nothing queued after the send of a `do` becomes `Error::NoReply`.
 - Transport I/O errors become `Error::Transport`.
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of
@@ -123,7 +138,8 @@ responses (family IDs, typed replies, acks, kernel errors, or chunked dumps)
 that also records every request it saw. `Replay::is_pending` says whether a
 `recv` still gives a datagram of the answer to the last request.
 
-`Replay::dump_packed` packs a flat list of records into datagrams of a size you give, as a kernel packs a dump.
+`Replay::nothing` sends nothing for a request, as a handler that returns with
+no reply does. `Replay::dump_packed` packs a flat list of records into datagrams of a size you give, as a kernel packs a dump.
 
 Scripting typed replies requires reply encoders, which you can enable with `build_server(true)` in `netlinker-build`.
 
@@ -196,8 +212,13 @@ falls back to `SO_RCVBUF` without it, where the kernel silently clamps the
 value to `net.core.rmem_max`. Call `Socket::receive_buffer` to check what you
 actually got; Linux reports double the requested size.
 
-Each datagram takes two syscalls: a peek to get its length, then a read into
-the client's receive buffer (grown as needed, with no per-datagram allocation).
+Each datagram takes one syscall: a read into the read buffer of the socket,
+from which it is copied into the client's receive buffer (grown as needed,
+with no per-datagram allocation). The read buffer is 2 MiB, the size the LNet
+tools use for their large dumps; `SocketOptions::read_buffer` sets another
+size. Pages that no read reaches are not touched. A datagram larger than the
+buffer is `Error::Truncated`, and the rest of its answer is lost: drop the
+client.
 Datagrams from any sender other than the kernel (port ID 0) are silently
 dropped. `ENOBUFS` and other OS errors surface as `Error::Transport`.
 

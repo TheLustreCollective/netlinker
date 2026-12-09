@@ -20,6 +20,7 @@ pub(crate) struct Request {
     pub(crate) reply: Option<Ident>,
     pub(crate) command: u8,
     pub(crate) modes: Vec<Mode>,
+    pub(crate) ack: bool,
     pub(crate) attrs: Vec<TokenStream>,
 }
 
@@ -71,7 +72,12 @@ impl Request {
                 }
             );
 
-            quote!(impl ::netlinker::#mode for #ty {})
+            match (x, self.ack) {
+                (Mode::Do, false) => {
+                    quote!(impl ::netlinker::#mode for #ty { const ACK: bool = false; })
+                }
+                _ => quote!(impl ::netlinker::#mode for #ty {}),
+            }
         });
 
         quote! {
