@@ -1,0 +1,7 @@
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 2 }
+
+# The debug kernel VM falls back to emulation when the runner has no KVM, which makes each live test many times slower.
+[[profile.default.overrides]]
+filter = "binary(live)"
+slow-timeout = { period = "60s", terminate-after = 5 }
