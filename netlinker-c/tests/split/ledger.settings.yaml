@@ -1,0 +1,6 @@
+spec: ../split.yaml
+c:
+  split-ops: true
+  outputs:
+    uapi: linux/ledger.h
+    family: ledger/family.h

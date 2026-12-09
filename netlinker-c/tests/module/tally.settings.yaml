@@ -12,6 +12,7 @@ records:
   one-of: [via]
 c:
   parallel-ops: true
+  split-ops-guard: HAVE_GENL_SPLIT_OPS
   reply-header: tally/reply.h
   push:
     - walk.tag

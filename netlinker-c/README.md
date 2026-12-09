@@ -1006,7 +1006,7 @@ one queries the running kernel for its generic netlink families), so they
 require Linux, libnl3, and `pkg-config`:
 
 ```sh
-cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live)'
+cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live) and not binary(getpolicy)'
 ```
 
 ## Running the module test
@@ -1047,6 +1047,36 @@ kmemleak, debug objects, list debugging, `FORTIFY_SOURCE`, or hardened
 usercopy. CI runs these steps in the Kernel Module job.
 CI also lists the `live` binary and runs `check-count.sh`, which fails when
 fewer tests ran and passed than the binary holds, or when it holds none.
+
+The settings file of the module sets `split-ops-guard: HAVE_GENL_SPLIT_OPS`,
+so the default build registers the `genl_ops` table. The Kernel Module job
+also builds the module with `ccflags-y += -DHAVE_GENL_SPLIT_OPS`, loads that
+build, and runs all the `live` tests again, so the same tests pass against
+the `genl_split_ops` table. There the kernel validates each request against
+the policy of its operation before the handler runs; the handlers parse the
+request again with the same policy, so they work under both tables. It then loads the `ledger` module of `tests/split`
+(settings file `tests/split/ledger.settings.yaml`, with `split-ops: true`),
+and the ignored test in `tests/getpolicy.rs` reads its policies with
+`CTRL_CMD_GETPOLICY`: each request has a policy of its own with only the
+attributes it names, and an operation with no request attributes has the
+empty policy that the kernel gives it to refuse each attribute. A kernel before
+Linux 7.3 reports a dump-only operation under command 0, so the test reads
+command 0 as `scan`, the one dump-only operation of `ledger`.
+The kernel checks the split table when the family registers, so a table that
+it refuses fails the load:
+
+```sh
+mkdir -p /tmp/split
+cp -R netlinker-c/tests/split/. /tmp/split
+mkdir -p /tmp/split/include/linux
+cargo run --features cli -p netlinker-c -- \
+  --settings netlinker-c/tests/split/ledger.settings.yaml --root /tmp/split/include
+make -C "/lib/modules/$(uname -r)/build" M=/tmp/split modules
+
+sudo insmod /tmp/split/ledger.ko
+cargo nextest run --all-features -p netlinker-c --test getpolicy --run-ignored only
+sudo rmmod ledger
+```
 
 ### On a debug kernel
 
