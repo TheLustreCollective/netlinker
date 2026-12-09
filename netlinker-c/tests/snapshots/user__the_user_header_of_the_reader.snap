@@ -646,7 +646,7 @@ static inline int reader_nl_get_do(struct netlinker_sock *s, int family, const s
 {
 	struct reader_nl_get_call call = { fn, arg };
 	struct nl_msg *m;
-	int err = netlinker_start(s, family, READER_CMD_GET, READER_FAMILY_VERSION, NETLINKER_REPLY, reader_nl_get_do_size(req), e, &m);
+	int err = netlinker_start(s, family, READER_CMD_GET, READER_FAMILY_VERSION, 0, reader_nl_get_do_size(req), e, &m);
 
 	if (err < 0)
 		return err;

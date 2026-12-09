@@ -14,5 +14,4 @@ do with no reply: -2, error code: -2, socket open
 do after the error: 0, replies: 1001
 family 16: nlctrl
 dump after a do: 0, same families: yes
-request of a 0.8.0 header: 0, replies: 1002
 refused: -95, error code: -95, same: yes

@@ -85,7 +85,7 @@ static inline int sized_nl_list_do(struct netlinker_sock *s, int family, sized_n
 {
 	struct sized_nl_list_call call = { fn, arg };
 	struct nl_msg *m;
-	int err = netlinker_start(s, family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, NETLINKER_REPLY, 0, e, &m);
+	int err = netlinker_start(s, family, SIZED_CMD_LIST, SIZED_FAMILY_VERSION, 0, 0, e, &m);
 
 	if (err < 0)
 		return err;

@@ -816,21 +816,29 @@ Each call computes the size of its request first. A request larger than
 default) ends the call with `-EMSGSIZE` before anything is sent, and the socket
 serves the next call.
 
-A `do` whose operation has reply attributes does not ask for an ACK. The
-kernel sends the reply, or an error message, and nothing after it, so the call
-ends at the first reply message that is not part of a multipart reply. This
-saves one message for each call. A `do` with no reply attributes still asks
-for the ACK, because without it a success sends nothing. In a family with event
-operations every `do` asks for the ACK, so that an event message that the
-reader skips does not end the call. If a kernel handler can return success
-without a reply, the call would wait: define `NETLINKER_DO_ACK` to `1` before
-the runtime header is included, and each `do` asks for the ACK again. A dump
-does not ask for an ACK: the kernel ends a dump with its done message.
+Each `do` follows one rule:
 
-`netlinker_message`, `netlinker_call`, `netlinker_request`,
-`netlinker_request_sized` and `netlinker_drop` stay for user headers from
-netlinker-c 0.7.3 to 0.8.0: such a request has its own message and asks for
-the ACK. Generate the user headers again to get the calls above.
+- A `do` whose operation has reply attributes does not ask for an ACK. The
+  kernel answers it with exactly one message, the reply or an error message,
+  so the call ends at the first reply message that is not part of a multipart
+  reply. This saves one message for each call.
+- A `do` with no reply attributes asks for the ACK, because without it a
+  success sends nothing. The ACK ends it.
+- In a family with event operations every `do` asks for the ACK, so that an
+  event message that the reader skips does not end the call.
+- A dump does not ask for an ACK. The netlink core, not the handler, ends a
+  dump with its done message, and the reads of a dump wait for it.
+
+The kernel runs the handler of a `do` inside the send of the request, so its
+reply, its error message and its ACK are queued when the send returns. The
+reads of a `do` therefore do not wait (`MSG_DONTWAIT`): when nothing is
+queued, the call fails at once with `-ENOMSG`. The socket stays open and
+serves the next call: the handler has returned, so no reply comes later, and
+closing a socket that a consumer may bind a session to is the caller's choice.
+A message that did come later would carry an old sequence number, and the next
+call refuses it with `-EIO`. So a kernel handler must send its reply before it
+returns: a handler that returns success with no reply, or replies later from a
+work queue, a thread or a callback, gives `-ENOMSG`.
 
 The reader reads each datagram one time, into the receive buffer.
 `netlinker_open` also turns off the look-ahead read of libnl3
