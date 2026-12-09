@@ -285,7 +285,7 @@ async fn rust(case: Case) -> String {
 #[test_case(Case::ShowEven, "id 4, note none, peer none, tags [4, 5], peers [10.0.0.1, 10.0.0.2], hosts [10.0.0.9]\n" ; "a reply leaves out its optional fields")]
 #[test_case(Case::Fails, "errno 2: the handler refuses this id\n" ; "a handler error is the answer")]
 #[test_case(Case::OutOfRange, "errno 34: integer out of range\n" ; "a value out of range is refused by the policy")]
-#[test_case(Case::Unknown, "errno 22: Unknown attribute type\n" ; "an unknown attribute is refused by the policy")]
+#[test_case(Case::Unknown, "errno 22: unknown attribute\n" ; "an unknown attribute is refused by the reader")]
 #[test_case(Case::Sample, "small 200, half 60000, word 4000000000, size 1099511627776, delta -8, shift -16000, offset -2000000000, balance -1099511627776, count 8589934592, change -9, live true, port 8080, addr 192.168.1.2, label every kind, blob [1, 2, 3]\n" ; "a reply has each scalar type")]
 #[test_case(Case::Large, "blob: id 2, 32000 bytes, in order: true\nbulk: id 3, 60000 bytes, in order: true\n" ; "a reply near the buffer and one above it")]
 #[test_case(Case::Row, "1000 echoes, in order: true\nleft over: none\n" ; "many dos in a row leave no message")]

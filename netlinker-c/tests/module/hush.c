@@ -14,36 +14,29 @@ static u16 hush_marked;
 
 static const struct hush_nl_peer hush_peers[] = { { .addr = 0x0a000001 }, { .addr = 0x0a000002 } };
 
-/* The genl_ops table has no policy, so info->attrs is NULL: parse here. */
-static int hush_parse(struct genl_info *info, const struct nla_policy *policy, struct nlattr **tb)
+static int hush_no_id(struct genl_info *info)
 {
-	int err = nlmsg_parse(info->nlhdr, GENL_HDRLEN, tb, HUSH_A_MAX, policy, info->extack);
+	NL_SET_ERR_MSG(info->extack, "the request has no id");
 
-	if (err)
-		return err;
-
-	if (!tb[HUSH_A_ID]) {
-		NL_SET_ERR_MSG(info->extack, "the request has no id");
-
-		return -EINVAL;
-	}
-
-	return 0;
+	return -EINVAL;
 }
 
 static int hush_nl_echo_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct nlattr *tb[HUSH_A_MAX + 1];
+	struct hush_nl_echo_req req;
 	struct hush_nl_echo_attrs x = {
 		.flags = info->nlhdr->nlmsg_flags,
 		.marked = READ_ONCE(hush_marked),
 	};
-	int err = hush_parse(info, hush_echo_nl_policy, tb);
+	int err = hush_nl_echo_req_parse(info->nlhdr, &req, info->extack);
 
 	if (err)
 		return err;
 
-	x.id = nla_get_u32(tb[HUSH_A_ID]);
+	if (!req.present.id)
+		return hush_no_id(info);
+
+	x.id = req.id;
 
 	return hush_nl_echo_do_reply(info, &x);
 }
@@ -100,19 +93,22 @@ static __always_inline int hush_nl_show_attrs_hosts_each(void *ctx, struct sk_bu
 
 static int hush_nl_show_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct nlattr *tb[HUSH_A_MAX + 1];
+	struct hush_nl_show_req req;
 	struct hush_tags tags = { { 0, 0 }, 0 };
 	struct hush_nl_show_attrs x = {
 		.tag = { hush_tag_next, &tags },
 		.peers = { hush_peer_each, NULL },
 	};
-	int err = hush_parse(info, hush_show_nl_policy, tb);
+	int err = hush_nl_show_req_parse(info->nlhdr, &req, info->extack);
 	u32 id;
 
 	if (err)
 		return err;
 
-	id = nla_get_u32(tb[HUSH_A_ID]);
+	if (!req.present.id)
+		return hush_no_id(info);
+
+	id = req.id;
 	tags.tags[0] = id;
 	tags.tags[1] = id + 1;
 	x.id = id;
@@ -153,22 +149,15 @@ static int hush_nl_sample_doit(struct sk_buff *skb, struct genl_info *info)
 }
 
 /* The reply helper sizes its message for one page, so a large reply sizes its own. */
-static int hush_data(struct genl_info *info, const struct nla_policy *policy, u8 cmd)
+static int hush_data(struct genl_info *info, u32 id, u32 size, u8 cmd)
 {
-	struct nlattr *tb[HUSH_A_MAX + 1];
-	struct hush_nl_blob_attrs x;
+	struct hush_nl_blob_attrs x = { .id = id };
 	struct sk_buff *msg;
-	u32 size;
 	u8 *data;
 	void *hdr;
 	u32 i;
-	int err = hush_parse(info, policy, tb);
+	int err;
 
-	if (err)
-		return err;
-
-	x.id = nla_get_u32(tb[HUSH_A_ID]);
-	size = tb[HUSH_A_SIZE] ? nla_get_u32(tb[HUSH_A_SIZE]) : 0;
 	data = kvmalloc(size + 1, GFP_KERNEL);
 
 	if (!data)
@@ -199,25 +188,40 @@ static int hush_data(struct genl_info *info, const struct nla_policy *policy, u8
 
 static int hush_nl_blob_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	return hush_data(info, hush_blob_nl_policy, HUSH_CMD_BLOB);
+	struct hush_nl_blob_req req;
+	int err = hush_nl_blob_req_parse(info->nlhdr, &req, info->extack);
+
+	if (err)
+		return err;
+
+	return req.present.id ? hush_data(info, req.id, req.size, HUSH_CMD_BLOB) : hush_no_id(info);
 }
 
 static int hush_nl_bulk_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	return hush_data(info, hush_bulk_nl_policy, HUSH_CMD_BULK);
+	struct hush_nl_bulk_req req;
+	int err = hush_nl_bulk_req_parse(info->nlhdr, &req, info->extack);
+
+	if (err)
+		return err;
+
+	return req.present.id ? hush_data(info, req.id, req.size, HUSH_CMD_BULK) : hush_no_id(info);
 }
 
 /* The bug that the test needs: a second reply to one do. */
 static int hush_nl_twice_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct nlattr *tb[HUSH_A_MAX + 1];
+	struct hush_nl_twice_req req;
 	struct hush_nl_twice_attrs x;
-	int err = hush_parse(info, hush_twice_nl_policy, tb);
+	int err = hush_nl_twice_req_parse(info->nlhdr, &req, info->extack);
 
 	if (err)
 		return err;
 
-	x.id = nla_get_u32(tb[HUSH_A_ID]);
+	if (!req.present.id)
+		return hush_no_id(info);
+
+	x.id = req.id;
 	err = hush_nl_twice_do_reply(info, &x);
 
 	return err ? err : hush_nl_twice_do_reply(info, &x);
