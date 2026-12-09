@@ -2,6 +2,7 @@ mod entry;
 mod limit;
 pub(crate) mod nla;
 mod reader;
+mod record;
 
 use crate::{
     Error,
@@ -15,7 +16,6 @@ use crate::{
 };
 pub(crate) use entry::{Side, entry};
 use genco::{lang::c, prelude::*};
-use limit::Limit;
 use netlinker_build::{
     resolve::{Attr, Set},
     spec::{Strict, SubOperation},
@@ -23,97 +23,8 @@ use netlinker_build::{
 use nla::Nla;
 use ordermap::OrderMap;
 use reader::{Reader, Readers, Shared, Source};
+pub(crate) use record::{Bound, Record};
 use std::collections::BTreeSet;
-
-pub(crate) enum Bound {
-    Int(i64),
-    Name(Ident),
-    Limit(Limit),
-}
-
-impl Bound {
-    fn text(&self, limit: fn(Limit) -> String) -> String {
-        match self {
-            Self::Int(x) => x.to_string(),
-            Self::Name(x) => x.to_string(),
-            Self::Limit(x) => limit(*x),
-        }
-    }
-
-    fn kernel(&self) -> String {
-        self.text(Limit::kernel)
-    }
-
-    pub(crate) fn user(&self) -> String {
-        self.text(Limit::user)
-    }
-}
-
-impl FormatInto<C> for &Bound {
-    fn format_into(self, tokens: &mut c::Tokens) {
-        tokens.append(self.kernel());
-    }
-}
-
-pub(crate) struct Record {
-    nla: Nla,
-    name: Ident,
-    min: Bound,
-    max: Bound,
-}
-
-impl Record {
-    const fn suffix(&self) -> &'static str {
-        match self.nla.signed() {
-            true => "LL",
-            false => "ULL",
-        }
-    }
-
-    fn text(&self, bound: &Bound, limit: fn(Limit) -> String) -> String {
-        match bound {
-            Bound::Int(x) => format!("{x}{}", self.suffix()),
-            _ => bound.text(limit),
-        }
-    }
-
-    pub(crate) fn user(&self) -> [String; 2] {
-        [&self.min, &self.max].map(|x| self.text(x, Limit::user))
-    }
-
-    const fn kind(&self) -> &'static str {
-        match self.nla.signed() {
-            true => "netlink_range_validation_signed",
-            false => "netlink_range_validation",
-        }
-    }
-
-    const fn macro_name(&self) -> &'static str {
-        match self.nla.signed() {
-            true => "NLA_POLICY_FULL_RANGE_SIGNED",
-            false => "NLA_POLICY_FULL_RANGE",
-        }
-    }
-
-    fn key(&self) -> String {
-        format!(
-            "{} {} {} {}",
-            self.nla,
-            self.name,
-            self.min.kernel(),
-            self.max.kernel()
-        )
-    }
-
-    fn render(&self) -> c::Tokens {
-        quote! {
-            static const struct $(self.kind()) $(&self.name) = {
-                .min = $(self.text(&self.min, Limit::kernel)),
-                .max = $(self.text(&self.max, Limit::kernel)),
-            };
-        }
-    }
-}
 
 pub(crate) enum Rule {
     Plain(Nla),
@@ -163,10 +74,17 @@ impl Rule {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Size {
+    Set,
+    Request,
+}
+
 pub(crate) struct Policy {
     pub(crate) name: Ident,
     comment: Option<(Ident, Mode)>,
     max: Ident,
+    pub(crate) maxattr: Ident,
     entries: Vec<(Ident, Rule)>,
 }
 
@@ -196,6 +114,7 @@ fn nested_name(x: &Family<'_>, set: &str) -> Result<Ident, Error> {
 
 fn policy<'s>(
     x: &Family<'s>,
+    size: Size,
     set: &Set<'s, Strict>,
     name: Ident,
     comment: Option<(Ident, Mode)>,
@@ -216,10 +135,23 @@ fn policy<'s>(
         }
     }
 
+    let whole = prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?;
+
+    let maxattr = match (&comment, entries.last()) {
+        (Some(_), Some((last, _))) => last.clone(),
+        _ => whole.clone(),
+    };
+
+    let max = match size {
+        Size::Request => maxattr.clone(),
+        Size::Set => whole,
+    };
+
     Ok(Policy {
         name,
         comment,
-        max: prefix.max(Place::Max(Box::new(Place::Set(set.spec.name.clone()))))?,
+        max,
+        maxattr,
         entries,
     })
 }
@@ -377,6 +309,14 @@ impl Policies {
             .collect()
     }
 
+    pub(crate) fn request(&self, command: &Ident, mode: Mode) -> Option<&Policy> {
+        self.policies.iter().find(|x| {
+            x.comment
+                .as_ref()
+                .is_some_and(|(c, m)| *m == mode && c.to_string() == command.to_string())
+        })
+    }
+
     pub(crate) fn render(&self) -> impl Iterator<Item = c::Tokens> {
         self.records()
             .into_iter()
@@ -406,7 +346,7 @@ impl Names for Policies {
     }
 }
 
-pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
+pub(crate) fn policies(x: &Family<'_>, size: Size) -> Result<Policies, Error> {
     let requests = requests(x)?;
     let shared = Shared::new(x)?;
 
@@ -420,7 +360,14 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
             format!("{}_req", reply::stem(x, name)),
         )?;
 
-        let policy = policy(x, nest.set, nested_name(x, name)?, None, attributes.clone())?;
+        let policy = policy(
+            x,
+            size,
+            nest.set,
+            nested_name(x, name)?,
+            None,
+            attributes.clone(),
+        )?;
 
         readers.push(Reader::new(
             x,
@@ -436,6 +383,7 @@ pub(crate) fn policies(x: &Family<'_>) -> Result<Policies, Error> {
     for r in &requests.operations {
         let policy = policy(
             x,
+            size,
             r.set,
             r.name.clone(),
             Some((r.command.clone(), r.mode)),
@@ -500,7 +448,7 @@ impl family::Header for Header<'_> {
 }
 
 pub(crate) fn render(x: &Family<'_>, include: &Include) -> Result<String, Error> {
-    let policies = policies(x)?;
+    let policies = policies(x, Size::Set)?;
 
     x.file(&Header {
         include,

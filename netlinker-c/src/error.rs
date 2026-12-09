@@ -129,6 +129,8 @@ pub enum Error {
     ValuesOneOf { path: String, set: String },
     #[error("setting `{path}`: the list is in push and in push-values")]
     ValuesPushed { path: String },
+    #[error("the settings `split-ops` and `split-ops-guard` are one choice: set one of them")]
+    SplitOps,
     #[error("the C printer failed")]
     Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]

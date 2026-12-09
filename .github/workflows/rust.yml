@@ -114,8 +114,10 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update
       - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
-      # The live tests need the tally module; the Kernel Module job loads it and runs them.
-      - run: cargo nextest run --all-features -p netlinker-c --run-ignored only -E 'not binary(live)'
+      # The live and policy tests need the modules; the Kernel Module job loads them and runs them.
+      - run: >-
+          cargo nextest run --all-features -p netlinker-c --run-ignored only
+          -E 'not binary(live) and not binary(getpolicy)'
   kernel_module:
     name: Kernel Module
     runs-on: ubuntu-latest
@@ -134,6 +136,22 @@ jobs:
           --settings netlinker-c/tests/module/tally.settings.yaml
           --root "$RUNNER_TEMP/module/include"
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
+      # The same module with the split table of the guard, and the ledger module with a split table.
+      - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/guarded"
+      - run: echo "ccflags-y += -DHAVE_GENL_SPLIT_OPS" >> "$RUNNER_TEMP/guarded/Kbuild"
+      - run: mkdir -p "$RUNNER_TEMP/guarded/include/linux" "$RUNNER_TEMP/guarded/include/tally"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/guarded/include"
+      - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/guarded" modules
+      - run: cp -R netlinker-c/tests/split "$RUNNER_TEMP/split"
+      - run: mkdir -p "$RUNNER_TEMP/split/include/linux"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/split/ledger.settings.yaml
+          --root "$RUNNER_TEMP/split/include"
+      - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/split" modules
       - run: uname -a
       - run: modinfo "$RUNNER_TEMP/module/tally.ko"
       - run: echo "$MARKER" | sudo tee /dev/kmsg
@@ -152,6 +170,41 @@ jobs:
         run: sudo netlinker-c/tests/module/check-log.sh "$MARKER"
       - if: ${{ !cancelled() }}
         run: netlinker-c/tests/module/check-count.sh "$RUNNER_TEMP/live-list.json" "$RUNNER_TEMP/live-run.txt"
+      - if: ${{ !cancelled() }}
+        run: echo "$MARKER" | sudo tee /dev/kmsg
+      - if: ${{ !cancelled() }}
+        run: sudo insmod "$RUNNER_TEMP/guarded/tally.ko"
+      - if: ${{ !cancelled() }}
+        run: >-
+          cargo nextest run --all-features -p netlinker-c --test live --run-ignored only --no-fail-fast
+          --color never 2>&1 | tee "$RUNNER_TEMP/guarded-run.txt"
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo --preserve-env=NETLINKER_LIVE_TABLE
+          NETLINKER_LIVE_TABLE: split
+      - if: ${{ !cancelled() }}
+        run: sudo rmmod tally
+      - if: ${{ !cancelled() }}
+        run: sudo netlinker-c/tests/module/check-log.sh "$MARKER"
+      - if: ${{ !cancelled() }}
+        run: netlinker-c/tests/module/check-count.sh "$RUNNER_TEMP/live-list.json" "$RUNNER_TEMP/guarded-run.txt"
+      - if: ${{ !cancelled() }}
+        run: echo "$MARKER" | sudo tee /dev/kmsg
+      - if: ${{ !cancelled() }}
+        run: >-
+          cargo nextest list --all-features -p netlinker-c --test getpolicy --run-ignored all
+          --message-format json > "$RUNNER_TEMP/getpolicy-list.json"
+      - if: ${{ !cancelled() }}
+        run: sudo insmod "$RUNNER_TEMP/split/ledger.ko"
+      - if: ${{ !cancelled() }}
+        run: >-
+          cargo nextest run --all-features -p netlinker-c --test getpolicy --run-ignored only --no-fail-fast
+          --color never 2>&1 | tee "$RUNNER_TEMP/getpolicy-run.txt"
+      - if: ${{ !cancelled() }}
+        run: sudo rmmod ledger
+      - if: ${{ !cancelled() }}
+        run: sudo netlinker-c/tests/module/check-log.sh "$MARKER"
+      - if: ${{ !cancelled() }}
+        run: netlinker-c/tests/module/check-count.sh "$RUNNER_TEMP/getpolicy-list.json" "$RUNNER_TEMP/getpolicy-run.txt"
       - if: failure()
         run: sudo dmesg
   cargo_msrv:

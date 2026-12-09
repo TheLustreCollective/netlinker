@@ -15,7 +15,7 @@ use std::{
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
 #[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 #[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
-#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "split_ops", "split_ops_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
@@ -60,6 +60,20 @@ struct Args {
         help = "Write `.resv_start_op` of the family header only when this macro is defined"
     )]
     resv_start_op_guard: Option<String>,
+    #[arg(
+        long,
+        requires = "family",
+        conflicts_with = "split_ops_guard",
+        help = "Write a `genl_split_ops` table with a policy for each request (Linux 6.2 or later)"
+    )]
+    split_ops: bool,
+    #[arg(
+        long,
+        value_name = "MACRO",
+        requires = "family",
+        help = "Write the `genl_split_ops` table when this macro is defined, and the `genl_ops` table when not"
+    )]
+    split_ops_guard: Option<String>,
     #[arg(
         long,
         requires = "family",
@@ -181,6 +195,8 @@ fn sections(args: &Args) -> (Records, C) {
             license: args.license.clone(),
             validate_guard: args.validate_guard.clone(),
             resv_start_op_guard: args.resv_start_op_guard.clone(),
+            split_ops: args.split_ops,
+            split_ops_guard: args.split_ops_guard.clone(),
             parallel_ops: args.parallel_ops,
             netnsok: args.netnsok,
             reply_header: args.reply_header.clone(),

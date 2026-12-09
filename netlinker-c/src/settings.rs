@@ -26,6 +26,10 @@ pub fn from_settings(file: impl AsRef<Path>) -> Result<Configured, Error> {
     let file = file.as_ref();
     let x = File::read(file)?;
 
+    if x.c.split_ops && x.c.split_ops_guard.is_some() {
+        return Err(within(file, Error::SplitOps));
+    }
+
     Ok(Configured {
         file: file.to_owned(),
         source: Source::named(&x.spec_file(), x.spec.display().to_string())
@@ -49,6 +53,7 @@ pub fn configure_with(records: &Records, c: &C) -> Builder {
         (&c.license, |b, x| b.license(x)),
         (&c.validate_guard, |b, x| b.validate_guard(x)),
         (&c.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
+        (&c.split_ops_guard, |b, x| b.split_ops_guard(x)),
         (&c.runtime_header, |b, x| b.runtime_header(x)),
         (&c.reply_header, |b, x| b.reply_header(x)),
         (&c.kernel_include_prefix, |b, x| b.kernel_include_prefix(x)),
@@ -62,7 +67,7 @@ pub fn configure_with(records: &Records, c: &C) -> Builder {
                 .iter()
                 .filter_map(|&(x, set)| x.as_ref().map(|x| (x, set))),
         )
-        .fold(configure(), |b, (x, set)| set(b, x))
+        .fold(configure().split_ops(c.split_ops), |b, (x, set)| set(b, x))
         .kernel_doc(c.kernel_doc)
         .parallel_ops(c.parallel_ops)
         .netnsok(c.netnsok)

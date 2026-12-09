@@ -52,6 +52,8 @@ pub struct C {
     pub license: Option<String>,
     pub validate_guard: Option<String>,
     pub resv_start_op_guard: Option<String>,
+    pub split_ops: bool,
+    pub split_ops_guard: Option<String>,
     pub parallel_ops: bool,
     pub netnsok: bool,
     pub reply_header: Option<String>,

@@ -10,14 +10,16 @@ It uses the spec parser from [`netlinker-build`](https://docs.rs/netlinker-build
 | ------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `Output::Uapi`     | uAPI header: family name/version macros, constants and enums, attribute set enums, and command enum             |
 | `Output::Policy`   | Single-TU kernel header with a `static const struct nla_policy` array and a request reader for each request     |
-| `Output::Family`   | Single-TU kernel header with the policies, request readers, `genl_ops` table, and `genl_family` struct          |
+| `Output::Family`   | Single-TU kernel header with the policies, request readers, operation table, and `genl_family` struct           |
 | `Output::Reply`    | Kernel header with a record and a put function for each reply, so that a handler fills a struct, not attributes |
 | `Output::User`     | libnl3 user-space header: reply structs/parsers, request structs/serializers, and `do`/`dump` call wrappers     |
 | `Builder::runtime` | Shared libnl3 runtime header included by generated user headers (no spec needed)                                |
 
 Every generated file starts with the spec's SPDX line and a comment naming the
-source spec. Neither `Policy` nor `Family` uses Linux 6.2's `genl_split_ops`
-(`Policy` emits no op table at all, and `Family` emits `struct genl_ops`).
+source spec. `Policy` emits no op table at all. `Family` emits
+`struct genl_ops` by default, and Linux 6.2's `struct genl_split_ops` with a
+policy for each request when `split_ops` is set (see
+[Split operation table](#split-operation-table)).
 
 Note that `NLA_UINT`, `NLA_SINT`, and `NLA_POLICY_MASK` are newer kernel additions,
 so specs using `uint`, `sint`, `flags-mask`, or an `enum:` that names `flags`
@@ -37,7 +39,8 @@ code should use it. `netlinker-c` exists for two reasons:
    against a spread of kernel versions. For plain `genetlink` specs, the kernel
    generator emits `struct genl_split_ops` (added in Linux 6.2). `netlinker-c`
    emits a `struct genl_ops` table and can wrap newer struct fields in `#ifdef`
-   guards.
+   guards. It can also emit the split table, alone or behind an `#ifdef` with
+   the `genl_ops` table as the other branch.
 
 The input format is standard upstream YNL with no extra keys, so the same spec
 works with both generators.
@@ -252,10 +255,11 @@ Every operation with a `do` or `dump` gets an entry in `genl_ops`:
   `.module = THIS_MODULE`, `.ops`, `.n_ops`, and `.resv_start_op` (the command
   count).
 
-The `genl_ops` entries intentionally omit per-op policies because handlers
-parse requests directly against the generated policies. Because of that, any
-`dump` with request attributes must include `dump` in `dont-validate`, or
-generation fails.
+The default `genl_ops` entries intentionally omit per-op policies because
+handlers parse requests directly against the generated policies. Because of
+that, any `dump` with request attributes must include `dump` in
+`dont-validate`, or generation fails. The split table below has a policy for
+each request.
 
 | Builder method                      | CLI flag                           | Effect                                                                    |
 | ----------------------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
@@ -265,6 +269,8 @@ generation fails.
 | `netnsok(true)`                     | `--netnsok`                        | Set `.netnsok = true` (allow the family in all network namespaces)        |
 | `kernel_include_prefix("<PREFIX>")` | `--kernel-include-prefix <PREFIX>` | Write `<PREFIX>` before the uAPI include of the policy and family headers |
 | `reply_header("<PATH>")`            | `--reply-header <PATH>`            | Include the reply header and write a message function for each reply      |
+| `split_ops(true)`                   | `--split-ops`                      | Write a `genl_split_ops` table (see below)                                |
+| `split_ops_guard("<MACRO>")`        | `--split-ops-guard <MACRO>`        | Write the `genl_split_ops` table under `#ifdef <MACRO>`, else `genl_ops`  |
 
 Guards must be valid C identifiers; without a guard, the field is emitted
 unconditionally.
@@ -284,7 +290,8 @@ Your hand-written kernel `.c` file still handles:
 - Implementing each handler plus any `pre`/`post` hooks
 - Registering and unregistering `<family>_nl_family`
 
-The family header rejects specs that use `pre`/`post` on `do`, `config-cond`
+The family header rejects specs that use `pre`/`post` on `do` (unless
+`split_ops(true)` is set), `config-cond`
 (not on an event operation, which has no entry),
 `kernel-family.sock-priv`, `notify`, `event` together with `do` or `dump`,
 `mcgrp` on an operation that is not an event operation, `mcast-groups`, or have no `do`/`dump` operations at all (other outputs still allow those keys). It
@@ -611,6 +618,61 @@ whose item set has a nest, a list or a `one_of` setting, or a list that
 `push` names too. An item attribute with the name of a parameter or a local
 of the values functions (`msg`, `type`, `nest`, `err`) is a name collision.
 
+### Split operation table
+
+With `split_ops(true)` the family header has the table that the kernel's
+`ynl-gen-c --mode kernel` writes for a plain family. It needs Linux 6.2 or
+later.
+
+- Each request policy is sized to the largest attribute that the request
+  names, not to the max of its set: `relay_get_nl_policy[RELAY_A_PEER + 1]`.
+  A request attribute above it is refused by the kernel as unknown. Nested
+  policies keep the size of their set. The policy header does not change.
+  The request reader of the operation parses with the same size, so it
+  reads no entry past the end of the policy. A handler that parses a request
+  without the reader must pass `ARRAY_SIZE(<policy>) - 1` as the max type,
+  not `<FAMILY>_A_MAX`: the kernel reads one policy entry for each attribute
+  type up to the max type.
+- `struct genl_split_ops <family>_nl_ops[]` has one entry for each `do` and
+  one for each `dump`, in command order, with `.policy` and `.maxattr` when
+  the mode has request attributes, and `.flags` with the spec flags and
+  `GENL_CMD_CAP_DO` or `GENL_CMD_CAP_DUMP`. `genl_family` gets `.split_ops`
+  and `.n_split_ops` in place of `.ops` and `.n_ops`.
+- The kernel validates each request strictly against its policy before the
+  handler runs, and `CTRL_CMD_GETPOLICY` shows the policies. A `doit` can
+  read `info->attrs`, and a `dump` finds them through `genl_dumpit_info(cb)`.
+  The request reader checks and parses the request again with the same
+  policy. The kernel has already refused each error that the reader finds
+  but one: the kernel accepts a second attribute of one type that is not
+  `multi-attr`, and the reader refuses it as `duplicate attribute`. The
+  reader also gives the record and the cursors of the request, so a handler
+  that uses it is the same for both tables. A `dump` with request attributes no longer needs `dump` in
+  `dont-validate`.
+- A `multi-attr` attribute has one policy entry, and the kernel checks each
+  instance against it; `info->attrs` holds the last instance only, so a
+  handler that takes several walks the message.
+- `dont-validate` goes to the entry of its mode: `strict` to the `do`, `dump`
+  and `dump-strict` to the `dump`.
+- `pre` and `post` on a `do` give `.pre_doit` and `.post_doit`. As for a dump,
+  no prototype is written; declare them before the header, with the 6.2
+  signature: `int pre(const struct genl_split_ops *ops, struct sk_buff *skb,
+  struct genl_info *info)` and `void post(...)` with the same arguments.
+- `.n_split_ops` is one byte, so the table can have at most 255 entries.
+
+`split_ops_guard("<MACRO>")` writes the same split table under
+`#ifdef <MACRO>` and the default `genl_ops` table under `#else`, and the
+matching members of `genl_family`. The consumer defines the macro when the
+kernel has `struct genl_split_ops`; a Linux 6.2 or later kernel always has it,
+so a configure check can test for the struct. In the `#else` branch the
+kernel does not parse the request: `info->attrs` is `NULL`, and the handler
+reads the request with its reader, as with the default table. The policies
+keep the size of their set in both branches, as in the default output, so
+the reader, and a handler that parses with `<FAMILY>_A_MAX`, read no entry
+past the end of the array; the split entries give `.maxattr` the largest
+attribute of the request, and the kernel refuses an attribute above it as
+unknown. Because the `genl_ops` table is always written, the rules of the default table still apply: no `pre` or `post` on a `do`, and a
+`dump` with request attributes needs `dump` in `dont-validate`.
+
 ## User-space header (libnl3)
 
 The user header targets programs using libnl3 3.5 or newer. It includes the
@@ -869,6 +931,7 @@ netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_po
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP
 netlinker-c specs/tiny.yaml --reply tiny_nl_reply.h --optional get.name --family tiny_nl_family.h --reply-header tiny_nl_reply.h
+netlinker-c specs/tiny.yaml --family tiny_nl_family.h --split-ops-guard HAVE_GENL_SPLIT_OPS
 netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
 netlinker-c specs/tiny.yaml --user tiny.h --sized-read get-stats --sized-read get-routes
 netlinker-c --runtime netlinker.h
@@ -881,7 +944,8 @@ flags work with `--check` as well. Option dependencies are enforced: family
 flags and `--reply-header` require `--family`, `--optional`,
 `--optional-request`, `--optional-reply`, `--one-of`, `--push` and `--push-values` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
-`--sized-read` require `--user`, and `--runtime` takes no spec.
+`--sized-read` require `--user`, `--split-ops` and `--split-ops-guard` exclude each other, and `--runtime`
+takes no spec.
 
 `--settings <FILE>` writes each output of a [settings file](#settings-file)
 below `--root <DIR>` (default: the current directory). It takes no spec and no
@@ -926,6 +990,8 @@ directory.
 | `c.license`                | `netlinker-c`     | SPDX expression                       | none           | `license` / `--license`                             |
 | `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
 | `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
+| `c.split-ops`              | `netlinker-c`     | `true` or `false`                     | `false`        | `split_ops` / `--split-ops`                         |
+| `c.split-ops-guard`        | `netlinker-c`     | macro; not with `c.split-ops: true`   | none           | `split_ops_guard` / `--split-ops-guard`             |
 | `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |
 | `c.netnsok`                | `netlinker-c`     | `true` or `false`                     | `false`        | `netnsok` / `--netnsok`                             |
 | `c.reply-header`           | `netlinker-c`     | include path                          | none           | `reply_header` / `--reply-header`                   |
@@ -1004,7 +1070,7 @@ one queries the running kernel for its generic netlink families), so they
 require Linux, libnl3, and `pkg-config`:
 
 ```sh
-cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live)'
+cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live) and not binary(getpolicy)'
 ```
 
 ## Running the module test
@@ -1045,6 +1111,41 @@ kmemleak, debug objects, list debugging, `FORTIFY_SOURCE`, or hardened
 usercopy. CI runs these steps in the Kernel Module job.
 CI also lists the `live` binary and runs `check-count.sh`, which fails when
 fewer tests ran and passed than the binary holds, or when it holds none.
+
+The settings file of the module sets `split-ops-guard: HAVE_GENL_SPLIT_OPS`,
+so the default build registers the `genl_ops` table. The Kernel Module job
+also builds the module with `ccflags-y += -DHAVE_GENL_SPLIT_OPS`, loads that
+build, and runs all the `live` tests again, so the same tests pass against
+the `genl_split_ops` table. There the kernel validates each request against
+the policy of its operation before the handler runs; the handlers parse the
+request again with the same policy, so they work under both tables. The
+kernel refuses an unknown attribute before the reader does, with its own
+extack text: `Unknown attribute type` above `.maxattr`, and `Unsupported
+attribute` for a type with no policy entry. The job sets
+`NETLINKER_LIVE_TABLE=split` for this run, and the tests that compare that
+text expect the text of the table. It then loads the `ledger` module of `tests/split`
+(settings file `tests/split/ledger.settings.yaml`, with `split-ops: true`),
+and the ignored test in `tests/getpolicy.rs` reads its policies with
+`CTRL_CMD_GETPOLICY`: each request has a policy of its own with only the
+attributes it names, and an operation with no request attributes has the
+empty policy that the kernel gives it to refuse each attribute. A kernel before
+Linux 7.3 reports a dump-only operation under command 0, so the test reads
+command 0 as `scan`, the one dump-only operation of `ledger`.
+The kernel checks the split table when the family registers, so a table that
+it refuses fails the load:
+
+```sh
+mkdir -p /tmp/split
+cp -R netlinker-c/tests/split/. /tmp/split
+mkdir -p /tmp/split/include/linux
+cargo run --features cli -p netlinker-c -- \
+  --settings netlinker-c/tests/split/ledger.settings.yaml --root /tmp/split/include
+make -C "/lib/modules/$(uname -r)/build" M=/tmp/split modules
+
+sudo insmod /tmp/split/ledger.ko
+cargo nextest run --all-features -p netlinker-c --test getpolicy --run-ignored only
+sudo rmmod ledger
+```
 
 ### On a debug kernel
 

@@ -78,3 +78,47 @@ fn the_family_header_of_an_event_with_a_multicast_group_is_the_header_of_the_eve
 
     assert_eq!(header(&grouped), header(event));
 }
+
+fn split(builder: &Builder) -> String {
+    spec::generate(
+        builder,
+        "specs/ledger.yaml",
+        include_str!("split.yaml"),
+        Output::Family,
+    )
+    .expect("a header")
+}
+
+#[test]
+fn the_family_header_with_split_ops() {
+    assert_snapshot!(split(&configure().split_ops(true)));
+}
+
+#[test]
+fn the_family_header_with_a_split_ops_guard() {
+    assert_snapshot!(output(
+        &configure()
+            .split_ops_guard("HAVE_GENL_SPLIT_OPS")
+            .validate_guard("HAVE_GENL_VALIDATE"),
+        Output::Family
+    ));
+}
+
+#[test]
+fn split_ops_false_gives_the_header_of_the_default() {
+    assert_eq!(
+        output(
+            &configure().split_ops_guard("X").split_ops(false),
+            Output::Family
+        ),
+        output(&configure(), Output::Family)
+    );
+}
+
+#[test]
+fn split_ops_leave_the_policy_header_alone() {
+    assert_eq!(
+        output(&configure().split_ops(true), Output::Policy),
+        output(&configure(), Output::Policy)
+    );
+}

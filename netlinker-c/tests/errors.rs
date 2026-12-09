@@ -690,3 +690,98 @@ fn a_runtime_header_path_with_a_parent_part_is_refused() {
         Err("the `runtime_header` setting gives the header `../netlinker.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted".to_owned())
     );
 }
+
+fn split(text: &str) -> Result<String, Error> {
+    configure()
+        .split_ops(true)
+        .generate(&Source::parse("tiny.yaml", text)?, Output::Family)
+}
+
+#[test_case("attributes: [ id ] } } }", "attributes: [ id ] }, pre: get_pre, post: get_post } }", ".pre_doit = get_pre," ; "hooks on a do")]
+#[test_case("dont-validate: [ dump ], ", "", ".policy = tiny_walk_nl_policy," ; "a dump request with validation")]
+fn the_split_table_takes_what_the_genl_ops_table_refuses(from: &str, to: &str, line: &str) {
+    let text = split(&RELAY.replacen(from, to, 1)).expect("a family header");
+
+    assert!(text.lines().any(|x| x.trim() == line), "{text}");
+}
+
+#[test_case("attributes: [ id ] } } }", "attributes: [ id ] }, pre: get_pre } }", "operation `get`: `pre` or `post` on a `do` in the family header is not supported" ; "hooks on a do")]
+#[test_case("dont-validate: [ dump ], ", "", "operation `walk`: the `dump` has request attributes, but the table has no policy to check them; add `dump` to `dont-validate`" ; "a dump request with validation")]
+fn the_guarded_split_table_refuses_what_its_genl_ops_table_refuses(
+    from: &str,
+    to: &str,
+    message: &str,
+) {
+    let text = RELAY.replacen(from, to, 1);
+
+    assert_eq!(
+        configure()
+            .split_ops_guard("HAVE_GENL_SPLIT_OPS")
+            .generate(
+                &Source::parse("tiny.yaml", &text).expect("a valid spec"),
+                Output::Family,
+            )
+            .map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test_case("pre: get-pre", "the `do.pre` of operation `get`: the C name `while` is a keyword of C; choose another name" ; "a pre")]
+#[test_case("post: get-post", "the `do.post` of operation `get`: the C name `while` is a keyword of C; choose another name" ; "a post")]
+fn a_hook_of_a_do_names_its_place(hook: &str, message: &str) {
+    let key = hook.split(':').next().unwrap_or_default();
+
+    let text = RELAY.replacen(
+        "attributes: [ id ] } } }",
+        &format!("attributes: [ id ] }}, {key}: while }} }}"),
+        1,
+    );
+
+    assert_eq!(
+        split(&text).map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
+#[test]
+fn a_hook_of_a_do_with_the_name_of_a_handler_is_refused() {
+    let text = RELAY.replacen(
+        "attributes: [ id ] } } }",
+        "attributes: [ id ] }, pre: tiny_nl_get_doit } }",
+        1,
+    );
+
+    assert_eq!(
+        split(&text).map_err(|e| e.to_string()),
+        Err("the `do` handler of operation `get` and the `do.pre` of operation `get` give the same C name `tiny_nl_get_doit`".to_owned())
+    );
+}
+
+#[test]
+fn a_split_table_of_more_than_255_entries_is_refused() {
+    let ops: String = (0..128)
+        .map(|n| format!("    - {{ name: op{n}, doc: X., do: {{}}, dump: {{}} }}\n"))
+        .collect();
+
+    let text =
+        format!("name: tiny\ndoc: A tiny family.\nattribute-sets: []\noperations:\n  list:\n{ops}");
+
+    let source = Source::parse("tiny.yaml", &text).expect("a valid spec");
+
+    let tables = [configure(), configure().split_ops(true)].map(|x| {
+        x.generate(&source, Output::Family)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    });
+
+    assert_eq!(
+        tables,
+        [
+            Ok(()),
+            Err(
+                "the count of the operation table: `.n_split_ops` is 256, outside 0..=255"
+                    .to_owned()
+            )
+        ]
+    );
+}

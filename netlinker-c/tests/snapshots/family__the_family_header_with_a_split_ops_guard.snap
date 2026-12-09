@@ -1,0 +1,251 @@
+---
+source: netlinker-c/tests/family.rs
+expression: "output(&configure().split_ops_guard(\"HAVE_GENL_SPLIT_OPS\").validate_guard(\"HAVE_GENL_VALIDATE\"),\nOutput::Family)"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/relay.yaml by netlinker-c. Do not edit. */
+
+#ifndef _RELAY_NL_FAMILY_H
+#define _RELAY_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/relay.h>
+
+#include <relay/hooks.h>
+
+static const struct nla_policy relay_peer_nl_policy[RELAY_A_PEER_MAX + 1] = {
+	[RELAY_A_PEER_ADDR] = { .type = NLA_U32, },
+};
+
+/* RELAY_CMD_WALK - dump */
+static const struct nla_policy relay_walk_nl_policy[RELAY_A_MAX + 1] = {
+	[RELAY_A_NAME] = { .type = NLA_NUL_STRING, .len = 15, },
+};
+
+/* RELAY_CMD_GET - do */
+static const struct nla_policy relay_get_nl_policy[RELAY_A_MAX + 1] = {
+	[RELAY_A_ID] = { .type = NLA_U32, },
+	[RELAY_A_PEER] = NLA_POLICY_NESTED(relay_peer_nl_policy),
+};
+
+static inline int relay_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	memset(seen, 0, sizeof(*seen) * (maxtype + 1));
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+
+		if (seen[type] && !(repeat && repeat[type])) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "duplicate attribute");
+			return -EINVAL;
+		}
+
+		seen[type] = (struct nlattr *)a;
+	}
+
+	return 0;
+}
+
+struct relay_nl_peer_req {
+	struct {
+		unsigned int addr : 1;
+	} present;
+	u32 addr;
+};
+
+static inline int relay_nl_peer_req_parse_nest(const struct nlattr *nest, struct relay_nl_peer_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[RELAY_A_PEER_MAX + 1];
+	int err;
+
+	err = relay_nl_strict(nla_data(nest), nla_len(nest), RELAY_A_PEER_MAX, relay_peer_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
+	err = nla_parse_nested(tb, RELAY_A_PEER_MAX, nest, relay_peer_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[RELAY_A_PEER_ADDR]) {
+		x->present.addr = 1;
+		x->addr = nla_get_u32(tb[RELAY_A_PEER_ADDR]);
+	}
+
+	return 0;
+}
+
+struct relay_nl_walk_req {
+	struct {
+		unsigned int name : 1;
+	} present;
+	const char *name;
+};
+
+static inline int relay_nl_walk_req_parse(const struct nlmsghdr *nlh, struct relay_nl_walk_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[RELAY_A_MAX + 1];
+	int err;
+
+	err = relay_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), RELAY_A_MAX, relay_walk_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_walk_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[RELAY_A_NAME]) {
+		x->present.name = 1;
+		x->name = nla_data(tb[RELAY_A_NAME]);
+	}
+
+	return 0;
+}
+
+struct relay_nl_get_req {
+	struct {
+		unsigned int id : 1;
+		unsigned int peer : 1;
+	} present;
+	u32 id;
+	const struct nlattr *peer;
+};
+
+static inline int relay_nl_get_req_parse(const struct nlmsghdr *nlh, struct relay_nl_get_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[RELAY_A_MAX + 1];
+	int err;
+
+	err = relay_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), RELAY_A_MAX, relay_get_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, RELAY_A_MAX, relay_get_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[RELAY_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[RELAY_A_ID]);
+	}
+
+	if (tb[RELAY_A_PEER]) {
+		x->present.peer = 1;
+		x->peer = tb[RELAY_A_PEER];
+	}
+
+	return 0;
+}
+
+static struct genl_family relay_nl_family;
+
+static int relay_nl_reset_doit(struct sk_buff *skb, struct genl_info *info);
+static int relay_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int relay_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int relay_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+#ifdef HAVE_GENL_SPLIT_OPS
+static const struct genl_split_ops relay_nl_ops[] = {
+	{
+		.cmd = RELAY_CMD_RESET,
+		.doit = relay_nl_reset_doit,
+		.flags = GENL_ADMIN_PERM | GENL_CMD_CAP_DO,
+	},
+	{
+		.cmd = RELAY_CMD_WALK,
+		.validate = GENL_DONT_VALIDATE_DUMP,
+		.start = relay_walk_start,
+		.dumpit = relay_nl_walk_dumpit,
+		.done = relay_walk_done,
+		.policy = relay_walk_nl_policy,
+		.maxattr = RELAY_A_NAME,
+		.flags = GENL_CMD_CAP_DUMP,
+	},
+	{
+		.cmd = RELAY_CMD_GET,
+		.validate = GENL_DONT_VALIDATE_STRICT,
+		.doit = relay_nl_get_doit,
+		.policy = relay_get_nl_policy,
+		.maxattr = RELAY_A_PEER,
+		.flags = GENL_ADMIN_PERM | GENL_UNS_ADMIN_PERM | GENL_CMD_CAP_DO,
+	},
+	{
+		.cmd = RELAY_CMD_GET,
+		.validate = GENL_DONT_VALIDATE_DUMP_STRICT,
+		.dumpit = relay_nl_get_dumpit,
+		.flags = GENL_ADMIN_PERM | GENL_UNS_ADMIN_PERM | GENL_CMD_CAP_DUMP,
+	},
+};
+#else
+static const struct genl_ops relay_nl_ops[] = {
+	{
+		.cmd = RELAY_CMD_RESET,
+		.flags = GENL_ADMIN_PERM,
+		.doit = relay_nl_reset_doit,
+	},
+	{
+		.cmd = RELAY_CMD_WALK,
+#ifdef HAVE_GENL_VALIDATE
+		.validate = GENL_DONT_VALIDATE_DUMP,
+#endif
+		.start = relay_walk_start,
+		.dumpit = relay_nl_walk_dumpit,
+		.done = relay_walk_done,
+	},
+	{
+		.cmd = RELAY_CMD_GET,
+		.flags = GENL_ADMIN_PERM | GENL_UNS_ADMIN_PERM,
+#ifdef HAVE_GENL_VALIDATE
+		.validate = GENL_DONT_VALIDATE_STRICT | GENL_DONT_VALIDATE_DUMP_STRICT,
+#endif
+		.doit = relay_nl_get_doit,
+		.dumpit = relay_nl_get_dumpit,
+	},
+};
+#endif
+
+static struct genl_family relay_nl_family = {
+	.name = RELAY_FAMILY_NAME,
+	.version = RELAY_FAMILY_VERSION,
+	.module = THIS_MODULE,
+#ifdef HAVE_GENL_SPLIT_OPS
+	.split_ops = relay_nl_ops,
+	.n_split_ops = ARRAY_SIZE(relay_nl_ops),
+#else
+	.ops = relay_nl_ops,
+	.n_ops = ARRAY_SIZE(relay_nl_ops),
+#endif
+	.resv_start_op = __RELAY_CMD_MAX,
+};
+
+#endif /* _RELAY_NL_FAMILY_H */
