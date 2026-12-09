@@ -206,6 +206,10 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ("an unknown attribute", reply(&[attribute(99, &[])])),
         ("a string with no NUL", reply(&[attribute(15, b"eth0")])),
         (
+            "a string with a NUL inside",
+            reply(&[attribute(15, b"et\0h0\0")]),
+        ),
+        (
             "a string longer than its max-len",
             reply(&[attribute(15, b"a name of sixteen\0")]),
         ),

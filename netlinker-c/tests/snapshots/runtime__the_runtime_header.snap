@@ -523,7 +523,7 @@ static inline int netlinker_string(const struct nlattr *a, const char **out)
 	const char *text = nla_data(a);
 	int len = nla_len(a);
 
-	if (len < 1 || text[len - 1] != '\0')
+	if (len < 1 || text[len - 1] != '\0' || memchr(text, '\0', (size_t)len - 1))
 		return -EPROTO;
 
 	*out = text;

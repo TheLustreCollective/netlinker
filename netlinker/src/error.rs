@@ -8,6 +8,8 @@ pub enum Fault {
     Width { have: usize },
     #[error("not UTF-8 at byte {}", .0.valid_up_to())]
     Utf8(#[source] Utf8Error),
+    #[error("a zero byte at byte {at}, before the end of the string")]
+    Nul { at: usize },
     #[error("the target type refuses the value {value}")]
     Refused { value: i128 },
     #[error("length {len} does not fit in 16 bits")]
@@ -25,6 +27,7 @@ impl Fault {
             },
             Self::Width { have } => Error::Width { set, attr, have },
             Self::Utf8(source) => Error::Utf8 { set, attr, source },
+            Self::Nul { at } => Error::Nul { set, attr, at },
             Self::Refused { value } => Error::Refused { set, attr, value },
             Self::TooLong { len } => Error::TooLong { set, attr, len },
         }
@@ -61,6 +64,13 @@ pub enum Error {
         set: &'static str,
         attr: &'static str,
         source: Utf8Error,
+    },
+    /// A string with a zero byte before its end, which a C reader cannot hold.
+    #[error("{set}.{attr}: a zero byte at byte {at}, before the end of the string")]
+    Nul {
+        set: &'static str,
+        attr: &'static str,
+        at: usize,
     },
     #[error("{set}.{attr}: the target type refuses the value {value}")]
     Refused {
@@ -199,6 +209,16 @@ mod tests {
         let x = Fault::Utf8(bad()).at("import", "name");
 
         assert_eq!(x.to_string(), "import.name: not UTF-8 at byte 2");
+    }
+
+    #[test]
+    fn a_nul_fault_names_the_attribute_and_the_byte() {
+        let x = Fault::Nul { at: 2 }.at("import", "name");
+
+        assert_eq!(
+            x.to_string(),
+            "import.name: a zero byte at byte 2, before the end of the string"
+        );
     }
 
     #[test]

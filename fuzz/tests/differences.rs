@@ -1,4 +1,6 @@
-//! The places where the Rust and C readers of one reply differ by design.
+//! What the Rust and the C side do with the inputs on which they differed once
+//! or still differ: a NUL inside a string, a string with no NUL, a string that
+//! is not UTF-8, and the width of a small `uint`.
 
 use netlinker::{Decode, Error};
 use netlinker_fuzz::{
@@ -45,16 +47,16 @@ fn c_reads_a_string_that_is_not_utf8() {
 }
 
 #[test]
-fn rust_keeps_the_bytes_after_a_nul() {
-    assert_eq!(Texts::decode(&texts(b"a\0b\0")).map(|x| x.name), Ok("a\0b"));
+fn rust_refuses_a_string_with_a_nul_inside() {
+    assert!(matches!(
+        Texts::decode(&texts(b"a\0b\0")),
+        Err(Error::Nul { at: 1, .. })
+    ));
 }
 
 #[test]
-fn c_cuts_a_string_at_its_first_nul() {
-    assert_eq!(
-        stock_text(TEXTS, &texts(b"a\0b\0")),
-        Some("name=s61;blob=b;".into())
-    );
+fn c_refuses_a_string_with_a_nul_inside() {
+    assert_eq!(stock_text(TEXTS, &texts(b"a\0b\0")), None);
 }
 
 const UINT_7: [u8; 8] = [8, 0, 11, 0, 7, 0, 0, 0];

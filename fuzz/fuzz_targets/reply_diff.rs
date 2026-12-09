@@ -25,16 +25,11 @@ fn c_leaves(x: &Error) -> bool {
     )
 }
 
-/// The Rust text with the bytes that a C string drops at its first NUL.
-fn as_c(x: &str) -> String {
-    x.replace('~', "")
-}
-
 fn diff<'a, T: Decode<'a> + Encode + Record>(command: u8, payload: &[u8], view: &'a [u8]) {
     let c = stock_text(command, payload);
 
     match (T::decode(view), c) {
-        (Ok(x), Some(c)) => assert_eq!(as_c(&text(&x)), c),
+        (Ok(x), Some(c)) => assert_eq!(text(&x), c),
         (Ok(x), None) => {
             let mut again = vec![];
 
@@ -43,7 +38,7 @@ fn diff<'a, T: Decode<'a> + Encode + Record>(command: u8, payload: &[u8], view: 
 
             assert_eq!(
                 stock_text(command, &again),
-                Some(as_c(&text(&x))),
+                Some(text(&x)),
                 "C refuses what Rust reads, and the Rust bytes of that record too"
             );
         }

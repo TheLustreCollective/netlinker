@@ -2,8 +2,6 @@
 //! C glue (`c/glue.c`): each present field in set order as `name=value;`,
 //! numbers in decimal, a string as `s` and the hex of its bytes, a binary as
 //! `b` and hex, a nest as `{...}`, each item of a list as its own field.
-//! A C string ends at its first NUL; the Rust text marks the bytes that it
-//! cuts there with `~`.
 
 use crate::stock::{
     Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, Routes, Shelf, State, States,
@@ -66,26 +64,25 @@ impl Canon for State {
 
 impl Canon for &str {
     fn canon(&self, name: &str, out: &mut String) {
-        let (kept, cut) = self
-            .split_once('\0')
-            .map_or((*self, false), |(x, _)| (x, true));
+        self.as_bytes().canon_as(name, "s", out);
+    }
+}
 
+trait Bytes {
+    fn canon_as(&self, name: &str, mark: &str, out: &mut String);
+}
+
+impl Bytes for [u8] {
+    fn canon_as(&self, name: &str, mark: &str, out: &mut String) {
         _ = write!(out, "{name}=");
-        hex(out, "s", kept.as_bytes());
-
-        if cut {
-            out.push('~');
-        }
-
+        hex(out, mark, self);
         out.push(';');
     }
 }
 
 impl Canon for &[u8] {
     fn canon(&self, name: &str, out: &mut String) {
-        _ = write!(out, "{name}=");
-        hex(out, "b", self);
-        out.push(';');
+        self.canon_as(name, "b", out);
     }
 }
 

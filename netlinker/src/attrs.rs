@@ -155,7 +155,10 @@ impl<'a> Attr<'a> {
     pub fn str(&self) -> Result<&'a str, Fault> {
         let x = self.payload.strip_suffix(&[0]).unwrap_or(self.payload);
 
-        core::str::from_utf8(x).map_err(Fault::Utf8)
+        match x.iter().position(|x| *x == 0) {
+            Some(at) => Err(Fault::Nul { at }),
+            None => core::str::from_utf8(x).map_err(Fault::Utf8),
+        }
     }
 
     pub fn flag(&self) -> Result<(), Fault> {
@@ -280,7 +283,9 @@ mod tests {
 
     #[test_case(b"ab\0", Ok("ab") ; "one nul")]
     #[test_case(b"ab", Ok("ab") ; "no nul")]
-    #[test_case(b"ab\0\0", Ok("ab\0") ; "two nuls")]
+    #[test_case(b"ab\0\0", Err(Fault::Nul { at: 2 }) ; "two nuls")]
+    #[test_case(b"a\0b\0", Err(Fault::Nul { at: 1 }) ; "inner nul")]
+    #[test_case(b"\0b", Err(Fault::Nul { at: 0 }) ; "leading nul")]
     #[test_case(&[0xff, 0], Err(Fault::Utf8(not_utf8(&[0xff]))) ; "not utf8")]
     fn a_string_loses_one_trailing_nul(payload: &[u8], read: Result<&str, Fault>) {
         assert_eq!(one(payload).str(), read);

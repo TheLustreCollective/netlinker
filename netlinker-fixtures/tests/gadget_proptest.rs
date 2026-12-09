@@ -26,7 +26,7 @@ fn length(x: &[u8]) -> usize {
 }
 
 fn text() -> impl Strategy<Value = String> {
-    "[a-z\\x00é]{0,8}"
+    "[a-zé]{0,8}"
 }
 
 fn device() -> impl Strategy<Value = Vec<Vec<u8>>> {
