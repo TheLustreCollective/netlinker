@@ -386,6 +386,14 @@ impl Field {
         }
     }
 
+    pub(super) const fn nests(&self) -> Option<&Ident> {
+        match (&self.form, &self.value) {
+            (Form::List(Flow::Values(_)), _) => None,
+            (_, Value::Nest { record, .. }) => Some(record),
+            (_, _) => None,
+        }
+    }
+
     pub(super) fn present(&self) -> bool {
         self.optional() && !self.value.pointer()
     }

@@ -14,6 +14,7 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::Strict,
 };
+use std::collections::BTreeSet;
 
 const PRESENT: &str = "present";
 const KIND: &str = "kind";
@@ -24,6 +25,11 @@ enum Body {
         kind: Ident,
         variants: Vec<(Ident, Field)>,
     },
+}
+
+pub(super) enum Part {
+    Record(Box<Record>),
+    Values(Box<Values>),
 }
 
 pub(super) struct Record {
@@ -136,7 +142,20 @@ impl Record {
         })
     }
 
-    pub(super) fn tags(&self) -> impl Iterator<Item = Ident> {
+    pub(super) fn part(self, nested: &BTreeSet<String>) -> Part {
+        match (self.values, nested.contains(&self.tag.to_string())) {
+            (Some(values), false) => Part::Values(Box::new(values)),
+            (values, _) => Part::Record(Box::new(Self { values, ..self })),
+        }
+    }
+
+    pub(super) fn nests(&self) -> impl Iterator<Item = String> {
+        self.fields()
+            .filter_map(Field::nests)
+            .map(ToString::to_string)
+    }
+
+    fn tags(&self) -> impl Iterator<Item = Ident> {
         let kind = match &self.body {
             Body::Choice { kind, .. } => Some(kind.clone()),
             Body::Plain(_) => None,
@@ -145,7 +164,7 @@ impl Record {
         [self.tag.clone()].into_iter().chain(kind)
     }
 
-    pub(super) fn fields(&self) -> impl Iterator<Item = &Field> {
+    fn fields(&self) -> impl Iterator<Item = &Field> {
         let (plain, choice) = match &self.body {
             Body::Plain(xs) => (xs.as_slice(), None),
             Body::Choice { variants, .. } => (&[][..], Some(variants)),
@@ -256,7 +275,7 @@ impl Record {
         })
     }
 
-    pub(super) fn render(&self) -> Result<c::Tokens, Error> {
+    fn render(&self) -> Result<c::Tokens, Error> {
         let before = self.fields().filter_map(|x| x.before());
 
         Ok(quote! {
@@ -283,5 +302,46 @@ impl Names for Record {
             .chain(variants)
             .chain(self.fields().filter_map(Field::walker).cloned())
             .chain(self.values.iter().flat_map(Values::names))
+    }
+}
+
+impl Part {
+    pub(super) fn tags(&self) -> impl Iterator<Item = Ident> {
+        let record = match self {
+            Self::Record(x) => Some(x.tags()),
+            Self::Values(_) => None,
+        };
+
+        record.into_iter().flatten()
+    }
+
+    pub(super) fn fields(&self) -> impl Iterator<Item = &Field> {
+        let record = match self {
+            Self::Record(x) => Some(x.fields()),
+            Self::Values(_) => None,
+        };
+
+        record.into_iter().flatten()
+    }
+
+    pub(super) fn render(&self) -> Result<c::Tokens, Error> {
+        match self {
+            Self::Record(x) => x.render(),
+            Self::Values(x) => Ok(x.render()),
+        }
+    }
+}
+
+impl Names for Part {
+    fn names(&self) -> impl Iterator<Item = Ident> {
+        let (record, values) = match self {
+            Self::Record(x) => (Some(x.names()), None),
+            Self::Values(x) => (None, Some(x.names())),
+        };
+
+        record
+            .into_iter()
+            .flatten()
+            .chain(values.into_iter().flatten())
     }
 }

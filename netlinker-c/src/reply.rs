@@ -19,7 +19,7 @@ use netlinker_build::{
     spec::Strict,
 };
 use ordermap::OrderMap;
-use record::Record;
+use record::{Part, Record};
 use setting::Settings;
 pub(crate) use setting::{Setting, Sides};
 use std::collections::BTreeSet;
@@ -162,7 +162,7 @@ struct Header<'x> {
     guard: Ident,
     taken: Vec<Ident>,
     binary: Option<Ident>,
-    records: Vec<Record>,
+    records: Vec<Part>,
 }
 
 impl Names for Header<'_> {
@@ -199,7 +199,7 @@ impl family::Header for Header<'_> {
         [Ok(includes)]
             .into_iter()
             .chain(binary.map(Ok))
-            .chain(self.records.iter().map(Record::render))
+            .chain(self.records.iter().map(Part::render))
             .collect()
     }
 }
@@ -283,7 +283,7 @@ impl<'s> Tree<'s> {
                 .is_some_and(|n| n.set.attribute(attribute).is_some())
     }
 
-    fn records(&self, x: &Family<'_>, settings: &Settings<'_>) -> Result<Vec<Record>, Error> {
+    fn records(&self, x: &Family<'_>, settings: &Settings<'_>) -> Result<Vec<Part>, Error> {
         let operations = self
             .operations
             .iter()
@@ -308,7 +308,17 @@ impl<'s> Tree<'s> {
             })
             .collect::<Result<Vec<_>, Error>>()?;
 
-        Ok(nested.into_iter().chain(operations).collect())
+        let used = nested
+            .iter()
+            .chain(&operations)
+            .flat_map(Record::nests)
+            .collect::<BTreeSet<_>>();
+
+        Ok(nested
+            .into_iter()
+            .chain(operations)
+            .map(|x| x.part(&used))
+            .collect())
     }
 }
 
@@ -332,13 +342,13 @@ pub(crate) fn render(
 
     let binary = records
         .iter()
-        .flat_map(Record::fields)
+        .flat_map(Part::fields)
         .find_map(|x| x.binary().cloned());
 
     unique(
         uapi.tags()
             .chain(binary.clone())
-            .chain(records.iter().flat_map(Record::tags)),
+            .chain(records.iter().flat_map(Part::tags)),
     )?;
 
     x.file(&Header {
