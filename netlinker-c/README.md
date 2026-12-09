@@ -793,8 +793,9 @@ cargo nextest run -p netlinker-c --run-ignored only -E 'not binary(live)'
 `tests/module/tally.yaml` through the generated policy, family, and reply
 headers. It uses each kernel feature of the generator: a do with and without a
 reply, a dump with a filter, the list forms, nests, optional fields, a one-of,
-each scalar type, policy refusals, a handler error with extack text, and a dump
-that resumes over several messages.
+each scalar type, policy refusals, a handler error with extack text, a dump
+that resumes over several messages, and `parallel_ops`. It has no multicast
+group, because the generators do not write one yet.
 
 The ignored tests in `tests/live.rs` talk to the loaded family with the Rust
 client of the same spec and with a C program built from the user header and
@@ -819,7 +820,39 @@ sudo netlinker-c/tests/module/check-log.sh "tally start"
 ```
 
 `check-log.sh` fails when the kernel log after the marker line has a warning,
-a bug, an oops, or a report from KASAN, UBSAN, lockdep, RCU, or `refcount_t`.
-CI runs these steps in the Kernel Module job.
+a bug, an oops, or a report from KASAN, UBSAN, lockdep, RCU, `refcount_t`,
+kmemleak, debug objects, list debugging, `FORTIFY_SOURCE`, or hardened
+usercopy. CI runs these steps in the Kernel Module job.
 CI also lists the `live` binary and runs `check-count.sh`, which fails when
 fewer tests ran and passed than the binary holds, or when it holds none.
+
+### On a debug kernel
+
+The Debug Kernel workflow runs the same module and the same live tests on a
+longterm kernel built with KASAN, UBSAN, lockdep, atomic sleep checks, debug
+lists and objects, SLUB debugging, kmemleak, `FORTIFY_SOURCE`, and hardened
+usercopy (`tests/module/debug/kernel.config`). It runs each night, on demand,
+and on a pull request that has the label `debug-kernel` or that changes
+`tests/module` or the workflow. It boots the kernel with
+[virtme-ng](https://github.com/arighi/virtme-ng), builds the module in the VM,
+runs the live tests, unloads the module, reads a kmemleak scan into the kernel
+log, and runs `check-log.sh` and `check-count.sh`. Then, in a fresh boot,
+`canary.sh` loads `tests/module/debug/canary` four times, and each time one
+checker must fire and make `check-log.sh` fail. Without that step, a clean log could also come
+from a checker that is off.
+
+To run it by hand on Linux, you need the kernel build packages, QEMU,
+virtme-ng, libnl3, and `pkg-config`. Use the version and checksum of the
+workflow, and the module directory and archive of the steps above:
+
+```sh
+netlinker-c/tests/module/debug/build-kernel.sh 6.18.67 <sha256> ~/kernel
+cargo nextest archive --all-features -p netlinker-c --test live --archive-file /tmp/tally/live.tar.zst
+vng --run ~/kernel/linux-6.18.67 --user root --rwdir "$PWD" --rwdir /tmp/tally \
+  --append kasan_multi_shot --append printk.devkmsg=on \
+  --exec "PATH=$PATH netlinker-c/tests/module/debug/live.sh $HOME/kernel/linux-6.18.67 \
+    /tmp/tally /tmp/tally/live.tar.zst $PWD /tmp/tally/live.log"
+vng --run ~/kernel/linux-6.18.67 --user root --rwdir /tmp/tally \
+  --append kasan_multi_shot --append printk.devkmsg=on \
+  --exec "netlinker-c/tests/module/debug/canary.sh $HOME/kernel/linux-6.18.67 /tmp/tally /tmp/tally/canary.log"
+```
