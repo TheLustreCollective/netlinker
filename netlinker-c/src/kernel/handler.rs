@@ -7,6 +7,7 @@ use crate::{
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::spec::{Operation, Strict};
+use std::iter;
 
 impl Mode {
     const fn handler(self) -> &'static str {
@@ -94,18 +95,29 @@ impl Call {
     }
 }
 
-pub(super) struct Handlers {
-    doit: Option<Call>,
-    dump: Option<Call>,
+pub(super) enum Handlers {
+    Do(Call),
+    Dump(Call),
+    Both(Call, Box<Call>),
 }
 
 impl Handlers {
     pub(super) fn new(doit: Option<Call>, dump: Option<Call>) -> Option<Self> {
-        (doit.is_some() || dump.is_some()).then_some(Self { doit, dump })
+        match (doit, dump) {
+            (Some(doit), Some(dump)) => Some(Self::Both(doit, Box::new(dump))),
+            (Some(doit), None) => Some(Self::Do(doit)),
+            (None, Some(dump)) => Some(Self::Dump(dump)),
+            (None, None) => None,
+        }
     }
 
     pub(super) fn calls(&self) -> impl Iterator<Item = &Call> {
-        self.doit.iter().chain(&self.dump)
+        let (first, second) = match self {
+            Self::Do(x) | Self::Dump(x) => (x, None),
+            Self::Both(doit, dump) => (doit, Some(dump.as_ref())),
+        };
+
+        iter::once(first).chain(second)
     }
 
     pub(super) fn handlers(&self) -> impl Iterator<Item = &Handler> {
