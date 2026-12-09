@@ -39,6 +39,13 @@ impl Transport for Wire {
 
         Ok(())
     }
+
+    async fn try_recv(&mut self, buf: &mut Vec<u8>) -> Result<bool, Error> {
+        match self.incoming.is_empty() {
+            true => Ok(false),
+            false => self.recv(buf).await.map(|()| true),
+        }
+    }
 }
 
 pub fn message(kind: u16, flags: u16, seq: u32, body: &[u8]) -> Vec<u8> {

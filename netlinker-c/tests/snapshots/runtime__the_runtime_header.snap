@@ -100,6 +100,7 @@ struct netlinker_state {
 	bool single;
 	bool done;
 	bool stopped;
+	bool refused;
 };
 
 static inline void netlinker_close(struct netlinker_sock *s)
@@ -305,7 +306,7 @@ static inline int netlinker_fail(struct netlinker_state *st, const struct nlmsgh
 
 static inline int netlinker_valid(struct netlinker_state *st, struct nlmsghdr *h)
 {
-	int x = st->fn ? st->fn(h, st->arg) : -EPROTO;
+	int x = st->refused ? 0 : st->fn ? st->fn(h, st->arg) : -EPROTO;
 
 	if (x != 0) {
 		st->stopped = true;
@@ -426,8 +427,11 @@ static inline ssize_t netlinker_recv(struct netlinker_sock *s, void *data, size_
 }
 
 /*
- * A message that is not for the request is an error. A datagram with no
- * message ends a sized read with -EPROTO; a fixed read reads on.
+ * A message to another port is an error. A message with a wrong sequence
+ * number is refused: the callback gets no more messages, and the read goes on
+ * to the end of the answer, so that the socket stays in step for the next
+ * call. A datagram with no message ends a sized read with -EPROTO; a fixed
+ * read reads on.
  */
 static inline int netlinker_messages(struct netlinker_sock *s, struct netlinker_state *st,
 				     struct nlmsghdr *h, int rest, bool sized)
@@ -440,8 +444,14 @@ static inline int netlinker_messages(struct netlinker_sock *s, struct netlinker_
 	for (; !st->done && nlmsg_ok(h, rest); h = nlmsg_next(h, &rest)) {
 		int err;
 
-		if (h->nlmsg_seq != s->io->seq || h->nlmsg_pid != port)
+		if (h->nlmsg_pid != port)
 			return -EIO;
+
+		if (h->nlmsg_seq != s->io->seq) {
+			st->refused = true;
+
+			continue;
+		}
 
 		err = netlinker_dispatch(st, h);
 
@@ -494,13 +504,14 @@ static inline int netlinker_datagram(struct netlinker_sock *s, struct netlinker_
  * The kernel runs the handler of a do inside the send, so its reply or its
  * error is queued when the send returns. The reads of a do do not wait: a do
  * with no answer is -ENOMSG, and the socket stays open. A dump waits, and its
- * done message ends it.
+ * done message ends it. An answer with a message of a wrong sequence number
+ * is -EIO, and the socket stays open.
  */
 static inline int netlinker_exchange(struct netlinker_sock *s, struct nlmsghdr *h,
 				     netlinker_fn *fn, void *arg, struct netlinker_error *e,
 				     bool sized)
 {
-	struct netlinker_state st = { fn, arg, e, 0, false, false, false };
+	struct netlinker_state st = { fn, arg, e, 0, false, false, false, false };
 	bool dump = (h->nlmsg_flags & NLM_F_DUMP) == NLM_F_DUMP;
 	int flags = dump ? 0 : MSG_DONTWAIT;
 	int err;
@@ -517,6 +528,12 @@ static inline int netlinker_exchange(struct netlinker_sock *s, struct nlmsghdr *
 
 	if ((!st.done && err != -ENOMSG) || st.stopped)
 		netlinker_close(s);
+
+	if (st.refused && (st.done || err == -ENOMSG)) {
+		memset(e, 0, sizeof(*e));
+
+		return -EIO;
+	}
 
 	if (!st.done)
 		return err;

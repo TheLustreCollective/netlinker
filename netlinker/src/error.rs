@@ -138,6 +138,12 @@ pub enum Error {
     /// reply, no error and no ACK: a kernel bug.
     #[error("the kernel sent no answer to the request")]
     NoReply,
+    /// A message of the answer has a wrong sequence number: neither the one of
+    /// the request, nor 0 (a notification), nor the one of an answer that
+    /// [`crate::RawReplies::end`] left. The client reads on to the end of the
+    /// answer, so the next request is in step.
+    #[error("netlink message with the wrong sequence number {seq}, not {expected} of the request")]
+    WrongSequence { seq: u32, expected: u32 },
     /// A message type that the request does not expect, such as the end of a dump in a `do`.
     #[error("netlink message type {kind} was not expected here")]
     Unexpected { kind: u16 },
