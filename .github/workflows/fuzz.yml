@@ -75,6 +75,9 @@ jobs:
             flags: -dict=dict/yaml.dict
     env:
       TARGET: ${{ matrix.target }}
+      # The prebuilt cargo-fuzz is a musl build, and builds for its own triple
+      # unless told; ASan refuses the static libc of musl.
+      TRIPLE: x86_64-unknown-linux-gnu
       FLAGS: ${{ matrix.flags }}
       # A pull request gets a short run of each target. In 10-minute local runs, six of
       # the seven targets still found new inputs near the end, so the nightly run is
@@ -94,7 +97,7 @@ jobs:
           rustflags: ""
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-fuzz
+          tool: cargo-fuzz@0.13.2
       - run: sudo apt-get update
       - run: sudo apt-get install --yes libnl-3-dev libnl-genl-3-dev pkg-config clang
       - uses: actions/cache/restore@v5
@@ -103,19 +106,19 @@ jobs:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
-      - run: cargo fuzz build -O "$TARGET"
+      - run: cargo fuzz build -O --target "$TRIPLE" "$TARGET"
       - run: mkdir -p "corpus/$TARGET" "regressions/$TARGET" "artifacts/$TARGET"
       - name: Replay the seeds and the regression inputs
         run: |
           read -ra flags <<< "$FLAGS"
-          cargo fuzz run -O "$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- -runs=0 -close_fd_mask=1 "${flags[@]}"
+          cargo fuzz run -O --target "$TRIPLE" "$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- -runs=0 -close_fd_mask=1 "${flags[@]}"
       - name: Fuzz
         run: |
           read -ra flags <<< "$FLAGS"
-          cargo fuzz run -O "$TARGET" "corpus/$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- \
+          cargo fuzz run -O --target "$TRIPLE" "$TARGET" "corpus/$TARGET" "seeds/$TARGET" "regressions/$TARGET" -- \
             -max_total_time="$((MINUTES * 60))" -print_final_stats=1 -close_fd_mask=1 "${flags[@]}" \
             2>&1 | tee "artifacts/$TARGET/fuzz.log"
-      - run: cargo fuzz cmin -O "$TARGET" "corpus/$TARGET" -- -close_fd_mask=1
+      - run: cargo fuzz cmin -O --target "$TRIPLE" "$TARGET" "corpus/$TARGET" -- -close_fd_mask=1
         if: github.event_name != 'pull_request'
       - uses: actions/cache/save@v5
         if: always() && github.event_name != 'pull_request'
