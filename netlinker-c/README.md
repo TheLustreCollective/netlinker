@@ -289,7 +289,7 @@ record.
 | `do` and `dump` replies with other lists | `<family>_nl_<op>_do_attrs`, `_dump_attrs` | one put function for each                                               |
 | `event` with attributes                  | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
 | attribute set that a reply nests         | `struct <family>_nl_<set>`                 | `<family>_nl_<set>_put(msg, x)`, `<family>_nl_<set>_nest(msg, type, x)` |
-| item set of a list put by value          | the record of the set, as above            | `<family>_nl_<set>_put_values(msg, …)`, `_nest_values(msg, type, …)`    |
+| item set of a list put by value          | only if another use needs it, as above     | `<family>_nl_<set>_put_values(msg, …)`, `_nest_values(msg, type, …)`    |
 
 A record of an operation holds the attributes of its reply list. A record of
 a nested set holds each attribute of the set, other than `pad` and `unused`.
@@ -392,8 +392,7 @@ record and a function pointer. A list put by value has neither: your code
 puts each item with its values, and each call is by name, so the compiler can
 inline the whole path. Only a list of nests whose item set is flat (no nest,
 no list, not a `one_of` set) can have this form. For each such item set the
-reply header has two `static __always_inline` functions, after the record put
-of the set:
+reply header has two `static __always_inline` functions:
 
 ```c
 int <family>_nl_<set>_put_values(struct sk_buff *msg, <parameters>);
@@ -412,6 +411,11 @@ Each attribute of the set gives a parameter group, in the order of the set:
 The bytes that `_put_values` writes are the bytes that `_put` writes for the
 same values. `_nest_values` opens the nest, calls `_put_values`, and closes
 the nest, or cancels it on an error, as `_nest` does.
+
+The record of the item set and its `_put` and `_nest` are in the header only
+if the reply also nests the set in another way: a single nest, a step or a
+pushed list. They come before `_put_values`. A set whose only use is a list
+put by value has no record.
 
 The record of the operation (or of the set) that holds the list has only
 `void *ctx` for it, and the reply header declares, before the record put:

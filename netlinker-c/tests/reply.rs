@@ -93,6 +93,56 @@ fn a_values_list_with_a_binary_attribute() {
 }
 
 #[test]
+fn a_set_that_is_only_the_item_of_a_values_list_has_no_record() {
+    let text = VALUES.replace("[ counter, chunk, shelf, tag ]", "[ counter, tag ]");
+
+    assert_snapshot!(
+        spec::generate(
+            &configure().push_values("walk.counter"),
+            "tests/reply/values.yaml",
+            &text,
+            Output::Reply,
+        )
+        .expect("a header")
+    );
+}
+
+#[test]
+fn a_binary_attribute_only_in_a_values_only_set_has_no_binary_struct() {
+    let text = VALUES.replace("[ counter, chunk, shelf, tag ]", "[ chunk, tag ]");
+
+    assert_snapshot!(
+        spec::generate(
+            &configure().push_values("walk.chunk"),
+            "tests/reply/values.yaml",
+            &text,
+            Output::Reply,
+        )
+        .expect("a header")
+    );
+}
+
+#[test]
+fn a_set_that_is_the_item_of_a_values_list_and_a_single_nest_has_a_record() {
+    let text = VALUES
+        .replace(
+            "      - { name: tag, type: u32, multi-attr: true }\n",
+            "      - { name: tag, type: u32, multi-attr: true }\n      - { name: top, type: nest, nested-attributes: counter }\n",
+        )
+        .replace("[ counter, chunk, shelf, tag ]", "[ counter, top ]");
+
+    assert_snapshot!(
+        spec::generate(
+            &configure().push_values("walk.counter"),
+            "tests/reply/values.yaml",
+            &text,
+            Output::Reply,
+        )
+        .expect("a header")
+    );
+}
+
+#[test]
 fn a_values_list_in_the_item_of_a_pulled_nest_list() {
     assert_snapshot!(values(&configure().push_values("shelf.counter")));
 }

@@ -1,0 +1,100 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "spec::generate(&configure().push_values(\"walk.chunk\"),\n\"tests/reply/values.yaml\", &text, Output::Reply,).expect(\"a header\")"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/values.yaml by netlinker-c. Do not edit. */
+
+#ifndef _VALUES_NL_REPLY_H
+#define _VALUES_NL_REPLY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/values.h>
+
+static __always_inline int values_nl_chunk_put_values(struct sk_buff *msg, u32 id, const void *data, u16 data_len)
+{
+	int err;
+
+	err = nla_put_u32(msg, VALUES_A_CHUNK_ID, id);
+
+	if (err < 0)
+		return err;
+
+	err = data ? nla_put(msg, VALUES_A_CHUNK_DATA, data_len, data) : -EINVAL;
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+static __always_inline int values_nl_chunk_nest_values(struct sk_buff *msg, int type, u32 id, const void *data, u16 data_len)
+{
+	struct nlattr *nest = nla_nest_start(msg, type);
+	int err;
+
+	if (!nest)
+		return -EMSGSIZE;
+
+	err = values_nl_chunk_put_values(msg, id, data, data_len);
+
+	if (err < 0) {
+		nla_nest_cancel(msg, nest);
+
+		return err;
+	}
+
+	nla_nest_end(msg, nest);
+
+	return 0;
+}
+
+struct values_nl_walk_attrs {
+	struct {
+		void *ctx;
+	} chunk;
+	struct {
+		int (*next)(void *ctx, u32 *out);
+		void *ctx;
+	} tag;
+};
+
+static __always_inline int values_nl_walk_attrs_chunk_each(void *ctx, struct sk_buff *msg, int type);
+
+static inline int values_nl_walk_attrs_put(struct sk_buff *msg, const struct values_nl_walk_attrs *x)
+{
+	int err;
+
+	err = values_nl_walk_attrs_chunk_each(x->chunk.ctx, msg, VALUES_A_ITEM_CHUNK);
+
+	if (err < 0)
+		return err;
+
+	if (!x->tag.next)
+		return -EINVAL;
+
+	for (;;) {
+		u32 item;
+
+		memset(&item, 0, sizeof(item));
+
+		err = x->tag.next(x->tag.ctx, &item);
+
+		if (err <= 0)
+			break;
+
+		err = nla_put_u32(msg, VALUES_A_ITEM_TAG, item);
+
+		if (err < 0)
+			return err;
+	}
+
+	if (err < 0)
+		return err;
+
+	return 0;
+}
+
+#endif /* _VALUES_NL_REPLY_H */

@@ -102,3 +102,9 @@ jobs:
     uses: ./.github/workflows/upload.yml
     with:
       tag: ${{ needs.release.outputs.netlinker-tag }}
+  install:
+    name: Install
+    needs: upload
+    permissions:
+      contents: read
+    uses: ./.github/workflows/install.yml

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "stock.h"
+#include "step.h"
 
 struct tags {
 	const u32 *v;
