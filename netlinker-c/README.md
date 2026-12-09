@@ -641,10 +641,12 @@ later.
 - The kernel validates each request strictly against its policy before the
   handler runs, and `CTRL_CMD_GETPOLICY` shows the policies. A `doit` can
   read `info->attrs`, and a `dump` finds them through `genl_dumpit_info(cb)`.
-  The request reader parses the request again with the same policy: it finds
-  nothing that the kernel did not refuse, and it gives the record and the
-  cursors of the request, so a handler that uses it is the same for both
-  tables. A `dump` with request attributes no longer needs `dump` in
+  The request reader checks and parses the request again with the same
+  policy. The kernel has already refused each error that the reader finds
+  but one: the kernel accepts a second attribute of one type that is not
+  `multi-attr`, and the reader refuses it as `duplicate attribute`. The
+  reader also gives the record and the cursors of the request, so a handler
+  that uses it is the same for both tables. A `dump` with request attributes no longer needs `dump` in
   `dont-validate`.
 - A `multi-attr` attribute has one policy entry, and the kernel checks each
   instance against it; `info->attrs` holds the last instance only, so a
