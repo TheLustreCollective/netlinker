@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use insta::assert_snapshot;
 use netlinker::{Attr, Attrs, Client, Error, RawReply, RawRequest, Socket, put};
 use std::collections::BTreeMap;
