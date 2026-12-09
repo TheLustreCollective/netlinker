@@ -160,6 +160,7 @@ fn stock() -> Vec<(String, u8, Vec<u8>)> {
         one::<stock::Routes>(8, &name("routes"), x, &mut out);
         one::<stock::Lists>(9, &name("lists"), x, &mut out);
         one::<stock::Get>(10, &name("get"), x, &mut out);
+        one::<stock::Counters>(11, &name("counters"), x, &mut out);
     }
 
     out

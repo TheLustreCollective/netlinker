@@ -42,6 +42,7 @@ records! {
     Routes(stock::Routes) = stock::Routes,
     Lists(stock::Lists<'a>) = stock::Lists,
     Get(stock::Get<'a>) = stock::Get,
+    Counters(stock::Counters<'a>) = stock::Counters,
     GetDo(reader::GetDo<'a>) = reader::GetDo,
     GetDump(reader::GetDump<'a>) = reader::GetDump,
 }

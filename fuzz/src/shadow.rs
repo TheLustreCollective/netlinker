@@ -11,6 +11,7 @@ enum Set {
     Owner,
     Route,
     Shelf,
+    Counter,
     Leaves,
 }
 
@@ -26,6 +27,7 @@ fn kind(set: Set, attr: u16) -> Kind {
         (Set::Item, 23) => Kind::Nest(Set::Route),
         (Set::Item, 24 | 25) | (Set::Shelf, 2) => Kind::List(Set::Leaves),
         (Set::Item, 26) => Kind::List(Set::Shelf),
+        (Set::Item, 27) => Kind::List(Set::Counter),
         (Set::Route, 1) => Kind::Nest(Set::Leaves),
         (Set::Shelf, 3) => Kind::List(Set::Leaves),
         _ => Kind::Leaf,

@@ -34,6 +34,7 @@ attribute-sets:
       - { name: tag, type: u32, multi-attr: true }
       - { name: label, type: string, multi-attr: true }
       - { name: shelf, type: nest, nested-attributes: shelf, multi-attr: true }
+      - { name: counter, type: nest, nested-attributes: counter, multi-attr: true }
   - name: owner
     attributes:
       - { name: uid, type: u32 }
@@ -53,6 +54,14 @@ attribute-sets:
   - name: bin
     attributes:
       - { name: id, type: u32 }
+  - name: counter
+    attributes:
+      - { name: pad, type: pad }
+      - { name: name, type: string }
+      - { name: unit, type: u8 }
+      - { name: count, type: u64 }
+      - { name: limit, type: u32 }
+      - { name: mark, type: binary }
 operations:
   list:
     - name: widths
@@ -134,3 +143,9 @@ operations:
       attribute-set: item
       event:
         attributes: [ id ]
+    - name: counters
+      doc: A list of flat items.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ counter ]

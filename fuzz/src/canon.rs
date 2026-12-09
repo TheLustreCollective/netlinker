@@ -4,8 +4,8 @@
 //! `b` and hex, a nest as `{...}`, each item of a list as its own field.
 
 use crate::stock::{
-    Bin, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, Routes, Shelf, State, States,
-    Texts, Varied, Widths, Wire,
+    Bin, Counter, Counters, Flags, Get, Lists, Optionals, Orders, Owner, Owners, Route, Routes,
+    Shelf, State, States, Texts, Varied, Widths, Wire,
 };
 use std::fmt::Write;
 
@@ -139,4 +139,6 @@ records! {
     Shelf { row, slot, bin }
     Lists<'_> { tag, label, shelf }
     Get<'_> { id, name, tag }
+    Counter<'_> { name, unit, count, limit, mark }
+    Counters<'_> { counter }
 }

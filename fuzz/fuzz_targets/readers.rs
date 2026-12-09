@@ -19,7 +19,7 @@ const READERS: &[fn(&[u8])] = readers![
     relay::Get, relay::Via, relay::Wire, relay::Radio, nlctrl::Getfamily,
     stock::Widths, stock::Varied, stock::States, stock::Flags, stock::Texts,
     stock::Orders, stock::Owners, stock::Optionals, stock::Routes, stock::Lists,
-    stock::Get, stock::Shelf, stock::Owner, ();
+    stock::Get, stock::Counters, stock::Shelf, stock::Owner, stock::Counter, ();
     |x| _ = relay::Get::decode(x).and_then(|x| relay::ViaOneOf::try_from(x.via)),
     |x| _ = stock::Route::decode(x).and_then(stock::RouteOneOf::try_from)
 ];

@@ -168,16 +168,24 @@ static int shelf(struct text *o, const struct stock_nl_shelf *x)
 	return 0;
 }
 
+static int counter(struct text *o, const struct stock_nl_counter *x)
+{
+	S(name) U(unit) U(count) U(limit) B(mark)
+
+	return 0;
+}
+
 NEST(owner)
 NEST(route)
 NEST(shelf)
+NEST(counter)
 
 static int item(struct text *o, const struct stock_nl_item *x)
 {
 	U(small) U(half) U(id) U(size) I(delta) I(shift) I(offset) I(balance) U(count) I(change)
 	U(state) F(live) S(name) B(blob) U(port) U(addr) N(owner, owner) S(note) U(weight)
 	B(extra) N(parent, owner) N(route, route) LU(item, tag) LS(item, label)
-	LN(item, shelf, shelf)
+	LN(item, shelf, shelf) LN(item, counter, counter)
 
 	return 0;
 }
