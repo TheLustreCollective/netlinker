@@ -124,7 +124,7 @@ pub enum Written {
     /// The attribute bytes, and what `_size` said before the put.
     Bytes { size: usize, bytes: Vec<u8> },
     /// `_size` was over [`LIMIT`], so the C client refuses the request.
-    TooLarge,
+    TooLarge { size: usize },
     /// The put failed though the size fit.
     Failed,
 }
@@ -198,7 +198,7 @@ pub fn reader_put(x: &Reader<'_>) -> Option<Written> {
     let put = unsafe { fuzz_reader_put(&request, out.as_mut_ptr(), out.len()) };
 
     Some(match put.len {
-        -2 => Written::TooLarge,
+        -2 => Written::TooLarge { size: put.size },
         -1 => Written::Failed,
         n => {
             out.truncate(usize::try_from(n).expect("a length"));

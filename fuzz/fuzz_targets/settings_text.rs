@@ -1,5 +1,6 @@
 //! Holds: for any settings text next to a spec of the repo, the Rust generator
-//! and each C generator give code or a typed error, and never panic.
+//! and each C generator give code or a typed error with a message, and never
+//! panic.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
@@ -8,6 +9,7 @@ use netlinker_build::{
     spec::Strict,
 };
 use netlinker_c::{Output, Source, configure_with};
+use netlinker_fuzz::told;
 use std::{fs, path::PathBuf, sync::LazyLock};
 
 const SPECS: [(&str, &str); 4] = [
@@ -54,7 +56,7 @@ fuzz_target!(|text: &str| {
 
     fs::write(&path, text).expect("the settings text");
 
-    let Ok(file) = File::read(&path) else {
+    let Some(file) = told(File::read(&path)) else {
         return;
     };
 
@@ -65,15 +67,15 @@ fuzz_target!(|text: &str| {
         return;
     };
 
-    if let Ok(x) = from_settings(&path) {
-        _ = x.out_dir(DIR.as_path()).compile::<Strict>();
+    if let Some(x) = told(from_settings(&path)) {
+        told(x.out_dir(DIR.as_path()).compile::<Strict>());
     }
 
-    if let Ok(source) = Source::parse("fuzz.yaml", spec) {
+    if let Some(source) = told(Source::parse("fuzz.yaml", spec)) {
         let c = configure_with(&file.records, &file.c);
 
         for x in OUTPUTS {
-            _ = c.generate(&source, x);
+            told(c.generate(&source, x));
         }
     }
 });
