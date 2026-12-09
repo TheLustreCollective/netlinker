@@ -69,6 +69,11 @@ runs the benchmark's `counts` subcommand in two builds (with and without the
 `replay` feature) because enabling `replay` changes the `Error` enum layout and
 affects the numbers for the non-replay paths.
 
+Coverage-guided fuzz targets for the readers, the writers and the generators
+live in [`fuzz/`](fuzz/README.md);
+[`.github/workflows/fuzz.yml`](.github/workflows/fuzz.yml) runs them on each PR
+and each night.
+
 We also run `slopguard scan --no-ai .` (configured in
 [`slopguard.toml`](slopguard.toml)) as an advisory check in CI.
 

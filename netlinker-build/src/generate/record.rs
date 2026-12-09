@@ -6,7 +6,7 @@ use crate::{
         encode::encode,
         record::one_of::OneOf,
         rules::{Rules, Side},
-        shape::{Field, Kind, shape, unsupported},
+        shape::{Ending, Field, Kind, shape, unsupported},
     },
     resolve::{Resolved, Set},
     spec::{AttrType, Extension},
@@ -247,7 +247,7 @@ impl<'r> Records<'r> {
 
     pub(crate) fn borrows(&self, fields: &[Field]) -> bool {
         fields.iter().any(|x| match &x.kind {
-            Kind::Str | Kind::Bytes => true,
+            Kind::Str(_) | Kind::Bytes => true,
             Kind::Nest { record, .. } => self.borrows_record(record),
             Kind::Scalar { .. } | Kind::Flag => false,
         })
@@ -282,7 +282,7 @@ impl<'r> Records<'r> {
                 target: Some(ty), ..
             } => ty.clone(),
             Kind::Scalar { wire, .. } => quote!(#wire),
-            Kind::Str => quote!(&'a str),
+            Kind::Str(_) => quote!(&'a str),
             Kind::Bytes => quote!(&'a [u8]),
             Kind::Flag => quote!(bool),
             Kind::Nest { record, .. } => {
@@ -372,7 +372,8 @@ fn arm(x: &Field) -> TokenStream {
             };
         }
         Kind::Bytes => return quote!(#number => #ident.set(attr.bytes())?,),
-        Kind::Str => quote!(attr.str()),
+        Kind::Str(Ending::Nul) => quote!(attr.str()),
+        Kind::Str(Ending::NulOrNothing) => quote!(attr.str_unterminated_ok()),
         Kind::Flag => quote!(attr.flag()),
         Kind::Scalar {
             reader,

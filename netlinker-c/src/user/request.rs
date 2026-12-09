@@ -23,6 +23,8 @@ struct Nest {
 
 enum Put {
     Fixed,
+    Uint,
+    Sint,
     Be16,
     Be32,
     Flag,
@@ -46,18 +48,11 @@ impl Field {
     fn new(x: &Family<'_>, place: Place, attribute: Box<Attribute>) -> Result<Self, Error> {
         let put = match (attribute.nla(), &attribute.nested) {
             (
-                Nla::U8
-                | Nla::U16
-                | Nla::U32
-                | Nla::U64
-                | Nla::S8
-                | Nla::S16
-                | Nla::S32
-                | Nla::S64
-                | Nla::Uint
-                | Nla::Sint,
+                Nla::U8 | Nla::U16 | Nla::U32 | Nla::U64 | Nla::S8 | Nla::S16 | Nla::S32 | Nla::S64,
                 _,
             ) => Put::Fixed,
+            (Nla::Uint, _) => Put::Uint,
+            (Nla::Sint, _) => Put::Sint,
             (Nla::Be16, _) => Put::Be16,
             (Nla::Be32, _) => Put::Be32,
             (Nla::Flag, _) => Put::Flag,
@@ -102,6 +97,14 @@ impl Field {
         match &self.put {
             Put::Fixed => (
                 quote!(netlinker_put(m, $constant, &$v, sizeof($v))),
+                quote!(sizeof($v)),
+            ),
+            Put::Uint => (
+                quote!(netlinker_put_uint(m, $constant, $v)),
+                quote!(sizeof($v)),
+            ),
+            Put::Sint => (
+                quote!(netlinker_put_sint(m, $constant, $v)),
                 quote!(sizeof($v)),
             ),
             Put::Be16 => (

@@ -48,6 +48,7 @@ no attribute:
 a wrong length: EPROTO
 an unknown attribute: EPROTO
 a string with no NUL: EPROTO
+a string with a NUL inside: EPROTO
 a string longer than its max-len: EPROTO
 a value below its min: EPROTO
 a mask bit out of the flags: EPROTO

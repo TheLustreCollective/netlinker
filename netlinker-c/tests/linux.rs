@@ -206,6 +206,10 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ("an unknown attribute", reply(&[attribute(99, &[])])),
         ("a string with no NUL", reply(&[attribute(15, b"eth0")])),
         (
+            "a string with a NUL inside",
+            reply(&[attribute(15, b"et\0h0\0")]),
+        ),
+        (
             "a string longer than its max-len",
             reply(&[attribute(15, b"a name of sixteen\0")]),
         ),
@@ -509,5 +513,21 @@ fn a_length_or_a_count_that_would_wrap_is_emsgsize() {
         request("wrap"),
         "length: size above the bound: 1, do: -90, error: 0, sent: -1\n\
          count: size above the bound: 1, do: -90, error: 0, sent: -1\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_uint_or_sint_that_fits_32_bits_is_put_in_4_bytes() {
+    let output = run(
+        "widths",
+        &[("reader", include_str!("reader.yaml"))],
+        &[("main.c", include_str!("drivers/widths.c").to_owned())],
+        &[],
+    );
+
+    assert_eq!(
+        output,
+        "uint 4294967295: 4\nuint 4294967296: 8\nsint -2147483648: 4\nsint -2147483649: 8\n"
     );
 }

@@ -523,7 +523,7 @@ static inline int netlinker_string(const struct nlattr *a, const char **out)
 	const char *text = nla_data(a);
 	int len = nla_len(a);
 
-	if (len < 1 || text[len - 1] != '\0')
+	if (len < 1 || text[len - 1] != '\0' || memchr(text, '\0', (size_t)len - 1))
 		return -EPROTO;
 
 	*out = text;
@@ -630,6 +630,26 @@ static inline int netlinker_put_be32(struct nl_msg *m, int type, uint32_t x)
 	b[3] = (unsigned char)x;
 
 	return netlinker_put(m, type, b, sizeof(b));
+}
+
+static inline int netlinker_put_uint(struct nl_msg *m, int type, uint64_t x)
+{
+	uint32_t small = (uint32_t)x;
+
+	if (x > UINT32_MAX)
+		return netlinker_put(m, type, &x, sizeof(x));
+
+	return netlinker_put(m, type, &small, sizeof(small));
+}
+
+static inline int netlinker_put_sint(struct nl_msg *m, int type, int64_t x)
+{
+	int32_t small = (int32_t)x;
+
+	if (x < INT32_MIN || x > INT32_MAX)
+		return netlinker_put(m, type, &x, sizeof(x));
+
+	return netlinker_put(m, type, &small, sizeof(small));
 }
 
 static inline struct nlattr *netlinker_nest(struct nl_msg *m, int type)

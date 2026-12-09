@@ -29,7 +29,7 @@ fn put(set: &str, x: &Field, v: &TokenStream) -> TokenStream {
 
             quote!(#call #fault)
         }
-        Kind::Str => quote!(::netlinker::put_str(buf, #n, #v) #fault),
+        Kind::Str(_) => quote!(::netlinker::put_str(buf, #n, #v) #fault),
         Kind::Bytes => quote!(::netlinker::put(buf, #n, #v) #fault),
         Kind::Flag => quote! {
             if #v {

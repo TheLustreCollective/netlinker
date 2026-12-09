@@ -430,6 +430,14 @@ operations:
         assert!(x.is_ok());
     }
 
+    #[test_case("{ name: on, type: string }", "attr.str()" ; "a string")]
+    #[test_case("{ name: on, type: string, checks: { unterminated-ok: true } }", "attr.str_unterminated_ok()" ; "a string with unterminated ok")]
+    fn the_reader_of_a_string_follows_its_unterminated_ok_check(to: &str, reader: &str) {
+        let x = generate("{ name: on, type: flag }", to, &["get"]).unwrap();
+
+        assert!(x.contains(&format!("on.put({reader})")), "{x}");
+    }
+
     #[test]
     fn a_pad_attribute_has_no_field() {
         let x = generate(

@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: MIT
+name: stock
+doc: A family that the reply writer tests use.
+protocol: genetlink
+definitions:
+  - { name: state, type: enum, entries: [ idle, busy, gone ] }
+attribute-sets:
+  - name: item
+    doc: The attributes of an item.
+    attributes:
+      - { name: pad, type: pad }
+      - { name: small, type: u8 }
+      - { name: half, type: u16 }
+      - { name: id, type: u32 }
+      - { name: size, type: u64 }
+      - { name: delta, type: s8 }
+      - { name: shift, type: s16 }
+      - { name: offset, type: s32 }
+      - { name: balance, type: s64 }
+      - { name: count, type: uint }
+      - { name: change, type: sint }
+      - { name: state, type: u8, enum: state }
+      - { name: live, type: flag }
+      - { name: name, type: string }
+      - { name: blob, type: binary }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: owner, type: nest, nested-attributes: owner }
+      - { name: note, type: string }
+      - { name: weight, type: u32 }
+      - { name: extra, type: binary }
+      - { name: parent, type: nest, nested-attributes: owner }
+      - { name: route, type: nest, nested-attributes: route }
+      - { name: tag, type: u32, multi-attr: true }
+      - { name: label, type: string, multi-attr: true }
+      - { name: shelf, type: nest, nested-attributes: shelf, multi-attr: true }
+      - { name: counter, type: nest, nested-attributes: counter, multi-attr: true }
+  - name: owner
+    attributes:
+      - { name: uid, type: u32 }
+      - { name: alias, type: string }
+  - name: route
+    attributes:
+      - { name: wire, type: nest, nested-attributes: wire }
+      - { name: hops, type: u8 }
+  - name: wire
+    attributes:
+      - { name: port, type: u16 }
+  - name: shelf
+    attributes:
+      - { name: row, type: u16 }
+      - { name: slot, type: u32, multi-attr: true }
+      - { name: bin, type: nest, nested-attributes: bin, multi-attr: true }
+  - name: bin
+    attributes:
+      - { name: id, type: u32 }
+  - name: counter
+    attributes:
+      - { name: pad, type: pad }
+      - { name: name, type: string }
+      - { name: unit, type: u8 }
+      - { name: count, type: u64 }
+      - { name: limit, type: u32 }
+      - { name: mark, type: binary }
+operations:
+  list:
+    - name: widths
+      doc: Each fixed width.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ small, half, id, size, delta, shift, offset, balance ]
+    - name: varied
+      doc: The variable widths.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ count, change ]
+    - name: states
+      doc: An enum.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ state ]
+    - name: flags
+      doc: A flag.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ id, live ]
+    - name: texts
+      doc: A string and a binary.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ name, blob ]
+    - name: orders
+      doc: The big-endian values.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ port, addr ]
+    - name: owners
+      doc: A nest.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ id, owner ]
+    - name: optionals
+      doc: An optional of each kind.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ weight, note, extra, parent ]
+    - name: routes
+      doc: A choice of one.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ route ]
+    - name: lists
+      doc: A list of each kind.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ tag, label, shelf ]
+    - name: get
+      doc: Get an item, or dump each item.
+      attribute-set: item
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id, name, tag ]
+      dump:
+        reply:
+          attributes: [ id, name, tag ]
+    - name: begin
+      doc: Opens a dump.
+      event: {}
+    - name: notice
+      doc: Tells an item.
+      attribute-set: item
+      event:
+        attributes: [ id ]
+    - name: counters
+      doc: A list of flat items.
+      attribute-set: item
+      dump:
+        reply:
+          attributes: [ counter ]

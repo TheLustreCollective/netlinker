@@ -1,0 +1,42 @@
+name: thermostat
+doc: A home thermostat with one or more heating zones, written for the netlinker example.
+version: 1
+definitions:
+  - name: mode
+    type: enum
+    value-start: 1
+    entries: [standby, heat, cool, auto]
+attribute-sets:
+  - name: zone
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: id, type: u32 }
+      - { name: name, type: string }
+      - { name: mode, type: u8, enum: mode }
+      - { name: target, type: u32, doc: The target temperature in tenths of a degree Celsius. }
+      - { name: sensor, type: nest, nested-attributes: reading }
+      - { name: alert, type: string, multi-attr: true }
+  - name: reading
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: temperature, type: s32, doc: Tenths of a degree Celsius. }
+      - { name: humidity, type: u8, doc: Relative humidity in percent. }
+operations:
+  list:
+    - name: zone-get
+      doc: Get one zone, or dump all zones.
+      attribute-set: zone
+      do:
+        request:
+          attributes: [id]
+        reply:
+          attributes: [id, name, mode, target, sensor, alert]
+      dump:
+        reply:
+          attributes: [id, name, mode, target, sensor, alert]
+    - name: zone-set
+      doc: Change the mode or the target of one zone.
+      attribute-set: zone
+      do:
+        request:
+          attributes: [id, mode, target]

@@ -7,5 +7,5 @@ disable = [
 ]
 
 [scan]
-# The sample family, its generated code, and the benchmarks do not ship.
-test_paths = ["**/netlinker-bench/**", "**/netlinker-fixtures/**"]
+# The sample family, its generated code, the benchmarks, and the fuzz harness do not ship.
+test_paths = ["**/netlinker-bench/**", "**/netlinker-fixtures/**", "**/fuzz/**"]

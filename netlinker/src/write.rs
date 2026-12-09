@@ -29,6 +29,10 @@ pub fn put(buf: &mut Vec<u8>, kind: u16, payload: &[u8]) -> Result<(), Fault> {
 }
 
 pub fn put_str(buf: &mut Vec<u8>, kind: u16, x: &str) -> Result<(), Fault> {
+    if let Some(at) = x.bytes().position(|x| x == 0) {
+        return Err(Fault::Nul { at });
+    }
+
     buf.extend_from_slice(&header(x.len() + ATTR_HEADER + 1, kind)?);
     buf.extend_from_slice(x.as_bytes());
     buf.push(0);
@@ -101,6 +105,13 @@ mod tests {
         put_str(&mut buf, 1, "abcd").unwrap();
 
         assert_eq!(buf, [9, 0, 1, 0, b'a', b'b', b'c', b'd', 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn put_str_refuses_a_zero_byte_inside_the_string() {
+        let mut buf = vec![];
+
+        assert_eq!(put_str(&mut buf, 1, "ab\0c"), Err(Fault::Nul { at: 2 }));
     }
 
     #[test]

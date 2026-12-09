@@ -16,13 +16,20 @@ pub(crate) enum Kind {
         wire: Ident,
         target: Option<TokenStream>,
     },
-    Str,
+    Str(Ending),
     Bytes,
     Flag,
     Nest {
         set: String,
         record: Ident,
     },
+}
+
+/// What a string attribute holds at its end: its zero byte, or, with
+/// `checks: { unterminated-ok: true }`, its zero byte or nothing.
+pub(crate) enum Ending {
+    Nul,
+    NulOrNothing,
 }
 
 pub(crate) struct Field {
@@ -69,6 +76,16 @@ fn scalar(r#type: AttrType, big: bool) -> Option<(&'static str, &'static str)> {
     })
 }
 
+fn ending<X: Extension>(x: &Attr<'_, X>) -> Ending {
+    match x
+        .property(|x| x.checks.as_ref())
+        .and_then(|x| x.unterminated_ok)
+    {
+        Some(true) => Ending::NulOrNothing,
+        Some(false) | None => Ending::Nul,
+    }
+}
+
 fn wire_kind<X: Extension>(
     rules: &Rules,
     x: &Attr<'_, X>,
@@ -95,7 +112,7 @@ fn wire_kind<X: Extension>(
         AttrType::IndexedArray => return Err(fail("indexed-array")),
         AttrType::NestTypeValue => return Err(fail("nest-type-value")),
         AttrType::Flag => Kind::Flag,
-        AttrType::String => Kind::Str,
+        AttrType::String => Kind::Str(ending(x)),
         AttrType::Binary => Kind::Bytes,
         AttrType::Nest => {
             let set = x
