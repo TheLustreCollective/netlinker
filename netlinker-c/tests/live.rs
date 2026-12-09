@@ -25,6 +25,7 @@ const EINVAL: i32 = 22;
 const ERANGE: i32 = 34;
 const CLOSED_DUMPS: usize = 200;
 const CALLERS: usize = 8;
+const TAGS: u32 = 1000;
 const SETTINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
@@ -200,12 +201,16 @@ async fn walks(render: fn(&Walk) -> String) -> Result<String, Error> {
     Ok(text)
 }
 
-async fn counted() -> Result<(String, usize), Error> {
+async fn counting() -> Client<Counted> {
     let socket = Client::connect_with(SocketOptions::default().receive_buffer(RECEIVE_BUFFER))
         .expect("a generic netlink socket")
         .into_transport();
 
-    let mut genl = loaded(Client::new(Counted { socket, reads: 0 })).await;
+    loaded(Client::new(Counted { socket, reads: 0 })).await
+}
+
+async fn counted() -> Result<(String, usize), Error> {
+    let mut genl = counting().await;
     let before = genl.transport().reads;
     let mut client = TallyClient::new(&mut genl);
     let mut xs = client.count_dump().await?;
@@ -216,6 +221,33 @@ async fn counted() -> Result<(String, usize), Error> {
     }
 
     Ok((ids(&seen), genl.transport().reads - before))
+}
+
+async fn tagged() -> Result<String, Error> {
+    let mut genl = counting().await;
+    let before = genl.transport().reads;
+    let mut client = TallyClient::new(&mut genl);
+
+    let request = GetDumpRequest {
+        mode: None,
+        tag: (1..=TAGS).collect(),
+    };
+
+    let mut xs = client.get_dump(&request).await?;
+    let mut seen = vec![];
+
+    while let Some(x) = xs.next().await? {
+        seen.push(x.tag);
+    }
+
+    let reads = genl.transport().reads - before;
+
+    Ok(format!(
+        "{} records, one tag each, in order: {}\nseveral reads: {}\n",
+        seen.len(),
+        seen.into_iter().eq((1..=TAGS).map(|x| vec![x])),
+        reads > 2
+    ))
 }
 
 async fn first_count() -> Result<Option<u32>, Error> {
@@ -244,10 +276,17 @@ fn caller() -> String {
 async fn rust(case: Case) -> Result<String, Error> {
     match case {
         Case::One => get(&one(1)).await,
-        Case::Each => tallies(&GetDumpRequest { mode: None }).await,
+        Case::Each => {
+            tallies(&GetDumpRequest {
+                mode: None,
+                tag: vec![],
+            })
+            .await
+        }
         Case::Busy => {
             tallies(&GetDumpRequest {
                 mode: Some(Mode::Busy),
+                tag: vec![],
             })
             .await
         }
@@ -456,6 +495,16 @@ async fn a_dump_larger_than_a_message_resumes_over_several_reads() {
     // One read can hold only the end of the dump, so a dump that resumed takes more than two.
     assert_snapshot!(format!("{records}several reads: {}", reads > 2), @r"
     2000 records, in order: true
+    several reads: true
+    ");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_driven_by_a_request_list_resumes_its_cursor_over_several_reads() {
+    // One read can hold only the end of the dump, so more than two mean that it resumed from its cursor.
+    assert_snapshot!(tagged().await.expect("a reply for each tag"), @r"
+    1000 records, one tag each, in order: true
     several reads: true
     ");
 }

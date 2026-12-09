@@ -398,6 +398,7 @@ impl ::netlinker::Do for GetDoRequest {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GetDumpRequest {
     pub mode: ::core::option::Option<Mode>,
+    pub tag: ::std::vec::Vec<u32>,
 }
 impl ::netlinker::Encode for GetDumpRequest {
     fn encode(
@@ -407,6 +408,10 @@ impl ::netlinker::Encode for GetDumpRequest {
         if let ::core::option::Option::Some(x) = self.mode {
             ::netlinker::put(buf, 7, &u8::from(x).to_ne_bytes())
                 .map_err(|e| e.at("tally", "mode"))?;
+        }
+        for x in self.tag.iter().copied() {
+            ::netlinker::put(buf, 8, &x.to_ne_bytes())
+                .map_err(|e| e.at("tally", "tag"))?;
         }
         ::core::result::Result::Ok(())
     }

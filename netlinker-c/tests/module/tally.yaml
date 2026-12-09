@@ -58,7 +58,7 @@ operations:
       dump:
         pre: tally-filter
         request:
-          attributes: [ mode ]
+          attributes: [ mode, tag ]
         reply:
           attributes: [ id, name, mode, limit, note, peer, via, tag ]
     - name: reset

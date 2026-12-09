@@ -132,6 +132,13 @@ static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
 	return tally_nl_get_do_reply(info, &x);
 }
 
+static struct tally_nl_cursor *tally_dump_tags(struct netlink_callback *cb)
+{
+	BUILD_BUG_ON(sizeof(struct tally_nl_cursor) > sizeof(cb->args) - 3 * sizeof(cb->args[0]));
+
+	return (struct tally_nl_cursor *)&cb->args[3];
+}
+
 static int tally_filter(struct netlink_callback *cb)
 {
 	struct tally_nl_get_dump_req req;
@@ -143,8 +150,39 @@ static int tally_filter(struct netlink_callback *cb)
 		return err;
 
 	cb->args[1] = req.mode;
+	cb->args[2] = req.present.tag;
+	*tally_dump_tags(cb) = req.tag;
 
 	return 0;
+}
+
+static int tally_tag_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	struct tally_nl_cursor *tags = tally_dump_tags(cb);
+	struct tally_nl_cursor next = *tags;
+	struct tally one = tallies[0];
+	struct tally_list list;
+	struct tally_nl_get_attrs x;
+	u32 tag;
+	int err;
+
+	while (tally_nl_get_dump_req_tag_next(&next, &tag)) {
+		one.tags = (struct tally_list){ .tags = &tag, .len = 1 };
+
+		tally_fill(&one, &list, &x);
+
+		err = tally_nl_get_dump_reply(skb, cb, &x);
+
+		if (err == -EMSGSIZE && skb->len)
+			break;
+
+		if (err < 0)
+			return err;
+
+		*tags = next;
+	}
+
+	return skb->len;
 }
 
 static int tally_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
@@ -154,6 +192,9 @@ static int tally_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	struct tally_nl_get_attrs x;
 	size_t i;
 	int err;
+
+	if (cb->args[2])
+		return tally_tag_dumpit(skb, cb);
 
 	if (cb->args[0])
 		return 0;
