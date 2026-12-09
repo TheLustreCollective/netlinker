@@ -836,9 +836,10 @@ and on a pull request that has the label `debug-kernel` or that changes
 `tests/module` or the workflow. It boots the kernel with
 [virtme-ng](https://github.com/arighi/virtme-ng), builds the module in the VM,
 runs the live tests, unloads the module, reads a kmemleak scan into the kernel
-log, and runs `check-log.sh` and `check-count.sh`. Then, in a fresh boot,
-`canary.sh` loads `tests/module/debug/canary` four times, and each time one
-checker must fire and make `check-log.sh` fail. Without that step, a clean log could also come
+log, and runs `check-log.sh` and `check-count.sh`. It also fails when lockdep
+turned itself off during the run. Then, in a fresh boot, `canary.sh` loads
+`tests/module/debug/canary` four times, and each time one checker must fire
+and make `check-log.sh` fail. Without that step, a clean log could also come
 from a checker that is off.
 
 To run it by hand on Linux, you need the kernel build packages, QEMU,

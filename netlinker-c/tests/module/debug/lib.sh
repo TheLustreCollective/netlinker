@@ -27,15 +27,23 @@ forget_leaks() {
 	echo clear > "$kmemleak"
 }
 
-# kmemleak reports an object only when it is older than one second.
+# kmemleak reports an object only when it is older than five seconds.
 report_leaks() {
 	local line
 
-	sleep 2
+	sleep 6
 	echo scan > "$kmemleak"
 	echo scan > "$kmemleak"
 
 	while IFS= read -r line; do
 		printf 'kmemleak: %s\n' "$line" > /dev/kmsg
 	done < "$kmemleak"
+}
+
+lock_checker_on() {
+	grep -Eq '^ *debug_locks: +1$' /proc/lockdep_stats && return
+
+	echo "lockdep is off: $(grep debug_locks /proc/lockdep_stats)"
+
+	return 1
 }

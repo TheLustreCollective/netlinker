@@ -13,8 +13,9 @@ log=$3
 here=$(cd "$(dirname "$0")" && pwd)
 failed=0
 
-# Lockdep turns itself off after its first report, so it comes last.
-faults=(leak kasan sleep lockdep)
+# Lockdep turns itself off after its own first report and after a KASAN or
+# slab report, so it comes first and KASAN comes last.
+faults=(lockdep leak sleep kasan)
 
 declare -A fires=(
 	[leak]='unreferenced object'
@@ -32,6 +33,10 @@ trap 'dmesg > "$log"' EXIT
 fire() {
 	local marker
 	local found
+
+	if [ "$1" = lockdep ]; then
+		lock_checker_on || return
+	fi
 
 	marker="netlinker canary $1 $(date +%s%N)"
 	mark "$marker"

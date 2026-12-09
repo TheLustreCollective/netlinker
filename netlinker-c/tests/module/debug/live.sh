@@ -43,6 +43,7 @@ phase "live tests" env INSTA_WORKSPACE_ROOT="$workspace" CI=true cargo-nextest n
 phase rmmod rmmod tally
 phase "kmemleak scan" report_leaks
 phase "log check" "$here/../check-log.sh" "$marker" || status=1
+phase "lock checker" lock_checker_on || status=1
 phase "test count" "$here/../check-count.sh" "$module/live-list.json" "$module/live-run.txt" || status=1
 
 exit "$status"
