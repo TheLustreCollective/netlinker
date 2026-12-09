@@ -4,6 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - .github/packages/**
       - .github/workflows/packages.yml
       - Cargo.lock
       - Cargo.toml
@@ -86,6 +87,30 @@ jobs:
           name: reference-${{ matrix.arch }}
           path: reference/
           if-no-files-found: error
+  upload-plan:
+    name: Upload plan
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reference-x86_64
+          path: reference
+      - run: |
+          diff --unified \
+            <(sed "s/@VERSION@/$(cat reference/version)/g" .github/packages/upload.expected) \
+            <(DRY_RUN=1 .github/packages/upload.sh dist)
   install:
     name: Install (${{ matrix.arch }}, ${{ matrix.distro.name }})
     needs: build

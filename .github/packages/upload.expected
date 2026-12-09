@@ -1,0 +1,10 @@
+PUT https://downloads.lustre.software/rpm/netlinker-rocky-9/netlinker-c-@VERSION@-1.aarch64.rpm netlinker-c-@VERSION@-1.aarch64.rpm
+PUT https://downloads.lustre.software/rpm/netlinker-rocky-9/netlinker-c-@VERSION@-1.x86_64.rpm netlinker-c-@VERSION@-1.x86_64.rpm
+PUT https://downloads.lustre.software/rpm/netlinker-rocky-10/netlinker-c-@VERSION@-1.aarch64.rpm netlinker-c-@VERSION@-1.aarch64.rpm
+PUT https://downloads.lustre.software/rpm/netlinker-rocky-10/netlinker-c-@VERSION@-1.x86_64.rpm netlinker-c-@VERSION@-1.x86_64.rpm
+PUT https://downloads.lustre.software/deb/netlinker-ubuntu-24/netlinker-c_@VERSION@-1_amd64.deb?distribution=noble&component=main netlinker-c_@VERSION@-1_amd64.deb
+PUT https://downloads.lustre.software/deb/netlinker-ubuntu-24/netlinker-c_@VERSION@-1_arm64.deb?distribution=noble&component=main netlinker-c_@VERSION@-1_arm64.deb
+PUT https://downloads.lustre.software/deb/netlinker-ubuntu-26/netlinker-c_@VERSION@-1_amd64.deb?distribution=resolute&component=main netlinker-c_@VERSION@-1_amd64.deb
+PUT https://downloads.lustre.software/deb/netlinker-ubuntu-26/netlinker-c_@VERSION@-1_arm64.deb?distribution=resolute&component=main netlinker-c_@VERSION@-1_arm64.deb
+PUT https://downloads.lustre.software/deb/netlinker-debian-13/netlinker-c_@VERSION@-1_amd64.deb?distribution=trixie&component=main netlinker-c_@VERSION@-1_amd64.deb
+PUT https://downloads.lustre.software/deb/netlinker-debian-13/netlinker-c_@VERSION@-1_arm64.deb?distribution=trixie&component=main netlinker-c_@VERSION@-1_arm64.deb

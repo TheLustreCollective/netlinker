@@ -93,3 +93,12 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY"
+  upload:
+    name: Upload packages
+    needs: [release, attach]
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/upload.yml
+    with:
+      tag: ${{ needs.release.outputs.netlinker-tag }}
