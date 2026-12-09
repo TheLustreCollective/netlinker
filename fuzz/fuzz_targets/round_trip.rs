@@ -6,7 +6,7 @@
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use netlinker::{Decode, Encode, Error};
+use netlinker::{Decode, Encode};
 use netlinker_fuzz::{reader, stock};
 
 macro_rules! records {
@@ -22,10 +22,7 @@ macro_rules! records {
                     let mut bytes = vec![];
 
                     if x.encode(&mut bytes).is_ok() {
-                        match <$p>::decode(&bytes) {
-                            Err(Error::Nul { .. }) => {}
-                            y => assert_eq!(y.as_ref(), Ok(x)),
-                        }
+                        assert_eq!(<$p>::decode(&bytes).as_ref(), Ok(x));
                     }
                 })*
             }
