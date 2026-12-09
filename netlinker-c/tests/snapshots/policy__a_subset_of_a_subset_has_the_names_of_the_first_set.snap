@@ -7,6 +7,7 @@ expression: x
 #ifndef _TINY_NL_POLICY_H
 #define _TINY_NL_POLICY_H
 
+#include <net/genetlink.h>
 #include <net/netlink.h>
 
 #include <linux/tiny.h>
@@ -15,5 +16,32 @@ expression: x
 static const struct nla_policy tiny_get_nl_policy[TINY_A_MAX + 1] = {
 	[TINY_A_ID] = { .type = NLA_U32, },
 };
+
+struct tiny_nl_get_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int tiny_nl_get_req_parse(const struct nlmsghdr *nlh, struct tiny_nl_get_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[TINY_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, TINY_A_MAX, tiny_get_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[TINY_A_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[TINY_A_ID]);
+	}
+
+	return 0;
+}
 
 #endif /* _TINY_NL_POLICY_H */

@@ -409,6 +409,11 @@ impl family::Header for Header<'_> {
             $(if let Some((reply, _)) = &self.reply => #include <$reply>)
         };
 
+        self.policies.tags(match &self.reply {
+            Some(_) => reply::tags(self.family)?,
+            None => vec![],
+        })?;
+
         let headers = (!self.headers.is_empty()).then(|| {
             quote! {
                 $(for header in &self.headers join ($['\r']) => #include <$header>)
@@ -461,6 +466,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let headers = headers(x)?;
     let entries = entries(x, &guards)?;
     let policies = policies(x)?;
+
     let family = lower(&spec.name);
 
     let guard = Family::guard(Place::FamilyGuard, format!("{}_NL_FAMILY_H", x.upper()))?;

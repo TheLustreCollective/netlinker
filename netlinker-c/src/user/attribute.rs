@@ -1,9 +1,10 @@
 use crate::{
     Error,
-    family::{Family, first_present, lower, unsupported},
+    family::{Family, first_present, unsupported},
     place::Place,
-    policy::{Rule, Side, entry, nla::Nla},
-    text::{Ident, unique},
+    policy::{Rule, Side, nla::Nla},
+    read::{Attribute, Slot},
+    text::Ident,
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{
@@ -88,19 +89,6 @@ impl Nla {
     }
 }
 
-pub(super) struct Attribute {
-    pub(super) field: Ident,
-    pub(super) constant: Ident,
-    pub(super) multi: bool,
-    pub(super) nested: Option<String>,
-    rule: Rule,
-}
-
-pub(super) enum Slot {
-    Attribute(Box<Attribute>),
-    Filler(Ident),
-}
-
 fn within(
     signed: bool,
     value: &c::Tokens,
@@ -114,8 +102,10 @@ fn within(
 }
 
 impl Attribute {
-    pub(super) const fn nla(&self) -> Nla {
-        self.rule.nla()
+    pub(super) fn bad(&self, pointer: &c::Tokens, value: &c::Tokens) -> c::Tokens {
+        let read = self.nla().read(pointer, value);
+
+        quote!($read < 0$(if let Some(x) = self.check(value) => $[' ']|| !$x))
     }
 
     fn check(&self, value: &c::Tokens) -> Option<c::Tokens> {
@@ -153,78 +143,38 @@ impl Attribute {
             }
         })
     }
-
-    pub(super) fn bad(&self, pointer: &c::Tokens, value: &c::Tokens) -> c::Tokens {
-        let read = self.nla().read(pointer, value);
-
-        quote!($read < 0$(if let Some(x) = self.check(value) => $[' ']|| !$x))
-    }
-
-    pub(super) fn slot(
-        x: &Family<'_>,
-        set: &Set<'_, Strict>,
-        a: &Attr<'_, Strict>,
-        side: Side,
-    ) -> Result<Slot, Error> {
-        let place = || Place::Attribute(set.spec.name.clone(), a.spec.name.clone());
-        let constant = x.prefix(set.spec).name(place(), &a.spec.name)?;
-
-        let Some(rule) = entry(x, set, a, side)? else {
-            return Ok(Slot::Filler(constant));
-        };
-
-        let multi = a.property(|x| x.multi_attr.as_ref()) == Some(&true);
-
-        first_present(
-            &[
-                (
-                    "`sub-type` in the user header",
-                    a.property(|x| x.sub_type.as_ref()).is_some(),
-                ),
-                (
-                    "a `multi-attr` flag in the user header",
-                    multi && matches!(rule.nla(), Nla::Flag),
-                ),
-            ],
-            |construct| unsupported(place(), construct),
-        )?;
-
-        Ok(Slot::Attribute(Box::new(Self {
-            field: Ident::new(place(), lower(&a.spec.name))?,
-            constant,
-            multi,
-            nested: a
-                .property(|x| x.nested_attributes.as_ref())
-                .map(|x| lower(x)),
-            rule,
-        })))
-    }
 }
 
-const PRESENT: &str = "present";
+pub(super) fn slot(
+    x: &Family<'_>,
+    set: &Set<'_, Strict>,
+    a: &Attr<'_, Strict>,
+    side: Side,
+) -> Result<Slot, Error> {
+    let slot = Attribute::slot(x, set, a, side)?;
 
-pub(super) fn presence<'a>(
-    set: &str,
-    attributes: impl Iterator<Item = &'a Attribute> + Clone,
-) -> Result<c::Tokens, Error> {
-    unique(
-        [Ident::new(
-            Place::Presence(set.to_owned()),
-            PRESENT.to_owned(),
-        )?]
-        .into_iter()
-        .chain(attributes.clone().map(|a| a.field.clone())),
+    let Slot::Attribute(attribute) = &slot else {
+        return Ok(slot);
+    };
+
+    first_present(
+        &[
+            (
+                "`sub-type` in the user header",
+                a.property(|x| x.sub_type.as_ref()).is_some(),
+            ),
+            (
+                "a `multi-attr` flag in the user header",
+                attribute.multi && matches!(attribute.nla(), Nla::Flag),
+            ),
+        ],
+        |construct| {
+            unsupported(
+                Place::Attribute(set.spec.name.clone(), a.spec.name.clone()),
+                construct,
+            )
+        },
     )?;
 
-    Ok(quote! {
-        struct {
-            $(for a in attributes join ($['\r']) => unsigned int $(&a.field) : 1;)
-        } $PRESENT;
-    })
-}
-
-impl Attribute {
-    pub(super) fn present(&self, owner: &str) -> c::Tokens {
-        quote!($owner->$PRESENT.$(&self.field))
-    }
+    Ok(slot)
 }

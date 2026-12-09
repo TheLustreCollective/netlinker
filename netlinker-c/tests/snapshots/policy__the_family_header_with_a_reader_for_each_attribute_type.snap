@@ -1,0 +1,494 @@
+---
+source: netlinker-c/tests/policy.rs
+expression: "intake(Output::Family)"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/intake/intake.yaml by netlinker-c. Do not edit. */
+
+#ifndef _INTAKE_NL_FAMILY_H
+#define _INTAKE_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/intake.h>
+
+static const struct nla_policy intake_home_nl_policy[INTAKE_A_HOME_MAX + 1] = {
+	[INTAKE_A_HOME_PATH] = { .type = NLA_NUL_STRING, },
+};
+
+static const struct nla_policy intake_owner_nl_policy[INTAKE_A_OWNER_MAX + 1] = {
+	[INTAKE_A_OWNER_UID] = { .type = NLA_U32, },
+	[INTAKE_A_OWNER_HOME] = NLA_POLICY_NESTED(intake_home_nl_policy),
+};
+
+static const struct nla_policy intake_shelf_nl_policy[INTAKE_A_SHELF_MAX + 1] = {
+	[INTAKE_A_SHELF_ROW] = { .type = NLA_U16, },
+	[INTAKE_A_SHELF_SLOT] = { .type = NLA_U32, },
+};
+
+/* INTAKE_CMD_PUT - do */
+static const struct nla_policy intake_put_nl_policy[INTAKE_A_ITEM_MAX + 1] = {
+	[INTAKE_A_ITEM_SMALL] = { .type = NLA_U8, },
+	[INTAKE_A_ITEM_HALF] = { .type = NLA_U16, },
+	[INTAKE_A_ITEM_ID] = { .type = NLA_U32, },
+	[INTAKE_A_ITEM_SIZE] = { .type = NLA_U64, },
+	[INTAKE_A_ITEM_DELTA] = { .type = NLA_S8, },
+	[INTAKE_A_ITEM_SHIFT] = { .type = NLA_S16, },
+	[INTAKE_A_ITEM_OFFSET] = { .type = NLA_S32, },
+	[INTAKE_A_ITEM_BALANCE] = { .type = NLA_S64, },
+	[INTAKE_A_ITEM_COUNT] = { .type = NLA_UINT, },
+	[INTAKE_A_ITEM_CHANGE] = { .type = NLA_SINT, },
+	[INTAKE_A_ITEM_PORT] = { .type = NLA_BE16, },
+	[INTAKE_A_ITEM_ADDR] = { .type = NLA_BE32, },
+	[INTAKE_A_ITEM_STATE] = NLA_POLICY_MAX(NLA_U8, INTAKE_STATE_GONE),
+	[INTAKE_A_ITEM_LIVE] = { .type = NLA_FLAG, },
+	[INTAKE_A_ITEM_NAME] = { .type = NLA_NUL_STRING, },
+	[INTAKE_A_ITEM_BLOB] = { .type = NLA_BINARY, },
+	[INTAKE_A_ITEM_OWNER] = NLA_POLICY_NESTED(intake_owner_nl_policy),
+	[INTAKE_A_ITEM_TAG] = { .type = NLA_U32, },
+	[INTAKE_A_ITEM_LABEL] = { .type = NLA_NUL_STRING, },
+	[INTAKE_A_ITEM_SHELF] = NLA_POLICY_NESTED(intake_shelf_nl_policy),
+};
+
+/* INTAKE_CMD_GET - do */
+static const struct nla_policy intake_get_do_nl_policy[INTAKE_A_ITEM_MAX + 1] = {
+	[INTAKE_A_ITEM_ID] = { .type = NLA_U32, },
+};
+
+/* INTAKE_CMD_GET - dump */
+static const struct nla_policy intake_get_dump_nl_policy[INTAKE_A_ITEM_MAX + 1] = {
+	[INTAKE_A_ITEM_STATE] = NLA_POLICY_MAX(NLA_U8, INTAKE_STATE_GONE),
+	[INTAKE_A_ITEM_TAG] = { .type = NLA_U32, },
+};
+
+struct intake_nl_bytes {
+	const void *data;
+	u16 len;
+};
+
+struct intake_nl_cursor {
+	const struct nlattr *pos;
+	int rem;
+};
+
+static inline const struct nlattr *intake_nl_cursor_next(struct intake_nl_cursor *c, int type)
+{
+	while (nla_ok(c->pos, c->rem)) {
+		const struct nlattr *a = c->pos;
+
+		c->pos = nla_next(a, &c->rem);
+
+		if (nla_type(a) == type)
+			return a;
+	}
+
+	return NULL;
+}
+
+struct intake_nl_home_req {
+	struct {
+		unsigned int path : 1;
+	} present;
+	const char *path;
+};
+
+static inline int intake_nl_home_req_parse_nest(const struct nlattr *nest, struct intake_nl_home_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_HOME_MAX + 1];
+	int err;
+
+	err = nla_parse_nested(tb, INTAKE_A_HOME_MAX, nest, intake_home_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_HOME_PATH]) {
+		x->present.path = 1;
+		x->path = nla_data(tb[INTAKE_A_HOME_PATH]);
+	}
+
+	return 0;
+}
+
+struct intake_nl_owner_req {
+	struct {
+		unsigned int uid : 1;
+		unsigned int home : 1;
+	} present;
+	u32 uid;
+	const struct nlattr *home;
+};
+
+static inline int intake_nl_owner_req_parse_nest(const struct nlattr *nest, struct intake_nl_owner_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_OWNER_MAX + 1];
+	int err;
+
+	err = nla_parse_nested(tb, INTAKE_A_OWNER_MAX, nest, intake_owner_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_OWNER_UID]) {
+		x->present.uid = 1;
+		x->uid = nla_get_u32(tb[INTAKE_A_OWNER_UID]);
+	}
+
+	if (tb[INTAKE_A_OWNER_HOME]) {
+		x->present.home = 1;
+		x->home = tb[INTAKE_A_OWNER_HOME];
+	}
+
+	return 0;
+}
+
+struct intake_nl_shelf_req {
+	struct {
+		unsigned int row : 1;
+		unsigned int slot : 1;
+	} present;
+	u16 row;
+	struct intake_nl_cursor slot;
+};
+
+static inline int intake_nl_shelf_req_parse_nest(const struct nlattr *nest, struct intake_nl_shelf_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_SHELF_MAX + 1];
+	struct intake_nl_cursor all = { nla_data(nest), nla_len(nest) };
+	int err;
+
+	err = nla_parse_nested(tb, INTAKE_A_SHELF_MAX, nest, intake_shelf_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_SHELF_ROW]) {
+		x->present.row = 1;
+		x->row = nla_get_u16(tb[INTAKE_A_SHELF_ROW]);
+	}
+
+	if (tb[INTAKE_A_SHELF_SLOT]) {
+		x->present.slot = 1;
+		x->slot = all;
+	}
+
+	return 0;
+}
+
+static inline int intake_nl_shelf_req_slot_next(struct intake_nl_cursor *c, u32 *x)
+{
+	const struct nlattr *a = intake_nl_cursor_next(c, INTAKE_A_SHELF_SLOT);
+
+	if (!a)
+		return 0;
+
+	*x = nla_get_u32(a);
+
+	return 1;
+}
+
+struct intake_nl_put_req {
+	struct {
+		unsigned int small : 1;
+		unsigned int half : 1;
+		unsigned int id : 1;
+		unsigned int size : 1;
+		unsigned int delta : 1;
+		unsigned int shift : 1;
+		unsigned int offset : 1;
+		unsigned int balance : 1;
+		unsigned int count : 1;
+		unsigned int change : 1;
+		unsigned int port : 1;
+		unsigned int addr : 1;
+		unsigned int state : 1;
+		unsigned int live : 1;
+		unsigned int name : 1;
+		unsigned int blob : 1;
+		unsigned int owner : 1;
+		unsigned int tag : 1;
+		unsigned int label : 1;
+		unsigned int shelf : 1;
+	} present;
+	u8 small;
+	u16 half;
+	u32 id;
+	u64 size;
+	s8 delta;
+	s16 shift;
+	s32 offset;
+	s64 balance;
+	u64 count;
+	s64 change;
+	u16 port;
+	u32 addr;
+	enum intake_state state;
+	const char *name;
+	struct intake_nl_bytes blob;
+	const struct nlattr *owner;
+	struct intake_nl_cursor tag;
+	struct intake_nl_cursor label;
+	struct intake_nl_cursor shelf;
+};
+
+static inline int intake_nl_put_req_parse(const struct nlmsghdr *nlh, struct intake_nl_put_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
+	struct intake_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_put_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_ITEM_SMALL]) {
+		x->present.small = 1;
+		x->small = nla_get_u8(tb[INTAKE_A_ITEM_SMALL]);
+	}
+
+	if (tb[INTAKE_A_ITEM_HALF]) {
+		x->present.half = 1;
+		x->half = nla_get_u16(tb[INTAKE_A_ITEM_HALF]);
+	}
+
+	if (tb[INTAKE_A_ITEM_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[INTAKE_A_ITEM_ID]);
+	}
+
+	if (tb[INTAKE_A_ITEM_SIZE]) {
+		x->present.size = 1;
+		x->size = nla_get_u64(tb[INTAKE_A_ITEM_SIZE]);
+	}
+
+	if (tb[INTAKE_A_ITEM_DELTA]) {
+		x->present.delta = 1;
+		x->delta = nla_get_s8(tb[INTAKE_A_ITEM_DELTA]);
+	}
+
+	if (tb[INTAKE_A_ITEM_SHIFT]) {
+		x->present.shift = 1;
+		x->shift = nla_get_s16(tb[INTAKE_A_ITEM_SHIFT]);
+	}
+
+	if (tb[INTAKE_A_ITEM_OFFSET]) {
+		x->present.offset = 1;
+		x->offset = nla_get_s32(tb[INTAKE_A_ITEM_OFFSET]);
+	}
+
+	if (tb[INTAKE_A_ITEM_BALANCE]) {
+		x->present.balance = 1;
+		x->balance = nla_get_s64(tb[INTAKE_A_ITEM_BALANCE]);
+	}
+
+	if (tb[INTAKE_A_ITEM_COUNT]) {
+		x->present.count = 1;
+		x->count = nla_get_uint(tb[INTAKE_A_ITEM_COUNT]);
+	}
+
+	if (tb[INTAKE_A_ITEM_CHANGE]) {
+		x->present.change = 1;
+		x->change = nla_get_sint(tb[INTAKE_A_ITEM_CHANGE]);
+	}
+
+	if (tb[INTAKE_A_ITEM_PORT]) {
+		x->present.port = 1;
+		x->port = be16_to_cpu(nla_get_be16(tb[INTAKE_A_ITEM_PORT]));
+	}
+
+	if (tb[INTAKE_A_ITEM_ADDR]) {
+		x->present.addr = 1;
+		x->addr = be32_to_cpu(nla_get_be32(tb[INTAKE_A_ITEM_ADDR]));
+	}
+
+	if (tb[INTAKE_A_ITEM_STATE]) {
+		x->present.state = 1;
+		x->state = nla_get_u8(tb[INTAKE_A_ITEM_STATE]);
+	}
+
+	if (tb[INTAKE_A_ITEM_LIVE]) {
+		x->present.live = 1;
+	}
+
+	if (tb[INTAKE_A_ITEM_NAME]) {
+		x->present.name = 1;
+		x->name = nla_data(tb[INTAKE_A_ITEM_NAME]);
+	}
+
+	if (tb[INTAKE_A_ITEM_BLOB]) {
+		x->present.blob = 1;
+		x->blob = (struct intake_nl_bytes){ nla_data(tb[INTAKE_A_ITEM_BLOB]), nla_len(tb[INTAKE_A_ITEM_BLOB]) };
+	}
+
+	if (tb[INTAKE_A_ITEM_OWNER]) {
+		x->present.owner = 1;
+		x->owner = tb[INTAKE_A_ITEM_OWNER];
+	}
+
+	if (tb[INTAKE_A_ITEM_TAG]) {
+		x->present.tag = 1;
+		x->tag = all;
+	}
+
+	if (tb[INTAKE_A_ITEM_LABEL]) {
+		x->present.label = 1;
+		x->label = all;
+	}
+
+	if (tb[INTAKE_A_ITEM_SHELF]) {
+		x->present.shelf = 1;
+		x->shelf = all;
+	}
+
+	return 0;
+}
+
+static inline int intake_nl_put_req_tag_next(struct intake_nl_cursor *c, u32 *x)
+{
+	const struct nlattr *a = intake_nl_cursor_next(c, INTAKE_A_ITEM_TAG);
+
+	if (!a)
+		return 0;
+
+	*x = nla_get_u32(a);
+
+	return 1;
+}
+
+static inline int intake_nl_put_req_label_next(struct intake_nl_cursor *c, const char **x)
+{
+	const struct nlattr *a = intake_nl_cursor_next(c, INTAKE_A_ITEM_LABEL);
+
+	if (!a)
+		return 0;
+
+	*x = nla_data(a);
+
+	return 1;
+}
+
+static inline int intake_nl_put_req_shelf_next(struct intake_nl_cursor *c, const struct nlattr **x)
+{
+	const struct nlattr *a = intake_nl_cursor_next(c, INTAKE_A_ITEM_SHELF);
+
+	if (!a)
+		return 0;
+
+	*x = a;
+
+	return 1;
+}
+
+struct intake_nl_get_do_req {
+	struct {
+		unsigned int id : 1;
+	} present;
+	u32 id;
+};
+
+static inline int intake_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct intake_nl_get_do_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_get_do_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_ITEM_ID]) {
+		x->present.id = 1;
+		x->id = nla_get_u32(tb[INTAKE_A_ITEM_ID]);
+	}
+
+	return 0;
+}
+
+struct intake_nl_get_dump_req {
+	struct {
+		unsigned int state : 1;
+		unsigned int tag : 1;
+	} present;
+	enum intake_state state;
+	struct intake_nl_cursor tag;
+};
+
+static inline int intake_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struct intake_nl_get_dump_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[INTAKE_A_ITEM_MAX + 1];
+	struct intake_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, INTAKE_A_ITEM_MAX, intake_get_dump_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[INTAKE_A_ITEM_STATE]) {
+		x->present.state = 1;
+		x->state = nla_get_u8(tb[INTAKE_A_ITEM_STATE]);
+	}
+
+	if (tb[INTAKE_A_ITEM_TAG]) {
+		x->present.tag = 1;
+		x->tag = all;
+	}
+
+	return 0;
+}
+
+static inline int intake_nl_get_dump_req_tag_next(struct intake_nl_cursor *c, u32 *x)
+{
+	const struct nlattr *a = intake_nl_cursor_next(c, INTAKE_A_ITEM_TAG);
+
+	if (!a)
+		return 0;
+
+	*x = nla_get_u32(a);
+
+	return 1;
+}
+
+static struct genl_family intake_nl_family;
+
+static int intake_nl_put_doit(struct sk_buff *skb, struct genl_info *info);
+static int intake_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int intake_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+static const struct genl_ops intake_nl_ops[] = {
+	{
+		.cmd = INTAKE_CMD_PUT,
+		.doit = intake_nl_put_doit,
+	},
+	{
+		.cmd = INTAKE_CMD_GET,
+		.validate = GENL_DONT_VALIDATE_DUMP,
+		.doit = intake_nl_get_doit,
+		.dumpit = intake_nl_get_dumpit,
+	},
+};
+
+static struct genl_family intake_nl_family = {
+	.name = INTAKE_FAMILY_NAME,
+	.version = INTAKE_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.ops = intake_nl_ops,
+	.n_ops = ARRAY_SIZE(intake_nl_ops),
+	.resv_start_op = __INTAKE_CMD_MAX,
+};
+
+#endif /* _INTAKE_NL_FAMILY_H */

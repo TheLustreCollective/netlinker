@@ -55,6 +55,26 @@ fn the_policy_header_of_the_sample() {
     assert_snapshot!(x);
 }
 
+fn intake(x: Output) -> String {
+    spec::generate(
+        &configure(),
+        "tests/intake/intake.yaml",
+        include_str!("intake/intake.yaml"),
+        x,
+    )
+    .expect("a header")
+}
+
+#[test]
+fn the_policy_header_with_a_reader_for_each_attribute_type() {
+    assert_snapshot!(intake(Output::Policy));
+}
+
+#[test]
+fn the_family_header_with_a_reader_for_each_attribute_type() {
+    assert_snapshot!(intake(Output::Family));
+}
+
 fn span(x: Output) -> String {
     spec::generate(
         &configure(),

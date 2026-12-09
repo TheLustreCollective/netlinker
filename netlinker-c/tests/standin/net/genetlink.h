@@ -8,7 +8,6 @@
 
 #include <net/netlink.h>
 
-#define NLMSG_HDRLEN 16
 #define GENL_HDRLEN 4
 
 struct module;

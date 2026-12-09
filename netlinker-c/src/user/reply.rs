@@ -3,8 +3,9 @@ use crate::{
     family::Family,
     place::Place,
     policy::Side,
+    read::{self, Attribute, Slot, presence},
     text::{Ident, Names},
-    user::attribute::{Attribute, Slot, presence},
+    user::attribute::slot,
 };
 use genco::{lang::c, prelude::*};
 use netlinker_build::{resolve::Set, spec::Strict};
@@ -16,11 +17,11 @@ enum Read {
 }
 
 impl Read {
-    fn new(stem: &str, x: Slot) -> Self {
+    fn new(tag: &Ident, x: Slot) -> Self {
         match x {
             Slot::Filler(constant) => Self::Filler(constant),
             Slot::Attribute(a) if a.multi => {
-                let next = a.field.between(&format!("{stem}_"), "_next");
+                let next = a.next(tag);
 
                 Self::Many(a, next)
             }
@@ -110,11 +111,11 @@ pub(super) struct Reply {
 
 impl Reply {
     pub(super) fn new(x: &Family<'_>, stem: String, set: &Set<'_, Strict>) -> Result<Self, Error> {
-        let place = || Place::Set(set.spec.name.clone());
+        let tag = Ident::new(Place::Set(set.spec.name.clone()), stem)?;
 
         let reads = set
             .attributes()
-            .map(|a| Ok(Read::new(&stem, Attribute::slot(x, set, a, Side::Reply)?)))
+            .map(|a| Ok(Read::new(&tag, slot(x, set, a, Side::Reply)?)))
             .collect::<Result<Vec<_>, Error>>()?;
 
         let attributes = reads.iter().filter_map(Read::attribute);
@@ -126,10 +127,10 @@ impl Reply {
         }
 
         Ok(Self {
-            tag: Ident::new(place(), stem.clone())?,
-            each: Ident::new(place(), format!("{stem}_attr"))?,
-            parse: Ident::new(place(), format!("{stem}_parse"))?,
-            nest: Ident::new(place(), format!("{stem}_parse_nest"))?,
+            each: tag.between("", "_attr"),
+            parse: read::parse(&tag),
+            nest: read::parse_nest(&tag),
+            tag,
             presence: presence(&set.spec.name, attributes)?,
             reads,
         })

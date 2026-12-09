@@ -8,6 +8,7 @@ expression: "span(Output::Policy)"
 #ifndef _SPAN_NL_POLICY_H
 #define _SPAN_NL_POLICY_H
 
+#include <net/genetlink.h>
 #include <net/netlink.h>
 
 #include <linux/span.h>
@@ -87,5 +88,136 @@ static const struct nla_policy span_get_nl_policy[SPAN_A_MAX + 1] = {
 static const struct nla_policy span_set_nl_policy[SPAN_A_MAX + 1] = {
 	[SPAN_A_BIG] = NLA_POLICY_FULL_RANGE(NLA_U32, &span_a_big_range),
 };
+
+struct span_nl_get_req {
+	struct {
+		unsigned int big : 1;
+		unsigned int low : 1;
+		unsigned int both : 1;
+		unsigned int floor : 1;
+		unsigned int ceiling : 1;
+		unsigned int byte : 1;
+		unsigned int wide : 1;
+		unsigned int huge : 1;
+		unsigned int shadow : 1;
+		unsigned int deep : 1;
+		unsigned int port : 1;
+		unsigned int half : 1;
+	} present;
+	u32 big;
+	s32 low;
+	s64 both;
+	u32 floor;
+	s32 ceiling;
+	u8 byte;
+	u32 wide;
+	u64 huge;
+	s32 shadow;
+	s64 deep;
+	u16 port;
+	u32 half;
+};
+
+static inline int span_nl_get_req_parse(const struct nlmsghdr *nlh, struct span_nl_get_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SPAN_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SPAN_A_MAX, span_get_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SPAN_A_BIG]) {
+		x->present.big = 1;
+		x->big = nla_get_u32(tb[SPAN_A_BIG]);
+	}
+
+	if (tb[SPAN_A_LOW]) {
+		x->present.low = 1;
+		x->low = nla_get_s32(tb[SPAN_A_LOW]);
+	}
+
+	if (tb[SPAN_A_BOTH]) {
+		x->present.both = 1;
+		x->both = nla_get_s64(tb[SPAN_A_BOTH]);
+	}
+
+	if (tb[SPAN_A_FLOOR]) {
+		x->present.floor = 1;
+		x->floor = nla_get_u32(tb[SPAN_A_FLOOR]);
+	}
+
+	if (tb[SPAN_A_CEILING]) {
+		x->present.ceiling = 1;
+		x->ceiling = nla_get_s32(tb[SPAN_A_CEILING]);
+	}
+
+	if (tb[SPAN_A_BYTE]) {
+		x->present.byte = 1;
+		x->byte = nla_get_u8(tb[SPAN_A_BYTE]);
+	}
+
+	if (tb[SPAN_A_WIDE]) {
+		x->present.wide = 1;
+		x->wide = nla_get_u32(tb[SPAN_A_WIDE]);
+	}
+
+	if (tb[SPAN_A_HUGE]) {
+		x->present.huge = 1;
+		x->huge = nla_get_uint(tb[SPAN_A_HUGE]);
+	}
+
+	if (tb[SPAN_A_SHADOW]) {
+		x->present.shadow = 1;
+		x->shadow = nla_get_s32(tb[SPAN_A_SHADOW]);
+	}
+
+	if (tb[SPAN_A_DEEP]) {
+		x->present.deep = 1;
+		x->deep = nla_get_sint(tb[SPAN_A_DEEP]);
+	}
+
+	if (tb[SPAN_A_PORT]) {
+		x->present.port = 1;
+		x->port = be16_to_cpu(nla_get_be16(tb[SPAN_A_PORT]));
+	}
+
+	if (tb[SPAN_A_HALF]) {
+		x->present.half = 1;
+		x->half = nla_get_u32(tb[SPAN_A_HALF]);
+	}
+
+	return 0;
+}
+
+struct span_nl_set_req {
+	struct {
+		unsigned int big : 1;
+	} present;
+	u32 big;
+};
+
+static inline int span_nl_set_req_parse(const struct nlmsghdr *nlh, struct span_nl_set_req *x, struct netlink_ext_ack *extack)
+{
+	struct nlattr *tb[SPAN_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, SPAN_A_MAX, span_set_nl_policy, extack);
+
+	if (err)
+		return err;
+
+	memset(x, 0, sizeof(*x));
+
+	if (tb[SPAN_A_BIG]) {
+		x->present.big = 1;
+		x->big = nla_get_u32(tb[SPAN_A_BIG]);
+	}
+
+	return 0;
+}
 
 #endif /* _SPAN_NL_POLICY_H */

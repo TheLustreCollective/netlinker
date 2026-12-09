@@ -20,6 +20,7 @@ pub(crate) enum Place {
     Max(Box<Self>),
     Count(Box<Self>),
     Policy(Box<Self>),
+    Reader(Box<Self>),
     UapiGuard(String),
     PolicyGuard,
     FamilyGuard,
@@ -54,6 +55,7 @@ impl fmt::Display for Place {
             Self::Max(x) => write!(f, "the max of {x}"),
             Self::Count(x) => write!(f, "the count of {x}"),
             Self::Policy(x) => write!(f, "the policy of {x}"),
+            Self::Reader(x) => write!(f, "the request reader of {x}"),
             Self::UapiGuard(x) => write!(f, "the include guard of `{x}`"),
             Self::PolicyGuard => f.write_str("the include guard of the policy header"),
             Self::FamilyGuard => f.write_str("the include guard of the family header"),
@@ -76,6 +78,7 @@ mod tests {
     use test_case::test_case;
 
     #[test_case(Place::Call(Mode::Dump, "get".to_owned()), "the `dump` call of operation `get`"; "a call")]
+    #[test_case(Place::Reader(Box::new(Place::Set("peer".to_owned()))), "the request reader of attribute set `peer`"; "a reader")]
     #[test_case(Place::UapiGuard("tiny.h".to_owned()), "the include guard of `tiny.h`"; "the uapi guard")]
     #[test_case(Place::PolicyGuard, "the include guard of the policy header"; "the policy guard")]
     #[test_case(Place::FamilyGuard, "the include guard of the family header"; "the family guard")]

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+name: intake
+doc: A family that the request reader tests use.
+protocol: genetlink
+definitions:
+  - { name: state, type: enum, entries: [ idle, busy, gone ] }
+attribute-sets:
+  - name: item
+    doc: The attributes of a request.
+    attributes:
+      - { name: pad, type: pad }
+      - { name: small, type: u8 }
+      - { name: half, type: u16 }
+      - { name: id, type: u32 }
+      - { name: size, type: u64 }
+      - { name: delta, type: s8 }
+      - { name: shift, type: s16 }
+      - { name: offset, type: s32 }
+      - { name: balance, type: s64 }
+      - { name: count, type: uint }
+      - { name: change, type: sint }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: state, type: u8, enum: state }
+      - { name: live, type: flag }
+      - { name: name, type: string }
+      - { name: blob, type: binary }
+      - { name: owner, type: nest, nested-attributes: owner }
+      - { name: tag, type: u32, multi-attr: true }
+      - { name: label, type: string, multi-attr: true }
+      - { name: shelf, type: nest, nested-attributes: shelf, multi-attr: true }
+  - name: owner
+    attributes:
+      - { name: uid, type: u32 }
+      - { name: home, type: nest, nested-attributes: home }
+  - name: home
+    attributes:
+      - { name: path, type: string }
+  - name: shelf
+    attributes:
+      - { name: row, type: u16 }
+      - { name: slot, type: u32, multi-attr: true }
+operations:
+  list:
+    - name: put
+      doc: Takes each kind of attribute.
+      attribute-set: item
+      do:
+        request:
+          attributes: [ small, half, id, size, delta, shift, offset, balance, count, change, port, addr, state, live, name, blob, owner, tag, label, shelf ]
+    - name: get
+      doc: Gets an item by its id, or dumps the items of some tags.
+      attribute-set: item
+      dont-validate: [ dump ]
+      do:
+        request:
+          attributes: [ id ]
+      dump:
+        request:
+          attributes: [ state, tag ]
