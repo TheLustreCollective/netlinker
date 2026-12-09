@@ -8,6 +8,27 @@ use netlinker_fixtures::strict::GetDumpRequest;
 use netlinker_fuzz::{Script, block_on, bounded, walk};
 
 const FAMILY: u16 = 0x20;
+const DEPTH: usize = 4;
+const GROWTH: usize = 4;
+const STEPS: u32 = 4;
+const STEP_BITS: u32 = 2;
+const STEP_MASK: u8 = 0b11;
+
+enum Step {
+    Family,
+    Call,
+    Dump,
+    Typed,
+}
+
+fn steps(plan: u8) -> impl Iterator<Item = Step> {
+    (0..STEPS).map(move |i| match (plan >> (STEP_BITS * i)) & STEP_MASK {
+        0 => Step::Family,
+        1 => Step::Call,
+        2 => Step::Dump,
+        _ => Step::Typed,
+    })
+}
 
 async fn raw(client: &mut Client<Script<'_>>, request: RawRequest<'_>) {
     let Ok(mut replies) = client.raw(&request).await else {
@@ -16,7 +37,7 @@ async fn raw(client: &mut Client<Script<'_>>, request: RawRequest<'_>) {
 
     while let Ok(Some(x)) = replies.next().await {
         if let RawReply::Message { attributes, .. } = x {
-            walk("fuzz", attributes, 4);
+            walk("fuzz", attributes, DEPTH);
         }
     }
 }
@@ -29,17 +50,24 @@ async fn typed(client: &mut Client<Script<'_>>) {
     while let Ok(Some(_)) = replies.next().await {}
 }
 
-async fn exchange(plan: u8, script: Script<'_>) {
+fn exchange(plan: u8, script: Script<'_>) {
     let mut client = Client::new(script);
 
-    for step in [plan, plan >> 2, plan >> 4, plan >> 6] {
-        match step & 3 {
-            0 => _ = client.family_id("gadget").await,
-            1 => raw(&mut client, RawRequest::call(FAMILY, 1, 2, &[])).await,
-            2 => raw(&mut client, RawRequest::dump(FAMILY, 1, 2, &[])).await,
-            _ => typed(&mut client).await,
-        }
-    }
+    steps(plan).for_each(|step| {
+        let done = block_on(async {
+            match step {
+                Step::Family => _ = client.family_id("gadget").await,
+                Step::Call => raw(&mut client, RawRequest::call(FAMILY, 1, 2, &[])).await,
+                Step::Dump => raw(&mut client, RawRequest::dump(FAMILY, 1, 2, &[])).await,
+                Step::Typed => typed(&mut client).await,
+            }
+        });
+
+        assert!(
+            done.is_ready(),
+            "a future waits on a transport that never waits"
+        );
+    });
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -49,5 +77,5 @@ fuzz_target!(|data: &[u8]| {
 
     let script = Script::new(input);
 
-    bounded(data.len(), 4, || block_on(exchange(*plan, script)));
+    bounded(data.len(), GROWTH, || exchange(*plan, script));
 });

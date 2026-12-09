@@ -5,7 +5,9 @@ use netlinker_build::{
 };
 use netlinker_c::{Output, Source, configure_with};
 use std::{
-    env, fs,
+    env,
+    error::Error,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -16,9 +18,10 @@ const STOCK: &str = "../netlinker-c/tests/reply/stock.settings.yaml";
 
 const READER: &str = "../netlinker-c/tests/reader.yaml";
 
-fn rust(out: &Path, records: &Records, spec: &Path) {
-    let text = fs::read_to_string(spec).expect("the spec reads");
-    let parsed: Spec = text.parse().expect("the spec parses");
+type Failure = Box<dyn Error>;
+
+fn rust(out: &Path, records: &Records, spec: &Path) -> Result<(), Failure> {
+    let parsed: Spec = fs::read_to_string(spec)?.parse()?;
 
     let builder = records
         .optional
@@ -38,38 +41,37 @@ fn rust(out: &Path, records: &Records, spec: &Path) {
         .build_client(false)
         .build_server(true)
         .type_attribute(".", ARBITRARY)
-        .generate(&parsed)
-        .expect("the Rust code generates");
+        .generate(&parsed)?;
 
-    fs::write(out.join(format!("{}.rs", parsed.name)), code).expect("the Rust code writes");
+    fs::write(out.join(format!("{}.rs", parsed.name)), code)?;
+
+    Ok(())
 }
 
-fn c(out: &Path, records: &Records, c: &C, spec: &Path) {
-    let source = Source::read(spec).expect("the spec reads");
+fn c(out: &Path, records: &Records, c: &C, spec: &Path) -> Result<(), Failure> {
+    let source = Source::read(spec)?;
     let builder = configure_with(records, c);
     let name = spec
         .file_stem()
         .and_then(|x| x.to_str())
-        .expect("a spec file name");
+        .ok_or("a spec file name")?;
 
-    fs::create_dir_all(out.join("linux")).expect("the include directory");
+    fs::create_dir_all(out.join("linux"))?;
 
-    for (path, x) in [
+    [
         (format!("linux/{name}.h"), Output::Uapi),
         (format!("{name}_nl_user.h"), Output::User),
-    ] {
-        let text = builder
-            .generate(&source, x)
-            .expect("the C header generates");
+    ]
+    .into_iter()
+    .try_for_each(|(path, x)| -> Result<(), Failure> {
+        fs::write(out.join(path), builder.generate(&source, x)?)?;
 
-        fs::write(out.join(path), text).expect("the C header writes");
-    }
+        Ok(())
+    })?;
 
-    fs::write(
-        out.join("netlinker.h"),
-        builder.runtime().expect("the runtime"),
-    )
-    .expect("the runtime writes");
+    fs::write(out.join("netlinker.h"), builder.runtime()?)?;
+
+    Ok(())
 }
 
 fn libnl() -> Option<(Vec<String>, Vec<String>)> {
@@ -90,26 +92,17 @@ fn libnl() -> Option<(Vec<String>, Vec<String>)> {
     Some((run("--cflags")?, run("--libs")?))
 }
 
-fn main() {
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-
-    let stock = File::read(manifest.join(STOCK)).expect("the stock settings read");
+fn generate(out: &Path, manifest: &Path) -> Result<(), Failure> {
+    let stock = File::read(manifest.join(STOCK))?;
     let reader = manifest.join(READER);
 
-    rust(&out, &stock.records, &stock.spec_file());
-    rust(&out, &Records::default(), &reader);
-    c(&out, &stock.records, &stock.c, &stock.spec_file());
-    c(&out, &Records::default(), &C::default(), &reader);
+    rust(out, &stock.records, &stock.spec_file())?;
+    rust(out, &Records::default(), &reader)?;
+    c(out, &stock.records, &stock.c, &stock.spec_file())?;
+    c(out, &Records::default(), &C::default(), &reader)
+}
 
-    let mut build = cc::Build::new();
-
-    build
-        .file(manifest.join("c/glue.c"))
-        .include(&out)
-        .flag("-std=gnu11")
-        .warnings_into_errors(true);
-
+fn instrument(build: &mut cc::Build) {
     if env::var("CARGO_CFG_SANITIZE").is_ok_and(|x| x.contains("address")) {
         build
             .flag("-fsanitize=address")
@@ -120,8 +113,10 @@ fn main() {
     if env::var_os("CARGO_CFG_FUZZING").is_some() {
         build.flag("-fsanitize-coverage=inline-8bit-counters,pc-table,trace-cmp");
     }
+}
 
-    match libnl() {
+fn link(build: &mut cc::Build, manifest: &Path, libnl: Option<(Vec<String>, Vec<String>)>) {
+    match libnl {
         Some((cflags, libs)) => {
             for x in cflags {
                 build.flag(&x);
@@ -142,12 +137,32 @@ fn main() {
                 .file(manifest.join("c/standin.c"));
         }
     }
+}
 
-    build.compile("glue");
+fn main() -> Result<(), Failure> {
+    let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR")?);
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
+    generate(&out, &manifest)?;
+
+    let mut build = cc::Build::new();
+
+    build
+        .file(manifest.join("c/glue.c"))
+        .include(&out)
+        .flag("-std=gnu11")
+        .warnings_into_errors(true);
+
+    instrument(&mut build);
+    link(&mut build, &manifest, libnl());
+
+    build.try_compile("glue")?;
 
     println!("cargo::rustc-check-cfg=cfg(libnl)");
     println!("cargo::rerun-if-changed=c");
     println!("cargo::rerun-if-changed={STOCK}");
     println!("cargo::rerun-if-changed=../netlinker-c/tests/reply/stock.yaml");
     println!("cargo::rerun-if-changed={READER}");
+
+    Ok(())
 }

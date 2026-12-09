@@ -42,20 +42,49 @@ pub fn c_view(payload: &[u8]) -> Vec<u8> {
 
 fn view(set: Set, payload: &[u8]) -> Result<Vec<u8>, Error> {
     let attrs = Attrs::new("view", payload).collect::<Result<Vec<_>, _>>()?;
-    let mut out = vec![];
 
-    for (at, x) in attrs.iter().enumerate() {
-        let later = attrs.iter().skip(at + 1).any(|y| y.kind() == x.kind());
+    attrs
+        .iter()
+        .enumerate()
+        .try_fold(vec![], |mut out, (at, x)| {
+            let later = attrs.iter().skip(at + 1).any(|y| y.kind() == x.kind());
 
-        let bytes = match kind(set, x.kind()) {
-            Kind::Leaf if later => continue,
-            Kind::Nest(_) if later => continue,
-            Kind::Leaf | Kind::Nest(Set::Leaves) | Kind::List(Set::Leaves) => x.bytes().to_vec(),
-            Kind::Nest(inner) | Kind::List(inner) => view(inner, x.bytes())?,
-        };
+            let bytes = match kind(set, x.kind()) {
+                Kind::Leaf | Kind::Nest(_) if later => return Ok(out),
+                Kind::Leaf | Kind::Nest(Set::Leaves) | Kind::List(Set::Leaves) => {
+                    x.bytes().to_vec()
+                }
+                Kind::Nest(inner) | Kind::List(inner) => view(inner, x.bytes())?,
+            };
 
-        put(&mut out, x.kind(), &bytes).map_err(|e| e.at("view", "attr"))?;
+            put(&mut out, x.kind(), &bytes).map_err(|e| e.at("view", "attr"))?;
+
+            Ok(out)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::c_view;
+
+    #[test]
+    fn the_c_view_keeps_the_last_copy_of_a_leaf() {
+        assert_eq!(
+            c_view(&[5, 0, 1, 0, 7, 0, 0, 0, 5, 0, 1, 0, 8, 0, 0, 0]),
+            [5, 0, 1, 0, 8, 0, 0, 0]
+        );
     }
 
-    Ok(out)
+    #[test]
+    fn the_c_view_keeps_each_copy_in_a_list() {
+        assert_eq!(
+            c_view(&[8, 0, 24, 0, 4, 0, 1, 0, 8, 0, 24, 0, 4, 0, 2, 0]),
+            [8, 0, 24, 0, 4, 0, 1, 0, 8, 0, 24, 0, 4, 0, 2, 0]
+        );
+    }
+
+    #[test]
+    fn the_c_view_of_bytes_that_are_not_attributes_is_the_bytes() {
+        assert_eq!(c_view(&[1]), [1]);
+    }
 }

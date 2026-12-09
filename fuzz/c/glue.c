@@ -8,6 +8,16 @@
 #include <reader_nl_user.h>
 #include <stock_nl_user.h>
 
+struct fuzz_bytes {
+	const void *data;
+	size_t len;
+};
+
+struct fuzz_out {
+	uint8_t *at;
+	size_t cap;
+};
+
 struct text {
 	char *at;
 	size_t len;
@@ -190,21 +200,16 @@ static int item(struct text *o, const struct stock_nl_item *x)
 	return 0;
 }
 
-long fuzz_stock_text(const struct nlmsghdr *h, char *at, size_t cap)
+long fuzz_stock_text(struct fuzz_bytes message, struct fuzz_out out)
 {
-	struct text o = { at, 0, cap };
+	struct text o = { (char *)out.at, 0, out.cap };
 	struct stock_nl_item x;
 
-	if (stock_nl_item_parse(h, &x) < 0 || item(&o, &x) < 0)
+	if (stock_nl_item_parse(message.data, &x) < 0 || item(&o, &x) < 0)
 		return -1;
 
-	return o.len < cap ? (long)o.len : -2;
+	return o.len < out.cap ? (long)o.len : -2;
 }
-
-struct fuzz_bytes {
-	const void *data;
-	size_t len;
-};
 
 struct fuzz_link {
 	uint32_t id;
@@ -375,7 +380,7 @@ static int body(struct nl_msg *m, const struct fuzz_request *x, size_t *size)
 	return err;
 }
 
-struct fuzz_put fuzz_reader_put(const struct fuzz_request *x, uint8_t *at, size_t cap)
+struct fuzz_put fuzz_reader_put(const struct fuzz_request *x, struct fuzz_out out)
 {
 	struct fuzz_put r = { 0, -1 };
 	struct nl_msg *m = nlmsg_alloc_size(NETLINKER_REQUEST);
@@ -392,8 +397,8 @@ struct fuzz_put fuzz_reader_put(const struct fuzz_request *x, uint8_t *at, size_
 	h = nlmsg_hdr(m);
 	r.len = err == -E2BIG ? -2 : err < 0 ? -1 : nlmsg_attrlen(h, GENL_HDRLEN);
 
-	if (r.len >= 0 && (size_t)r.len <= cap)
-		memcpy(at, nlmsg_attrdata(h, GENL_HDRLEN), (size_t)r.len);
+	if (r.len >= 0 && (size_t)r.len <= out.cap)
+		memcpy(out.at, nlmsg_attrdata(h, GENL_HDRLEN), (size_t)r.len);
 
 	nlmsg_free(m);
 

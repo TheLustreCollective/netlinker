@@ -3,6 +3,7 @@ use std::{
     collections::VecDeque,
     future::{Future, ready},
     io::ErrorKind,
+    iter,
     pin::pin,
     task::{Context, Poll, Waker},
 };
@@ -16,17 +17,18 @@ pub struct Script<'a> {
 
 impl<'a> Script<'a> {
     pub fn new(mut input: &'a [u8]) -> Self {
-        let mut datagrams = VecDeque::new();
+        let datagrams = iter::from_fn(|| {
+            let (len, rest) = input.split_first_chunk::<2>()?;
+            let (x, after) = rest.split_at(usize::from(u16::from_le_bytes(*len)).min(rest.len()));
 
-        while let Some(([l0, l1], rest)) = input.split_first_chunk::<2>() {
-            let (x, after) =
-                rest.split_at(usize::from(u16::from_le_bytes([*l0, *l1])).min(rest.len()));
-
-            datagrams.push_back(x);
             input = after;
-        }
 
-        Self { datagrams }
+            Some(x)
+        });
+
+        Self {
+            datagrams: datagrams.collect(),
+        }
     }
 }
 
@@ -48,41 +50,87 @@ impl Transport for Script<'_> {
     }
 }
 
-/// Polls `f` to its end. The transports here never wait, so a pending poll is a bug.
-pub fn block_on<F: Future>(f: F) -> F::Output {
-    let mut f = pin!(f);
-
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(x) => x,
-        Poll::Pending => panic!("a future waits on a transport that never waits"),
-    }
+/// Polls `f` once. The transports here never wait, so `f` ends in that poll.
+pub fn block_on<F: Future>(f: F) -> Poll<F::Output> {
+    pin!(f).poll(&mut Context::from_waker(Waker::noop()))
 }
 
-/// Reads each attribute with each reader, and each nest to `depth` levels.
-pub fn walk(set: &'static str, payload: &[u8], depth: usize) {
-    for x in Attrs::new(set, payload).flatten() {
-        _ = (
-            x.u8(),
-            x.u16(),
-            x.u32(),
-            x.u64(),
-            x.i8(),
-            x.i16(),
-            x.i32(),
-            x.i64(),
-        );
-        _ = (
-            x.u16_be(),
-            x.u32_be(),
-            x.u64_be(),
-            x.i16_be(),
-            x.i32_be(),
-            x.i64_be(),
-        );
-        _ = (x.uint(), x.sint(), x.str(), x.flag());
+/// Reads each attribute with each reader, and each nest to `depth` levels, and
+/// gives the number of attributes that it read.
+pub fn walk(set: &'static str, payload: &[u8], depth: usize) -> usize {
+    Attrs::new(set, payload)
+        .flatten()
+        .map(|x| {
+            _ = (
+                x.u8(),
+                x.u16(),
+                x.u32(),
+                x.u64(),
+                x.i8(),
+                x.i16(),
+                x.i32(),
+                x.i64(),
+            );
+            _ = (
+                x.u16_be(),
+                x.u32_be(),
+                x.u64_be(),
+                x.i16_be(),
+                x.i32_be(),
+                x.i64_be(),
+            );
+            _ = (x.uint(), x.sint(), x.str(), x.flag());
 
-        if depth > 0 {
-            walk(set, x.bytes(), depth - 1);
-        }
+            1 + depth
+                .checked_sub(1)
+                .map_or(0, |depth| walk(set, x.bytes(), depth))
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Script, block_on, walk};
+    use netlinker::{Error, Transport};
+    use std::{io::ErrorKind, task::Poll};
+
+    fn reads(input: &[u8]) -> Vec<Result<Vec<u8>, Error>> {
+        let mut script = Script::new(input);
+
+        (0..3)
+            .map(|_| {
+                let mut buf = vec![];
+
+                match block_on(script.recv(&mut buf)) {
+                    Poll::Ready(x) => x.map(|()| buf),
+                    Poll::Pending => panic!("a script never waits"),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_script_gives_each_datagram_then_the_end_of_the_input() {
+        assert_eq!(
+            reads(&[1, 0, 7, 5, 0, 8, 9]),
+            [
+                Ok(vec![7]),
+                Ok(vec![8, 9]),
+                Err(Error::Transport {
+                    kind: ErrorKind::UnexpectedEof,
+                    errno: None
+                })
+            ]
+        );
+    }
+
+    #[test]
+    fn block_on_gives_the_output_of_a_ready_future() {
+        assert_eq!(block_on(async { 7 }), Poll::Ready(7));
+    }
+
+    #[test]
+    fn walk_reads_a_nest_in_a_nest() {
+        assert_eq!(walk("set", &[12, 0, 1, 0, 8, 0, 2, 0, 4, 0, 3, 0], 2), 3);
     }
 }

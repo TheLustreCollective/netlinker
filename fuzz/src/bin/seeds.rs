@@ -8,7 +8,7 @@ use netlinker_fixtures::{
     device, encoded, raw,
 };
 use netlinker_fuzz::stock;
-use std::{fs, path::Path};
+use std::{fs, io, path::Path};
 
 const FAMILY: u16 = 0x20;
 const CTRL: u16 = 0x10;
@@ -126,44 +126,48 @@ fn wire() -> Vec<(String, Vec<u8>)> {
     ]
 }
 
+type Seed = fn(&'static [u8]) -> Option<Vec<u8>>;
+
+fn one<T: Arbitrary<'static> + Encode>(pattern: &'static [u8]) -> Option<Vec<u8>> {
+    let x = T::arbitrary(&mut Unstructured::new(pattern)).ok()?;
+    let mut bytes = vec![];
+
+    x.encode(&mut bytes).ok()?;
+
+    Some(bytes)
+}
+
+const REPLIES: [(&str, Seed); 12] = [
+    ("widths", one::<stock::Widths>),
+    ("varied", one::<stock::Varied>),
+    ("states", one::<stock::States>),
+    ("flags", one::<stock::Flags>),
+    ("texts", one::<stock::Texts>),
+    ("orders", one::<stock::Orders>),
+    ("owners", one::<stock::Owners>),
+    ("optionals", one::<stock::Optionals>),
+    ("routes", one::<stock::Routes>),
+    ("lists", one::<stock::Lists>),
+    ("get", one::<stock::Get>),
+    ("counters", one::<stock::Counters>),
+];
+
+const FIRST_STOCK_READER: u8 = 15;
+
 /// The records of the `stock` family that `Arbitrary` makes from each pattern,
 /// with the pick of the targets that read them.
 fn stock() -> Vec<(String, u8, Vec<u8>)> {
-    fn one<'a, T: Arbitrary<'a> + Encode>(
-        pick: u8,
-        name: &str,
-        pattern: &'a [u8],
-        out: &mut Vec<(String, u8, Vec<u8>)>,
-    ) {
-        if let Ok(x) = T::arbitrary(&mut Unstructured::new(pattern)) {
-            let mut bytes = vec![];
-
-            if x.encode(&mut bytes).is_ok() {
-                out.push((name.into(), pick, bytes));
-            }
-        }
-    }
-
-    let mut out = vec![];
-
-    for (n, x) in PATTERNS.iter().enumerate() {
-        let name = |what: &str| format!("{what}-{n}");
-
-        one::<stock::Widths>(0, &name("widths"), x, &mut out);
-        one::<stock::Varied>(1, &name("varied"), x, &mut out);
-        one::<stock::States>(2, &name("states"), x, &mut out);
-        one::<stock::Flags>(3, &name("flags"), x, &mut out);
-        one::<stock::Texts>(4, &name("texts"), x, &mut out);
-        one::<stock::Orders>(5, &name("orders"), x, &mut out);
-        one::<stock::Owners>(6, &name("owners"), x, &mut out);
-        one::<stock::Optionals>(7, &name("optionals"), x, &mut out);
-        one::<stock::Routes>(8, &name("routes"), x, &mut out);
-        one::<stock::Lists>(9, &name("lists"), x, &mut out);
-        one::<stock::Get>(10, &name("get"), x, &mut out);
-        one::<stock::Counters>(11, &name("counters"), x, &mut out);
-    }
-
-    out
+    PATTERNS
+        .iter()
+        .enumerate()
+        .flat_map(|(n, x)| {
+            (0_u8..)
+                .zip(REPLIES)
+                .filter_map(move |(pick, (what, seed))| {
+                    seed(x).map(|bytes| (format!("{what}-{n}"), pick, bytes))
+                })
+        })
+        .collect()
 }
 
 fn picked(offset: u8) -> Vec<(String, Vec<u8>)> {
@@ -174,7 +178,7 @@ fn picked(offset: u8) -> Vec<(String, Vec<u8>)> {
 }
 
 fn readers() -> Vec<(String, Vec<u8>)> {
-    let mut out = picked(15);
+    let mut out = picked(FIRST_STOCK_READER);
 
     out.push(("device".into(), [&[0][..], &encoded(&device())].concat()));
 
@@ -195,7 +199,7 @@ fn texts(xs: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-fn main() {
+fn main() -> io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("seeds");
 
     let targets = [
@@ -208,13 +212,13 @@ fn main() {
         ("settings_text", texts(&SETTINGS)),
     ];
 
-    for (target, seeds) in targets {
+    targets.into_iter().try_for_each(|(target, seeds)| {
         let dir = root.join(target);
 
-        fs::create_dir_all(&dir).expect("a seed directory");
+        fs::create_dir_all(&dir)?;
 
-        for (name, bytes) in seeds {
-            fs::write(dir.join(name), bytes).expect("a seed file");
-        }
-    }
+        seeds
+            .into_iter()
+            .try_for_each(|(name, bytes)| fs::write(dir.join(name), bytes))
+    })
 }
