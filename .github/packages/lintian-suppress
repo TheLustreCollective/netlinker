@@ -1,0 +1,4 @@
+# The program is linked statically against musl, so one package serves each distribution.
+statically-linked-binary
+# The package is built from the repository, not from a Debian source package with a changelog.
+no-changelog

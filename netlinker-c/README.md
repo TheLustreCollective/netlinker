@@ -723,12 +723,30 @@ configured builder with its outputs: `write(root)` writes each output below
 `configure_with(&records, &c)` gives a builder with the `records` and `c`
 sections of a file.
 
-## CLI
+## Install
 
-Enable the `cli` feature to install the standalone `netlinker-c` binary:
+From a package, with no Rust toolchain: the GitHub release `netlinker-v<version>`
+of the same version holds an RPM and a deb of `netlinker-c` for `x86_64` and
+`aarch64`, and a `SHA256SUMS` file. The program is linked
+statically, so one package serves each distribution of its format:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo dnf install ./netlinker-c-*.x86_64.rpm
+sudo apt-get install ./netlinker-c_*_amd64.deb
+```
+
+From cargo:
 
 ```sh
 cargo install netlinker-c --features cli
+```
+
+## CLI
+
+The `netlinker-c` program (see [Install](#install)):
+
+```sh
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h
 netlinker-c specs/tiny.yaml --uapi include/uapi/linux/tiny.h --policy tiny_nl_policy.h --check
 netlinker-c specs/tiny.yaml --family tiny_nl_family.h --resv-start-op-guard HAVE_RESV_START_OP

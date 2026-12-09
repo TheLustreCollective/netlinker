@@ -39,3 +39,26 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
+
+[package.metadata.deb]
+assets = [
+  { source = "target/release/netlinker-c", dest = "usr/bin/", mode = "755" },
+  { source = "README.md", dest = "usr/share/doc/netlinker-c/", mode = "644" },
+]
+copyright = "Copyright (c) 2026 The Lustre Collective"
+depends = ""
+extended-description = """\
+Generates uAPI headers, kernel policy, family and reply headers, and streaming \
+libnl3 user-space clients for Linux generic netlink families from YNL specs."""
+license-file = ["LICENSE", "0"]
+maintainer = "Joe Grund <joe@thelustrecollective.com>"
+section = "devel"
+
+[package.metadata.generate-rpm]
+assets = [
+  { source = "target/release/netlinker-c", dest = "/usr/bin/netlinker-c", mode = "755" },
+  { source = "netlinker-c/README.md", dest = "/usr/share/doc/netlinker-c/README.md", mode = "644", doc = true },
+  { source = "netlinker-c/LICENSE", dest = "/usr/share/licenses/netlinker-c/LICENSE", mode = "644", doc = true },
+]
+auto-req = "no"
+require-sh = false

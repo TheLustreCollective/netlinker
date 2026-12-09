@@ -1,0 +1,8 @@
+Filters = [
+  # The program is linked statically against musl, so one package serves each distribution.
+  'statically-linked-binary',
+  # cargo-generate-rpm writes no changelog entries.
+  'no-changelogname-tag',
+  # cargo-generate-rpm writes no build host tag.
+  'no-buildhost-tag',
+]
