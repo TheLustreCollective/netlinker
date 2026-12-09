@@ -24,9 +24,9 @@ jobs:
   upload:
     name: Upload packages
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: read
+      id-token: write
     env:
       TAG: ${{ inputs.tag }}
     steps:
@@ -40,8 +40,4 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
           --pattern '*.rpm' --pattern '*.deb' --pattern SHA256SUMS
       - run: cd dist && sha256sum --check --strict SHA256SUMS
-      # No -x: the trace of a step that holds the token must not show it.
-      - shell: bash -euo pipefail {0}
-        env:
-          DORA_CI_RW_TOKEN: ${{ secrets.DORA_CI_RW_TOKEN }}
-        run: .github/packages/upload.sh dist
+      - run: .github/packages/upload.sh dist

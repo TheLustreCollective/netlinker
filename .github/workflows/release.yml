@@ -98,6 +98,7 @@ jobs:
     needs: [release, attach]
     permissions:
       contents: read
+      id-token: write
     uses: ./.github/workflows/upload.yml
     with:
       tag: ${{ needs.release.outputs.netlinker-tag }}

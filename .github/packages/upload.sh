@@ -17,20 +17,31 @@ response=$(mktemp)
 
 trap 'rm -f "$response"' EXIT
 
+# The identity token of the job lives five minutes, so each request asks for a new one.
+identity() {
+  curl --silent --show-error --fail --get --data-urlencode "audience=$host" --header @- \
+    "$ACTIONS_ID_TOKEN_REQUEST_URL" <<< "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+    jq --exit-status --raw-output .value
+}
+
 request() {
-  local url=$1
+  local url=$1 token
 
   shift
 
+  token=$(identity) || return
+
   # The header comes on stdin, so the token is not in the argument list of the process.
   curl --silent --show-error --output "$response" --write-out '%{http_code}' \
-    --header @- "$@" "$url" <<< "Authorization: Bearer $DORA_CI_RW_TOKEN"
+    --header @- "$@" "$url" <<< "Authorization: Bearer $token"
 }
 
 stored_sha256() {
-  local url=$1
+  local url=$1 token
 
-  curl --silent --show-error --fail --head --header @- "$url" <<< "Authorization: Bearer $DORA_CI_RW_TOKEN" |
+  token=$(identity)
+
+  curl --silent --show-error --fail --head --header @- "$url" <<< "Authorization: Bearer $token" |
     tr -d '\r"' | awk 'tolower($1) == "etag:" { print $2 }'
 }
 
