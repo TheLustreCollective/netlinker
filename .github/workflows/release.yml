@@ -29,7 +29,8 @@ jobs:
       id-token: write
       pull-requests: read
     outputs:
-      netlinker-c-tag: ${{ steps.netlinker-c.outputs.tag }}
+      netlinker-c-tag: ${{ steps.tags.outputs.netlinker-c }}
+      netlinker-tag: ${{ steps.tags.outputs.netlinker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,12 +47,15 @@ jobs:
           command: release
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - id: netlinker-c
+      - id: tags
         env:
           RELEASES: ${{ steps.release-plz.outputs.releases }}
-        run: >-
-          jq --raw-output '"tag=" + ((. // [])[] | select(.package_name == "netlinker-c") | .tag)' <<< "$RELEASES"
-          >> "$GITHUB_OUTPUT"
+        run: |
+          for package in netlinker netlinker-c; do
+            jq --raw-output --arg package "$package" \
+              '$package + "=" + ([(. // [])[] | select(.package_name == $package) | .tag] | first // "")' \
+              <<< "$RELEASES" >> "$GITHUB_OUTPUT"
+          done
   packages:
     name: Packages
     needs: release
@@ -69,7 +73,14 @@ jobs:
       attestations: write
       contents: write
       id-token: write
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.netlinker-tag }}
     steps:
+      - run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "::error::netlinker-c was released with no netlinker release to attach its packages to"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: packages-*
@@ -81,5 +92,4 @@ jobs:
           subject-checksums: dist/SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.netlinker-c-tag }}
-        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY"

@@ -643,9 +643,9 @@ sections of a file.
 
 ## Install
 
-From a package, with no Rust toolchain: the GitHub release of each
-`netlinker-c` version (tag `netlinker-c-v<version>`) holds an RPM and a deb for
-`x86_64` and `aarch64`, and a `SHA256SUMS` file. The program is linked
+From a package, with no Rust toolchain: the GitHub release `netlinker-v<version>`
+of the same version holds an RPM and a deb of `netlinker-c` for `x86_64` and
+`aarch64`, and a `SHA256SUMS` file. The program is linked
 statically, so one package serves each distribution of its format:
 
 ```sh
