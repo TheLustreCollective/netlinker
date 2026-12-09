@@ -1,0 +1,31 @@
+name: relay
+doc: A family with a set that holds one of two nests, for the tests of one_of.
+attribute-sets:
+  - name: route
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: id, type: u32 }
+      - { name: via, type: nest, nested-attributes: via }
+  - name: via
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: wire, type: nest, nested-attributes: wire }
+      - { name: radio, type: nest, nested-attributes: radio }
+  - name: wire
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: port, type: u16 }
+  - name: radio
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: band, type: string }
+operations:
+  list:
+    - name: get
+      doc: Get one route.
+      attribute-set: route
+      do:
+        request:
+          attributes: [id]
+        reply:
+          attributes: [id, via]

@@ -1,0 +1,22 @@
+spec: stock.yaml
+records:
+  optional:
+    - optionals.weight
+    - optionals.note
+    - optionals.extra
+    - optionals.parent
+    - owner.alias
+    - route.wire
+    - route.hops
+  one-of: [route]
+rust:
+  build-server: true
+c:
+  reply-header: stock_nl_reply.h
+  outputs:
+    uapi: stock.h
+    policy: stock_nl_policy.h
+    family: stock_nl_family.h
+    reply: stock_nl_reply.h
+    user: stock_nl_user.h
+    runtime: netlinker.h

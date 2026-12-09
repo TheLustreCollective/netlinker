@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+name: reader
+doc: A family that reads each kind of attribute.
+protocol: genetlink
+definitions:
+  - { name: limit, type: const, value: 16 }
+  - { name: perm, type: flags, entries: [ read, write ] }
+  - { name: mode, type: enum, entries: [ idle, busy ] }
+attribute-sets:
+  - name: item
+    doc: The attributes of an item.
+    attributes:
+      - { name: pad, type: pad }
+      - { name: flag, type: flag }
+      - { name: mode, type: u8, enum: mode }
+      - { name: u16, type: u16 }
+      - { name: id, type: u32, checks: { min: 1 } }
+      - { name: u64, type: u64 }
+      - { name: s8, type: s8 }
+      - { name: s16, type: s16, checks: { min: -5, max: 5 } }
+      - { name: s32, type: s32, checks: { max: 9 } }
+      - { name: s64, type: s64 }
+      - { name: uint, type: uint, checks: { max: 100 } }
+      - { name: sint, type: sint }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: addr, type: u32, byte-order: big-endian }
+      - { name: name, type: string, checks: { max-len: 15 } }
+      - { name: label, type: string }
+      - { name: blob, type: binary, checks: { max-len: limit } }
+      - { name: raw, type: binary }
+      - { name: mask, type: u32, checks: { flags-mask: perm } }
+      - { name: link, type: nest, nested-attributes: link }
+      - { name: links, type: nest, nested-attributes: link, multi-attr: true }
+      - { name: tags, type: u32, multi-attr: true }
+      - { name: opaque, type: nest }
+  - name: link
+    doc: One link of an item.
+    attributes:
+      - { name: id, type: u32 }
+      - { name: key, type: binary, checks: { exact-len: 6 } }
+      - { name: salt, type: binary, checks: { min-len: 2 } }
+      - { name: data, type: binary, checks: { min-len: 1, max-len: 8 } }
+      - { name: peer, type: nest, nested-attributes: peer }
+  - name: peer
+    doc: The far end of a link.
+    attributes:
+      - { name: id, type: u32 }
+      - { name: unused, type: unused }
+operations:
+  list:
+    - name: get
+      doc: Get an item.
+      attribute-set: item
+      dont-validate: [ dump ]
+      do:
+        request:
+          attributes: [ id, link ]
+        reply:
+          attributes: [ id, name, link, links, tags ]
+      dump:
+        request:
+          attributes: [ name ]
+        reply:
+          attributes: [ id, name ]
+    - name: set
+      doc: Change an item.
+      attribute-set: item
+      flags: [ admin-perm ]
+      do:
+        request:
+          attributes: [ pad, flag, mode, u16, id, u64, s8, s16, s32, s64, uint, sint, port, addr, name, label, blob, raw, mask, link, links, tags ]
+    - name: reset
+      doc: Reset each item.
+      flags: [ admin-perm ]
+      do: {}

@@ -1,0 +1,83 @@
+name: gadget
+doc: A family of gadgets, written for the tests of netlinker.
+version: 2
+definitions:
+  - name: mode
+    type: enum
+    value-start: 1
+    entries: [idle, busy, gone, { name: out-of-service, value: 20 }]
+  - name: caps
+    type: flags
+    entries: [read, write]
+attribute-sets:
+  - name: device
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: pad, type: pad }
+      - { name: id, type: u32 }
+      - { name: name, type: string }
+      - { name: mode, type: u8, enum: mode }
+      - { name: online, type: flag }
+      - { name: port, type: u16, byte-order: big-endian }
+      - { name: counter, type: u64 }
+      - { name: offset, type: s32 }
+      - { name: size, type: uint }
+      - { name: delta, type: sint }
+      - { name: level, type: u8 }
+      - { name: tilt, type: s8 }
+      - { name: skew, type: s16 }
+      - { name: drift, type: s64 }
+      - { name: caps, type: u32, enum: caps, enum-as-flags: true }
+      - { name: hash, type: binary }
+      - { name: addr, type: u32, multi-attr: true }
+      - { name: alias, type: string, multi-attr: true }
+      - { name: link, type: nest, nested-attributes: link }
+      - { name: history, type: nest, nested-attributes: link, multi-attr: true }
+  - name: link
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: peer, type: string }
+      - { name: speed, type: u32 }
+operations:
+  list:
+    - name: get
+      doc: Get one device, or dump all devices.
+      attribute-set: device
+      do:
+        request:
+          attributes: [id]
+        reply:
+          attributes: [id, name, mode, online, port, counter, offset, size, delta, level, tilt, skew, drift, caps, hash, addr, alias, link, history]
+      dump:
+        request:
+          attributes: [name]
+        reply:
+          attributes: [id, name, mode, online, port, counter, offset, size, delta, level, tilt, skew, drift, caps, hash, addr, alias, link, history]
+    - name: stat
+      doc: Get the counter of one device.
+      attribute-set: device
+      do:
+        request:
+          attributes: [id]
+        reply:
+          attributes: [id, mode, counter]
+    - name: peer
+      doc: Get one link in full, or dump the peers of all links.
+      attribute-set: link
+      do:
+        request:
+          attributes: [peer]
+        reply:
+          attributes: [peer, speed]
+      dump:
+        reply:
+          attributes: [peer]
+    - name: set
+      doc: Change one device.
+      attribute-set: device
+      do:
+        request:
+          attributes: [id, mode, online, port, size, delta, addr, alias, link]
+    - name: begin
+      doc: Opens a dump that waits for its first record.
+      event: {}

@@ -1,0 +1,7 @@
+spec: stock.yaml
+records:
+  optional: [owner.alias]
+rust:
+  build-server: true
+c:
+  push: [lists.tag]

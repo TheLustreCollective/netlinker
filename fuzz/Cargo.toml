@@ -87,3 +87,10 @@ uninlined_format_args = "warn"
 unreadable_literal = "deny"
 unseparated_literal_suffix = "deny"
 unwrap_used = "deny"
+
+[[bin]]
+bench = false
+doc = false
+name = "seeds"
+path = "src/bin/seeds.rs"
+test = false
