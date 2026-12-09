@@ -1,0 +1,64 @@
+name: Install
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/install.yml
+      - README.md
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash -euxo pipefail {0}
+
+jobs:
+  install:
+    name: Install (${{ matrix.arch }}, ${{ matrix.distro.name }})
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container:
+      image: ${{ matrix.distro.image }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        distro:
+          - name: rocky-9
+            image: rockylinux/rockylinux@sha256:bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4
+            manager: dnf
+          - name: rocky-10
+            image: rockylinux/rockylinux@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8
+            manager: dnf
+          - name: ubuntu-24.04
+            image: ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+            manager: apt
+          - name: ubuntu-26.04
+            image: ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+            manager: apt
+          - name: debian-13
+            image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+            manager: apt
+    env:
+      MANAGER: ${{ matrix.distro.manager }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.distro.manager == 'dnf'
+        run: echo assumeyes=True >> /etc/dnf/dnf.conf
+      - if: matrix.distro.manager == 'apt'
+        run: |
+          echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/90assume-yes
+          apt-get update
+          apt-get install ca-certificates curl
+      - name: Run the ${{ matrix.distro.manager }} block of README.md
+        run: |
+          commands=$(awk -v start='```sh '"$MANAGER" '$0 == "```" { block = 0 } block; $0 == start { block = 1 }' README.md)
+          test -n "$commands"
+          bash -euxo pipefail -c "$commands"
+      - run: netlinker-c --version
