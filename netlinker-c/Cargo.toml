@@ -48,6 +48,7 @@ assets = [
 depends = ""
 extended-description = ""
 license-file = ["LICENSE", "0"]
+maintainer = "Joe Grund <joe@thelustrecollective.com>"
 section = "devel"
 
 [package.metadata.generate-rpm]
