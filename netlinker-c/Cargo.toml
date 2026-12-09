@@ -45,6 +45,7 @@ assets = [
   { source = "target/release/netlinker-c", dest = "usr/bin/", mode = "755" },
   { source = "README.md", dest = "usr/share/doc/netlinker-c/", mode = "644" },
 ]
+copyright = "Copyright (c) 2026 The Lustre Collective"
 depends = ""
 extended-description = ""
 license-file = ["LICENSE", "0"]
