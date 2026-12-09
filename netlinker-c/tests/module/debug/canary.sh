@@ -24,27 +24,39 @@ declare -A fires=(
 	[lockdep]='possible circular locking'
 )
 
+declare -A states=(
+	[leak]=no_leaks
+	[kasan]=taint_unchanged
+	[sleep]=taint_unchanged
+	[lockdep]=lock_checker_on
+)
+
 # shellcheck source=netlinker-c/tests/module/debug/lib.sh
 . "$here/lib.sh"
+# shellcheck source=netlinker-c/tests/module/debug/state.sh
+. "$here/state.sh"
 
 trap 'dmesg > "$log"' EXIT
 
 # shellcheck disable=SC2329
 fire() {
+	local before
 	local marker
 	local found
 
-	if [ "$1" = lockdep ]; then
-		lock_checker_on || return
-	fi
+	before=$(taint)
+	forget_leaks
+	"${states[$1]}" "$before" || return
 
 	marker="netlinker canary $1 $(date +%s%N)"
 	mark "$marker"
 	insmod "$work/canary.ko" fault="$1" || return
 	rmmod canary || return
 
-	if [ "$1" = leak ]; then
-		report_leaks
+	if "${states[$1]}" "$before"; then
+		echo "the $1 checker left no state: ${states[$1]} passed"
+
+		return 1
 	fi
 
 	if found=$("$here/../check-log.sh" "$marker" 2>&1); then
@@ -65,7 +77,6 @@ debugfs
 mkdir -p "$work"
 cp "$here"/canary/* "$work"
 phase "canary build" make -C "$tree" M="$work" modules
-phase "kmemleak clear" forget_leaks
 
 for fault in "${faults[@]}"; do
 	phase "$fault fires" fire "$fault" || failed=1

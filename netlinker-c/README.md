@@ -835,12 +835,16 @@ usercopy (`tests/module/debug/kernel.config`). It runs each night, on demand,
 and on a pull request that has the label `debug-kernel` or that changes
 `tests/module` or the workflow. It boots the kernel with
 [virtme-ng](https://github.com/arighi/virtme-ng), builds the module in the VM,
-runs the live tests, unloads the module, reads a kmemleak scan into the kernel
-log, and runs `check-log.sh` and `check-count.sh`. It also fails when lockdep
-turned itself off during the run. Then, in a fresh boot, `canary.sh` loads
-`tests/module/debug/canary` four times, and each time one checker must fire
-and make `check-log.sh` fail. Without that step, a clean log could also come
-from a checker that is off.
+runs the live tests, and unloads the module. The gate is the kernel state: the
+job fails on a new taint bit other than an out-of-tree or unsigned module, a
+new kernel warning, an object in the kmemleak report, or lockdep turned off.
+The log explains a failure: the job copies the kmemleak report into the kernel
+log, and `check-log.sh` also catches the reports that leave no state, such as
+suspicious RCU usage. `check-count.sh` runs too. Then, in a fresh boot,
+`canary.sh` loads `tests/module/debug/canary` four times, and each time one
+checker must fire, change the kernel state, and make `check-log.sh` fail.
+Without that step, a clean state and log could also come from a checker that
+is off.
 
 To run it by hand on Linux, you need the kernel build packages, QEMU,
 virtme-ng, libnl3, and `pkg-config`. Use the version and checksum of the
