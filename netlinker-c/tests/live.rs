@@ -4,14 +4,16 @@ use insta::assert_snapshot;
 use netlinker::{
     Client, Error, Family, Place, RawRequest, Request, Socket, SocketOptions, Transport,
 };
+use netlinker_c::from_settings;
 use netlinker_fixtures::{
-    raw,
+    raw, scratch,
     tally::{
         Get, GetDoRequest, GetDumpRequest, Mode, Peer, Sample, Tally, TallyClient, Via, ViaOneOf,
         Walk,
     },
 };
-use std::{fmt::Display, net::Ipv4Addr};
+use std::{fmt::Display, fs, net::Ipv4Addr, process::Command};
+use test_case::test_case;
 
 const ID: u16 = 2;
 const MODE: u16 = 7;
@@ -21,6 +23,10 @@ const RECEIVE_BUFFER: usize = 8192;
 const ENOENT: i32 = 2;
 const EINVAL: i32 = 22;
 const ERANGE: i32 = 34;
+const SETTINGS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/module/tally.settings.yaml"
+);
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -30,6 +36,7 @@ enum Case {
     Reset,
     Walk,
     Sample,
+    Count,
     IdZero,
     LimitLow,
     OffsetHigh,
@@ -232,6 +239,7 @@ async fn rust(case: Case) -> Result<String, Error> {
                 .await
                 .map(|x| sample(&x))
         }
+        Case::Count => counted().await.map(|(x, _)| x),
         Case::IdZero => get(&one(0)).await,
         Case::LimitLow => {
             get(&GetDoRequest {
@@ -249,6 +257,74 @@ async fn rust(case: Case) -> Result<String, Error> {
         }
         Case::NoSuchId => get(&one(9)).await,
     }
+}
+
+fn rendered(x: Result<String, Error>) -> String {
+    match x {
+        Ok(x) => x,
+        Err(Error::Kernel {
+            errno,
+            message: Some(text),
+            ..
+        }) => format!("errno {errno}: {text}\n"),
+        Err(e) => format!("{e}\n"),
+    }
+}
+
+fn libnl() -> Vec<String> {
+    let x = Command::new("pkg-config")
+        .args(["--cflags", "--libs", "libnl-genl-3.0"])
+        .output()
+        .expect("pkg-config runs");
+
+    String::from_utf8(x.stdout)
+        .expect("pkg-config writes text")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn c(case: &str) -> String {
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("live-{case}"));
+
+    for x in ["linux", "tally"] {
+        fs::create_dir_all(dir.join(x)).expect("a scratch directory");
+    }
+
+    from_settings(SETTINGS)
+        .expect("a valid settings file")
+        .write(&dir)
+        .expect("the tally headers");
+
+    let program = dir.join("tally");
+
+    let build = Command::new("cc")
+        .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
+        .arg(format!("-I{}", dir.display()))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/drivers/tally.c"
+        ))
+        .arg("-o")
+        .arg(&program)
+        .args(libnl())
+        .output()
+        .expect("the C compiler runs");
+
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let x = Command::new(&program)
+        .arg(case)
+        .output()
+        .expect("the C program runs");
+
+    assert!(x.status.success(), "{}", String::from_utf8_lossy(&x.stderr));
+
+    String::from_utf8(x.stdout).expect("the C program writes text")
 }
 
 fn refused(errno: i32, text: &str) -> Error {
@@ -427,4 +503,23 @@ async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
         replies.next().await.err(),
         Some(refused(ERANGE, "integer out of range"))
     );
+}
+
+#[test_case(Case::One, "one")]
+#[test_case(Case::Each, "each")]
+#[test_case(Case::Busy, "busy")]
+#[test_case(Case::Reset, "reset")]
+#[test_case(Case::Walk, "walk")]
+#[test_case(Case::Sample, "sample")]
+#[test_case(Case::Count, "count")]
+#[test_case(Case::IdZero, "id-zero")]
+#[test_case(Case::LimitLow, "limit-low")]
+#[test_case(Case::OffsetHigh, "offset-high")]
+#[test_case(Case::NoSuchId, "no-such-id")]
+#[tokio::test]
+#[ignore = "needs the tally module loaded and libnl3; CI loads it in the Kernel Module job"]
+async fn the_c_client_reads_what_the_rust_client_reads(case: Case, name: &str) {
+    let rust = rendered(rust(case).await);
+
+    assert_eq!(c(name), rust);
 }
