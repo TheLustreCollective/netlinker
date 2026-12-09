@@ -68,6 +68,40 @@ static inline const struct nlattr *ledger_nl_cursor_next(struct ledger_nl_cursor
 	return NULL;
 }
 
+static inline int ledger_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
+{
+	const struct nlattr *a;
+	int rem;
+
+	memset(seen, 0, sizeof(*seen) * (maxtype + 1));
+
+	nla_for_each_attr(a, head, len, rem) {
+		int type = nla_type(a);
+
+		if (type > maxtype || policy[type].type == NLA_UNSPEC) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "unknown attribute");
+			return -EINVAL;
+		}
+
+		if ((a->nla_type & NLA_F_NESTED) && policy[type].type != NLA_NESTED) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
+			return -EINVAL;
+		}
+
+		if (seen[type] && !(repeat && repeat[type])) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "duplicate attribute");
+			return -EINVAL;
+		}
+
+		seen[type] = (struct nlattr *)a;
+	}
+
+	return 0;
+}
+
 struct ledger_nl_entry_req {
 	struct {
 		unsigned int offset : 1;
@@ -81,6 +115,11 @@ static inline int ledger_nl_entry_req_parse_nest(const struct nlattr *nest, stru
 {
 	struct nlattr *tb[LEDGER_A_ENTRY_MAX + 1];
 	int err;
+
+	err = ledger_nl_strict(nla_data(nest), nla_len(nest), LEDGER_A_ENTRY_MAX, ledger_entry_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nla_parse_nested(tb, LEDGER_A_ENTRY_MAX, nest, ledger_entry_nl_policy, extack);
 
@@ -116,6 +155,11 @@ static inline int ledger_nl_get_do_req_parse(const struct nlmsghdr *nlh, struct 
 	struct nlattr *tb[LEDGER_A_KEY + 1];
 	int err;
 
+	err = ledger_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), LEDGER_A_KEY, ledger_get_do_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_KEY, ledger_get_do_nl_policy, extack);
 
 	if (err)
@@ -148,6 +192,11 @@ static inline int ledger_nl_get_dump_req_parse(const struct nlmsghdr *nlh, struc
 	struct nlattr *tb[LEDGER_A_NAME + 1];
 	int err;
 
+	err = ledger_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), LEDGER_A_NAME, ledger_get_dump_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
+
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_NAME, ledger_get_dump_nl_policy, extack);
 
 	if (err)
@@ -177,8 +226,14 @@ struct ledger_nl_put_req {
 static inline int ledger_nl_put_req_parse(const struct nlmsghdr *nlh, struct ledger_nl_put_req *x, struct netlink_ext_ack *extack)
 {
 	struct nlattr *tb[LEDGER_A_ENTRY + 1];
+	static const u8 repeat[LEDGER_A_ENTRY + 1] = { [LEDGER_A_ENTRY] = 1 };
 	struct ledger_nl_cursor all = { nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN) };
 	int err;
+
+	err = ledger_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), LEDGER_A_ENTRY, ledger_put_nl_policy, repeat, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_ENTRY, ledger_put_nl_policy, extack);
 
@@ -230,6 +285,11 @@ static inline int ledger_nl_scan_req_parse(const struct nlmsghdr *nlh, struct le
 {
 	struct nlattr *tb[LEDGER_A_NAME + 1];
 	int err;
+
+	err = ledger_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), LEDGER_A_NAME, ledger_scan_nl_policy, NULL, tb, extack);
+
+	if (err)
+		return err;
 
 	err = nlmsg_parse(nlh, GENL_HDRLEN, tb, LEDGER_A_NAME, ledger_scan_nl_policy, extack);
 
