@@ -66,7 +66,7 @@ fn an_error_exits_2_with_its_message() {
         .arg(SAMPLE)
         .arg("--uapi")
         .arg(x.join("sample.h"))
-        .args(["--licence", "GPL-2.0"])
+        .args(["--license", "GPL-2.0"])
         .output()
         .unwrap();
 

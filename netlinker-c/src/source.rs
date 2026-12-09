@@ -7,7 +7,7 @@ const SPDX: &str = "# SPDX-License-Identifier:";
 #[derive(Debug)]
 pub struct Source {
     pub(crate) path: String,
-    pub(crate) licence: Option<String>,
+    pub(crate) license: Option<String>,
     pub(crate) spec: Spec,
 }
 
@@ -28,7 +28,7 @@ impl Source {
     }
 
     pub fn parse(path: impl Into<String>, text: &str) -> Result<Self, Error> {
-        let licence = text
+        let license = text
             .lines()
             .next()
             .and_then(|x| x.strip_prefix(SPDX))
@@ -36,7 +36,7 @@ impl Source {
 
         Ok(Self {
             path: path.into(),
-            licence,
+            license,
             spec: text.parse()?,
         })
     }

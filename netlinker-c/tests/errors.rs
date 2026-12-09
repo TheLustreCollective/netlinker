@@ -32,7 +32,7 @@ fn uapi(text: &str) -> Result<String, Error> {
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: \"linux/x.h>\\nint x;\"", "the spec: `uapi-header` gives the header `linux/x.h>\nint x;`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "a header name that adds a line of C")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: /x.h", "the spec: `uapi-header` gives the header `/x.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "an absolute header name")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: linux/../x.h", "the spec: `uapi-header` gives the header `linux/../x.h`, but only a plain relative path of letters, digits and `. / _ -` is accepted" ; "a header name with a parent part")]
-#[test_case("MIT\n", "MIT */ int x; /*\n", "the SPDX line of the spec is `MIT */ int x; /*`, but an SPDX expression has only letters, digits, spaces and `. - + : ( )`" ; "a licence that closes the comment")]
+#[test_case("MIT\n", "MIT */ int x; /*\n", "the SPDX line of the spec is `MIT */ int x; /*`, but an SPDX expression has only letters, digits, spaces and `. - + : ( )`" ; "a license that closes the comment")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", "{ name: greeting, type: const, value: \"a\\nb\" }", "definition `greeting`: a control character in a string is not supported" ; "a string constant with a newline")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nprotocol: genetlink-c", "the protocol level is `genetlink-c`, but only `genetlink` is accepted" ; "another protocol level")]
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nversion: 2", "the spec: `version` is not part of the plain `genetlink` level" ; "a key of another level")]
@@ -116,7 +116,7 @@ fn a_request_that_the_policy_refuses_names_the_place(from: &str, to: &str, messa
 }
 
 #[test_case("doc: A tiny family.", "doc: A tiny family.\nuapi-header: linux/a-b_c.h", Output::Policy, "#include <linux/a-b_c.h>" ; "a header name with each mark")]
-#[test_case("MIT\n", "((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause)\n", Output::Uapi, "/* SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause) */" ; "a licence with each mark")]
+#[test_case("MIT\n", "((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause)\n", Output::Uapi, "/* SPDX-License-Identifier: ((GPL-2.0 WITH Linux-syscall-note) OR BSD-3-Clause) */" ; "a license with each mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: 'say "hi" \ ~' }"#, Output::Uapi, "#define TINY_GREETING\t\"say \\\"hi\\\" \\\\ ~\"" ; "a string constant with each printable mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '??/"' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\?/\\\"\"" ; "a trigraph before a quotation mark")]
 #[test_case("{ name: perm, type: flags, entries: [ read ] }", r#"{ name: greeting, type: const, value: '?"??\?' }"#, Output::Uapi, "#define TINY_GREETING\t\"\\?\\\"\\?\\?\\\\\\?\"" ; "a question mark at each edge and next to each escape")]
@@ -247,10 +247,10 @@ fn a_spec_that_does_not_parse_is_a_spec_error() {
     ));
 }
 
-#[test_case(TINY, "GPL-2.0", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "another licence")]
-#[test_case(&TINY.replacen("# SPDX-License-Identifier: MIT\n", "", 1), "MIT", "the spec has no SPDX line, but `MIT` is required" ; "no licence")]
-fn a_required_licence_is_the_spdx_line_of_the_spec(text: &str, required: &str, message: &str) {
-    let x = configure().licence(required).generate(
+#[test_case(TINY, "GPL-2.0", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "another license")]
+#[test_case(&TINY.replacen("# SPDX-License-Identifier: MIT\n", "", 1), "MIT", "the spec has no SPDX line, but `MIT` is required" ; "no license")]
+fn a_required_license_is_the_spdx_line_of_the_spec(text: &str, required: &str, message: &str) {
+    let x = configure().license(required).generate(
         &Source::parse("tiny.yaml", text).expect("a valid spec"),
         Output::Uapi,
     );

@@ -46,7 +46,7 @@ pub fn configure_with(records: &Records, c: &C) -> Builder {
     ];
 
     let values: &[(&Option<String>, Set)] = &[
-        (&c.licence, |b, x| b.licence(x)),
+        (&c.license, |b, x| b.license(x)),
         (&c.validate_guard, |b, x| b.validate_guard(x)),
         (&c.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
         (&c.runtime_header, |b, x| b.runtime_header(x)),

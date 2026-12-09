@@ -54,7 +54,7 @@ File {
         },
     },
     c: C {
-        licence: Some(
+        license: Some(
             "MIT",
         ),
         validate_guard: Some(

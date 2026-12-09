@@ -7,8 +7,8 @@ fn the_runtime_header() {
 }
 
 #[test]
-fn the_runtime_header_takes_the_licence_of_the_builder() {
-    let x = configure().licence("GPL-2.0 OR MIT").runtime().unwrap();
+fn the_runtime_header_takes_the_license_of_the_builder() {
+    let x = configure().license("GPL-2.0 OR MIT").runtime().unwrap();
 
     assert_eq!(
         x.lines().next(),
@@ -17,8 +17,8 @@ fn the_runtime_header_takes_the_licence_of_the_builder() {
 }
 
 #[test]
-fn a_licence_that_closes_the_comment_is_refused() {
-    let x = configure().licence("MIT */ int x; /*").runtime();
+fn a_license_that_closes_the_comment_is_refused() {
+    let x = configure().license("MIT */ int x; /*").runtime();
 
     assert_eq!(
         x.map_err(|e| e.to_string()),
