@@ -18,6 +18,7 @@ use netlinker::{Client, Error, Transport};
 pub mod capture;
 mod count;
 pub mod datagram;
+mod keys;
 mod payload;
 mod peers;
 mod port;
@@ -25,6 +26,7 @@ mod sample;
 mod scratch;
 
 pub use count::Count;
+pub use keys::{keys, setters};
 pub use payload::{attributes, encoded, one, raw};
 pub use peers::{Step, peers, step, steps};
 pub use port::Port;

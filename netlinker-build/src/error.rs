@@ -62,6 +62,12 @@ pub enum Error {
     Setting { path: String, problem: &'static str },
     #[error("{path}: {message}")]
     Io { path: String, message: String },
+    #[error("{file}: {source}")]
+    Settings {
+        file: String,
+        #[source]
+        source: Box<Error>,
+    },
     #[error("no out_dir and no OUT_DIR in the environment")]
     OutDir,
 }

@@ -9,6 +9,8 @@ version.workspace = true
 
 [dependencies]
 netlinker = { path = "../netlinker" }
+serde.workspace = true
+syn.workspace = true
 
 [dev-dependencies]
 netlinker = { path = "../netlinker", features = ["capture", "transport"] }

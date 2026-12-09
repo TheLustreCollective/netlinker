@@ -88,7 +88,8 @@ pub mod netdev {
 ```
 
 `compile` writes `<out_dir>/<family>.rs` (`OUT_DIR` by default) and prints
-`cargo::rerun-if-changed` for the spec file.
+`cargo::rerun-if-changed` for the spec file. `from_settings` configures the
+builder from a [settings file](#settings-file) instead.
 
 For a working example, see
 [`examples/build.rs`](https://github.com/TheLustreCollective/netlinker/blob/main/examples/build.rs)
@@ -170,6 +171,98 @@ attribute must be `optional`, so a `flag` or `multi-attr` one is an error:
 `enum ViaOneOf<'a> { Wire(Wire), Radio(Radio<'a>) }`. The enum takes the
 derives, `type_attribute`s and visibility of the record; requests keep the
 record.
+
+## Settings file
+
+A settings file holds every setting of one spec, for both generators:
+`netlinker-build` reads `spec`, `records` and `rust`, and `netlinker-c` reads
+`spec`, `records` and `c`. Both read the same file with the same parser, so the
+Rust reader and the C writer of a family agree about which field is optional.
+The parser is strict: an unknown key in any section is an error that names the
+file and the key. Each key except `spec` is optional, and an absent key keeps
+the default of the builder. The keys have the names of the flags of the
+`netlinker-c` command line and of the setters of the builders. A path that
+names nothing, or that a setting refuses, gives the error of the builder,
+after the name of the settings file.
+
+| Key                        | Read by           | Value                                 | Default        | Same as                                             |
+| -------------------------- | ----------------- | ------------------------------------- | -------------- | --------------------------------------------------- |
+| `spec`                     | both              | path, relative to the settings file   | required       | the spec argument                                   |
+| `records.optional`         | both              | list of paths                         | `[]`           | `optional` / `--optional`                           |
+| `records.optional-request` | both              | list of `<op>.<attribute>` paths      | `[]`           | `optional_request` / `--optional-request`           |
+| `records.optional-reply`   | both              | list of `<op>.<attribute>` paths      | `[]`           | `optional_reply` / `--optional-reply`               |
+| `records.one-of`           | both              | list of attribute sets                | `[]`           | `one_of` / `--one-of`                               |
+| `rust.operations`          | `netlinker-build` | list of operations                    | all operations | `operations`                                        |
+| `rust.build-client`        | `netlinker-build` | `true` or `false`                     | `true`         | `build_client`                                      |
+| `rust.build-server`        | `netlinker-build` | `true` or `false`                     | `false`        | `build_server`                                      |
+| `rust.unknown-attributes`  | `netlinker-build` | `deny` or `ignore`                    | `deny`         | `unknown_attributes`                                |
+| `rust.visibility`          | `netlinker-build` | `public` or `crate`                   | `public`       | `visibility`                                        |
+| `rust.rename`              | `netlinker-build` | map of path to identifier             | `{}`           | `rename`                                            |
+| `rust.field-type`          | `netlinker-build` | map of path to Rust type              | `{}`           | `field_type`                                        |
+| `rust.type-attribute`      | `netlinker-build` | map of path to outer attributes       | `{}`           | `type_attribute`                                    |
+| `rust.field-attribute`     | `netlinker-build` | map of path to outer attributes       | `{}`           | `field_attribute`                                   |
+| `rust.extern-path`         | `netlinker-build` | map of path to Rust path              | `{}`           | `extern_path`                                       |
+| `c.licence`                | `netlinker-c`     | SPDX expression                       | none           | `licence` / `--licence`                             |
+| `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
+| `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
+| `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |
+| `c.netnsok`                | `netlinker-c`     | `true` or `false`                     | `false`        | `netnsok` / `--netnsok`                             |
+| `c.reply-header`           | `netlinker-c`     | include path                          | none           | `reply_header` / `--reply-header`                   |
+| `c.runtime-header`         | `netlinker-c`     | include path                          | `netlinker.h`  | `runtime_header` / `--runtime-header`               |
+| `c.sized-reads`            | `netlinker-c`     | list of operations                    | `[]`           | `sized_reads` / `--sized-read`                      |
+| `c.kernel-include-prefix`  | `netlinker-c`     | prefix                                | none           | `kernel_include_prefix` / `--kernel-include-prefix` |
+| `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
+| `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
+| `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
+| `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
+| `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |
+| `c.outputs.reply`          | `netlinker-c`     | path, relative to `--root`            | not written    | `--reply`                                           |
+| `c.outputs.user`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--user`                                            |
+| `c.outputs.runtime`        | `netlinker-c`     | path, relative to `--root`            | not written    | `--runtime`                                         |
+
+The stock family of the tests of this repository
+(`netlinker-c/tests/reply/stock.settings.yaml`):
+
+```yaml
+spec: stock.yaml
+records:
+  optional:
+    - optionals.weight
+    - optionals.note
+    - optionals.extra
+    - optionals.parent
+    - owner.alias
+    - route.wire
+    - route.hops
+  one-of: [route]
+rust:
+  build-server: true
+c:
+  reply-header: stock_nl_reply.h
+  outputs:
+    uapi: stock.h
+    policy: stock_nl_policy.h
+    family: stock_nl_family.h
+    reply: stock_nl_reply.h
+    user: stock_nl_user.h
+    runtime: netlinker.h
+```
+
+A make rule writes and checks the C headers:
+
+```make
+headers:
+	netlinker-c --settings stock.settings.yaml
+check-headers:
+	netlinker-c --settings stock.settings.yaml --check
+```
+
+A `build.rs` compiles the Rust family from the same file, and cargo runs it
+again when the settings file or the spec changes:
+
+```rust,ignore
+netlinker_build::from_settings("stock.settings.yaml")?.compile::<Strict>()?;
+```
 
 ## Spec extensions
 

@@ -230,11 +230,11 @@ impl Builder {
     }
 }
 
-fn save(path: &Path, text: &str) -> Result<(), Error> {
+pub(crate) fn save(path: &Path, text: &str) -> Result<(), Error> {
     std::fs::write(path, text).map_err(io(path))
 }
 
-fn against(path: &Path, generated: &str) -> Result<Option<Difference>, Error> {
+pub(crate) fn against(path: &Path, generated: &str) -> Result<Option<Difference>, Error> {
     let committed = std::fs::read_to_string(path).map_err(io(path))?;
 
     Ok(compare(&committed, generated))

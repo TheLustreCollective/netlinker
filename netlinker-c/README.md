@@ -635,6 +635,12 @@ assert!(policy.contains("[TINY_A_ID] = { .type = NLA_U32, },"));
 file against fresh output and reports the first differing line (handy for a
 freshness test).
 
+`from_settings(file)` reads a [settings file](#settings-file) and gives the
+configured builder with its outputs: `write(root)` writes each output below
+`root`, and `check(root)` gives each output that differs from its file.
+`configure_with(&records, &c)` gives a builder with the `records` and `c`
+sections of a file.
+
 ## CLI
 
 Enable the `cli` feature to install the standalone `netlinker-c` binary:
@@ -648,6 +654,7 @@ netlinker-c specs/tiny.yaml --reply tiny_nl_reply.h --optional get.name --family
 netlinker-c specs/tiny.yaml --user tiny.h --runtime-header netlinker.h
 netlinker-c specs/tiny.yaml --user tiny.h --sized-read get-stats --sized-read get-routes
 netlinker-c --runtime netlinker.h
+netlinker-c --settings stock.settings.yaml --root include
 ```
 
 `--check` writes nothing; it prints every out-of-date file and exits `1` (other
@@ -657,6 +664,108 @@ flags and `--reply-header` require `--family`, `--optional`,
 `--optional-request`, `--optional-reply`, `--one-of` and `--push` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, and `--runtime` takes no spec.
+
+`--settings <FILE>` writes each output of a [settings file](#settings-file)
+below `--root <DIR>` (default: the current directory). It takes no spec and no
+setting or output flag; `--check` works with it as well.
+
+`netlinker-c --version` prints the version of the crate.
+
+## Settings file
+
+A settings file holds every setting of one spec, for both generators:
+`netlinker-build` reads `spec`, `records` and `rust`, and `netlinker-c` reads
+`spec`, `records` and `c`. Both read the same file with the same parser, so the
+Rust reader and the C writer of a family agree about which field is optional.
+The parser is strict: an unknown key in any section is an error that names the
+file and the key. Each key except `spec` is optional, and an absent key keeps
+the default of the builder. The keys have the names of the flags of the
+`netlinker-c` command line and of the setters of the builders. A path that
+names nothing, or that a setting refuses, gives the error of the builder,
+after the name of the settings file.
+
+The `Generated from` line of each header gives the value of `spec` as the file
+writes it, so the bytes, and `--check`, do not change with the working
+directory.
+
+| Key                        | Read by           | Value                                 | Default        | Same as                                             |
+| -------------------------- | ----------------- | ------------------------------------- | -------------- | --------------------------------------------------- |
+| `spec`                     | both              | path, relative to the settings file   | required       | the spec argument                                   |
+| `records.optional`         | both              | list of paths                         | `[]`           | `optional` / `--optional`                           |
+| `records.optional-request` | both              | list of `<op>.<attribute>` paths      | `[]`           | `optional_request` / `--optional-request`           |
+| `records.optional-reply`   | both              | list of `<op>.<attribute>` paths      | `[]`           | `optional_reply` / `--optional-reply`               |
+| `records.one-of`           | both              | list of attribute sets                | `[]`           | `one_of` / `--one-of`                               |
+| `rust.operations`          | `netlinker-build` | list of operations                    | all operations | `operations`                                        |
+| `rust.build-client`        | `netlinker-build` | `true` or `false`                     | `true`         | `build_client`                                      |
+| `rust.build-server`        | `netlinker-build` | `true` or `false`                     | `false`        | `build_server`                                      |
+| `rust.unknown-attributes`  | `netlinker-build` | `deny` or `ignore`                    | `deny`         | `unknown_attributes`                                |
+| `rust.visibility`          | `netlinker-build` | `public` or `crate`                   | `public`       | `visibility`                                        |
+| `rust.rename`              | `netlinker-build` | map of path to identifier             | `{}`           | `rename`                                            |
+| `rust.field-type`          | `netlinker-build` | map of path to Rust type              | `{}`           | `field_type`                                        |
+| `rust.type-attribute`      | `netlinker-build` | map of path to outer attributes       | `{}`           | `type_attribute`                                    |
+| `rust.field-attribute`     | `netlinker-build` | map of path to outer attributes       | `{}`           | `field_attribute`                                   |
+| `rust.extern-path`         | `netlinker-build` | map of path to Rust path              | `{}`           | `extern_path`                                       |
+| `c.licence`                | `netlinker-c`     | SPDX expression                       | none           | `licence` / `--licence`                             |
+| `c.validate-guard`         | `netlinker-c`     | macro                                 | none           | `validate_guard` / `--validate-guard`               |
+| `c.resv-start-op-guard`    | `netlinker-c`     | macro                                 | none           | `resv_start_op_guard` / `--resv-start-op-guard`     |
+| `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |
+| `c.netnsok`                | `netlinker-c`     | `true` or `false`                     | `false`        | `netnsok` / `--netnsok`                             |
+| `c.reply-header`           | `netlinker-c`     | include path                          | none           | `reply_header` / `--reply-header`                   |
+| `c.runtime-header`         | `netlinker-c`     | include path                          | `netlinker.h`  | `runtime_header` / `--runtime-header`               |
+| `c.sized-reads`            | `netlinker-c`     | list of operations                    | `[]`           | `sized_reads` / `--sized-read`                      |
+| `c.kernel-include-prefix`  | `netlinker-c`     | prefix                                | none           | `kernel_include_prefix` / `--kernel-include-prefix` |
+| `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
+| `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
+| `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
+| `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
+| `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |
+| `c.outputs.reply`          | `netlinker-c`     | path, relative to `--root`            | not written    | `--reply`                                           |
+| `c.outputs.user`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--user`                                            |
+| `c.outputs.runtime`        | `netlinker-c`     | path, relative to `--root`            | not written    | `--runtime`                                         |
+
+The stock family of the tests of this repository
+(`netlinker-c/tests/reply/stock.settings.yaml`):
+
+```yaml
+spec: stock.yaml
+records:
+  optional:
+    - optionals.weight
+    - optionals.note
+    - optionals.extra
+    - optionals.parent
+    - owner.alias
+    - route.wire
+    - route.hops
+  one-of: [route]
+rust:
+  build-server: true
+c:
+  reply-header: stock_nl_reply.h
+  outputs:
+    uapi: stock.h
+    policy: stock_nl_policy.h
+    family: stock_nl_family.h
+    reply: stock_nl_reply.h
+    user: stock_nl_user.h
+    runtime: netlinker.h
+```
+
+A make rule writes and checks the C headers:
+
+```make
+headers:
+	netlinker-c --settings stock.settings.yaml
+check-headers:
+	netlinker-c --settings stock.settings.yaml --check
+```
+
+A `build.rs` compiles the Rust family from the same file, and cargo runs it
+again when the settings file or the spec changes:
+
+```rust,ignore
+netlinker_build::from_settings("stock.settings.yaml")?.compile::<Strict>()?;
+```
 
 ## Running the tests
 

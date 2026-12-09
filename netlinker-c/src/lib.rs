@@ -11,6 +11,7 @@ mod policy;
 mod print;
 mod reply;
 mod runtime;
+mod settings;
 mod source;
 mod text;
 mod uapi;
@@ -20,5 +21,6 @@ pub use crate::{
     builder::{Builder, Difference, Output, compare, configure},
     error::Error,
     family::Mode,
+    settings::{Configured, configure_with, from_settings},
     source::Source,
 };

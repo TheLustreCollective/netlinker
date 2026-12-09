@@ -1,0 +1,32 @@
+spec: stock.yaml
+records:
+  optional:
+    - optionals.weight
+    - optionals.note
+    - optionals.extra
+    - optionals.parent
+    - owner.alias
+    - route.wire
+    - route.hops
+  optional-request: [get.id]
+  optional-reply: [get.name]
+  one-of: [route]
+c:
+  licence: MIT
+  validate-guard: HAVE_VALIDATE
+  resv-start-op-guard: HAVE_RESV_START_OP
+  parallel-ops: true
+  netnsok: true
+  reply-header: stock_nl_reply.h
+  runtime-header: lib/netlinker.h
+  sized-reads: [get]
+  kernel-include-prefix: uapi/
+  kernel-doc: true
+  push: [lists.tag]
+  outputs:
+    uapi: stock.h
+    policy: stock_nl_policy.h
+    family: stock_nl_family.h
+    reply: stock_nl_reply.h
+    user: stock_nl_user.h
+    runtime: netlinker.h

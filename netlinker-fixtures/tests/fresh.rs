@@ -1,4 +1,8 @@
-use netlinker_build::{Builder, Unknown, Visibility, configure, spec::Spec};
+use netlinker_build::{
+    Builder, Unknown, Visibility, configure, from_settings,
+    spec::{Spec, Strict},
+};
+use netlinker_fixtures::scratch;
 use std::{env, fs, path::Path};
 use test_case::test_case;
 
@@ -15,6 +19,27 @@ fn tuned() -> Builder {
         .optional_request("get.name")
         .type_attribute("stat", "#[derive(Eq)]")
         .field_attribute("device.id", "#[doc(alias = \"ident\")]")
+}
+
+fn every() -> Builder {
+    configure()
+        .optional("link.peer")
+        .optional("link.speed")
+        .optional_request("get.name")
+        .optional_reply("stat.mode")
+        .one_of("link")
+        .operations(["get", "stat", "peer"])
+        .build_client(false)
+        .build_server(true)
+        .unknown_attributes(Unknown::Ignore)
+        .visibility(Visibility::Crate)
+        .rename(".", "Widget")
+        .rename("stat", "Status")
+        .rename("device.counter", "count")
+        .field_type("device.port", "super::Port")
+        .type_attribute("stat", "#[derive(Eq)]")
+        .field_attribute("device.id", "#[doc(alias = \"ident\")]")
+        .extern_path("mode", "super::strict::Mode")
 }
 
 fn stock() -> Builder {
@@ -60,5 +85,34 @@ fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file
         fs::read_to_string(&path).is_ok_and(|x| x == fresh),
         "{} is stale: run `NETLINKER_REFRESH=1 cargo test -p netlinker-fixtures --test fresh`",
         path.display()
+    );
+}
+
+#[test_case(stock(), "../netlinker-c/tests/reply", "stock" ; "stock")]
+#[test_case(every(), "gadget", "gadget" ; "every key")]
+fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
+    builder: Builder,
+    dir: &str,
+    name: &str,
+) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+
+    let spec: Spec = fs::read_to_string(dir.join(format!("{name}.yaml")))
+        .expect("the spec")
+        .parse()
+        .expect("a valid spec");
+
+    let file = from_settings(dir.join(format!("{name}.settings.yaml")))
+        .expect("a valid settings file")
+        .out_dir(scratch(
+            env!("CARGO_TARGET_TMPDIR"),
+            &format!("{name}-settings"),
+        ))
+        .compile::<Strict>()
+        .expect("a written family file");
+
+    assert_eq!(
+        fs::read_to_string(file).expect("the family file"),
+        builder.generate(&spec).expect("output for the spec")
     );
 }

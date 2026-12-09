@@ -115,4 +115,10 @@ pub enum Error {
     Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]
     Io { path: String, message: String },
+    #[error("{file}: {source}")]
+    Settings {
+        file: String,
+        #[source]
+        source: Box<Error>,
+    },
 }

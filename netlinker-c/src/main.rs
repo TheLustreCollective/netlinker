@@ -1,5 +1,6 @@
 use clap::{ArgGroup, Parser};
-use netlinker_c::{Builder, Difference, Error, Output, Source, configure};
+use netlinker_build::settings::{C, Outputs, Records};
+use netlinker_c::{Difference, Error, Output, Source, configure_with, from_settings};
 use std::{
     io::Write as _,
     path::{Path, PathBuf},
@@ -12,10 +13,27 @@ use std::{
     about = "Writes C code for a generic netlink family from its YNL spec"
 )]
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
-#[command(group(ArgGroup::new("outputs").required(true).multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
+#[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
+#[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "licence"])))]
 struct Args {
-    #[arg(help = "The YNL spec", required_unless_present = "runtime")]
+    #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["spec", "outputs", "flags"],
+        help = "Write each output of this settings file, with its spec and its settings"
+    )]
+    settings: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "settings",
+        default_value = ".",
+        help = "The directory of the output paths of the settings file"
+    )]
+    root: PathBuf,
     #[arg(long, requires = "spec", help = "The uAPI header to write")]
     uapi: Option<PathBuf>,
     #[arg(long, requires = "spec", help = "The kernel policy header to write")]
@@ -136,53 +154,60 @@ struct Args {
     check: bool,
 }
 
-type Setting = fn(Builder, &String) -> Builder;
+fn report(path: &Path, difference: &Difference) {
+    _ = writeln!(std::io::stderr(), "{}: {difference}", path.display());
+}
 
 fn same(path: &Path, x: Option<Difference>) -> bool {
-    match x {
-        Some(difference) => {
-            _ = writeln!(std::io::stderr(), "{}: {difference}", path.display());
+    x.inspect(|difference| report(path, difference)).is_none()
+}
 
-            false
+fn sections(args: &Args) -> (Records, C) {
+    (
+        Records {
+            optional: args.optional.clone(),
+            optional_request: args.optional_request.clone(),
+            optional_reply: args.optional_reply.clone(),
+            one_of: args.one_of.clone(),
+        },
+        C {
+            licence: args.licence.clone(),
+            validate_guard: args.validate_guard.clone(),
+            resv_start_op_guard: args.resv_start_op_guard.clone(),
+            parallel_ops: args.parallel_ops,
+            netnsok: args.netnsok,
+            reply_header: args.reply_header.clone(),
+            runtime_header: args.runtime_header.clone(),
+            sized_reads: args.sized_reads.clone(),
+            kernel_include_prefix: args.kernel_include_prefix.clone(),
+            kernel_doc: args.kernel_doc,
+            push: args.push.clone(),
+            outputs: Outputs::default(),
+        },
+    )
+}
+
+fn settings(file: &Path, root: &Path, check: bool) -> Result<bool, Error> {
+    let x = from_settings(file)?;
+
+    match check {
+        true => {
+            let differences = x.check(root)?;
+
+            for (path, difference) in &differences {
+                report(path, difference);
+            }
+
+            Ok(differences.is_empty())
         }
-        None => true,
+        false => x.write(root).map(|()| true),
     }
 }
 
-fn run(args: &Args) -> Result<bool, Error> {
+fn flags(args: &Args) -> Result<bool, Error> {
     let source = args.spec.as_ref().map(Source::read).transpose()?;
-
-    let settings: [(&Option<String>, Setting); 6] = [
-        (&args.licence, |b, x| b.licence(x)),
-        (&args.validate_guard, |b, x| b.validate_guard(x)),
-        (&args.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
-        (&args.runtime_header, |b, x| b.runtime_header(x)),
-        (&args.reply_header, |b, x| b.reply_header(x)),
-        (&args.kernel_include_prefix, |b, x| {
-            b.kernel_include_prefix(x)
-        }),
-    ];
-
-    let paths: [(&Vec<String>, Setting); 5] = [
-        (&args.optional, |b, x| b.optional(x)),
-        (&args.optional_request, |b, x| b.optional_request(x)),
-        (&args.optional_reply, |b, x| b.optional_reply(x)),
-        (&args.one_of, |b, x| b.one_of(x)),
-        (&args.push, |b, x| b.push(x)),
-    ];
-
-    let builder = paths
-        .into_iter()
-        .flat_map(|(xs, set)| xs.iter().map(move |x| (Some(x.clone()), set)))
-        .chain(settings.into_iter().map(|(x, set)| (x.clone(), set)))
-        .fold(configure(), |builder, (x, set)| match x {
-            Some(x) => set(builder, &x),
-            None => builder,
-        })
-        .kernel_doc(args.kernel_doc)
-        .parallel_ops(args.parallel_ops)
-        .netnsok(args.netnsok)
-        .sized_reads(&args.sized_reads);
+    let (records, c) = sections(args);
+    let builder = configure_with(&records, &c);
 
     let outputs = source.iter().flat_map(|source| {
         [
@@ -215,6 +240,13 @@ fn run(args: &Args) -> Result<bool, Error> {
     Ok(all)
 }
 
+fn run(args: &Args) -> Result<bool, Error> {
+    match &args.settings {
+        Some(file) => settings(file, &args.root, args.check),
+        None => flags(args),
+    }
+}
+
 fn main() -> ExitCode {
     match run(&Args::parse()) {
         Ok(true) => ExitCode::SUCCESS,
@@ -224,5 +256,34 @@ fn main() -> ExitCode {
 
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Args;
+    use clap::CommandFactory;
+    use netlinker_build::settings::{C, Outputs, Records};
+    use netlinker_fixtures::keys;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn each_flag_of_the_command_line_has_a_key() {
+        let flags: BTreeSet<String> = Args::command()
+            .get_arguments()
+            .map(|x| x.get_id().as_str().replace('_', "-"))
+            .filter(|x| !["settings", "root", "check"].contains(&x.as_str()))
+            .collect();
+
+        let keys: BTreeSet<String> = keys::<Records>()
+            .into_iter()
+            .chain(keys::<C>())
+            .chain(keys::<Outputs>())
+            .flatten()
+            .chain(["spec".to_owned()])
+            .filter(|x| x != "outputs")
+            .collect();
+
+        assert_eq!(flags, keys);
     }
 }

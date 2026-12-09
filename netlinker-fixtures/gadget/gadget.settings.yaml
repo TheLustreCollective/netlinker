@@ -1,0 +1,24 @@
+spec: gadget.yaml
+records:
+  optional: [link.peer, link.speed]
+  optional-request: [get.name]
+  optional-reply: [stat.mode]
+  one-of: [link]
+rust:
+  operations: [get, stat, peer]
+  build-client: false
+  build-server: true
+  unknown-attributes: ignore
+  visibility: crate
+  rename:
+    ".": Widget
+    stat: Status
+    device.counter: count
+  field-type:
+    device.port: super::Port
+  type-attribute:
+    stat: "#[derive(Eq)]"
+  field-attribute:
+    device.id: "#[doc(alias = \"ident\")]"
+  extern-path:
+    mode: super::strict::Mode
