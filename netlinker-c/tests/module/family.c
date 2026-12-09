@@ -1,38 +1,158 @@
 // SPDX-License-Identifier: MIT
 #include <linux/module.h>
+#include <net/genetlink.h>
+
+static int tally_filter(struct netlink_callback *cb);
 
 #include <tally/family.h>
 
-static const u32 tally_tags[] = { 7, 8 };
+#define TALLY_COUNT 2000
+
+struct tally_list {
+	const u32 *tags;
+	size_t len;
+	size_t i;
+};
+
+struct tally {
+	struct tally_nl_get_attrs x;
+	struct tally_list tags;
+};
+
+static const u32 tally_tags[] = { 7, 8, 9 };
+
+static const struct tally_nl_peer tally_peers[] = {
+	{ .addr = 0x0a000001 },
+	{ .addr = 0x0a000002 },
+	{ .addr = 0x0a000003 },
+	{ .addr = 0x0a000009 },
+};
+
+static const struct tally_nl_via tally_by_peer = { .kind = TALLY_NL_VIA_PEER, .peer = &tally_peers[3] };
+
+static const struct tally_nl_via tally_by_port = { .kind = TALLY_NL_VIA_PORT, .port = 8080 };
+
+static const struct tally tallies[] = {
+	{
+		.x = {
+			.present = { .limit = 1 },
+			.id = 1,
+			.name = "one",
+			.mode = TALLY_MODE_IDLE,
+			.limit = 200000,
+			.note = "first",
+			.peer = &tally_peers[0],
+			.via = &tally_by_peer,
+		},
+		.tags = { .tags = tally_tags, .len = 2 },
+	},
+	{
+		.x = {
+			.id = 2,
+			.name = "two",
+			.mode = TALLY_MODE_BUSY,
+			.peer = &tally_peers[1],
+			.via = &tally_by_port,
+		},
+	},
+	{
+		.x = {
+			.present = { .limit = 1 },
+			.id = 3,
+			.name = "three",
+			.mode = TALLY_MODE_BUSY,
+			.limit = 300000,
+			.peer = &tally_peers[2],
+			.via = &tally_by_port,
+		},
+		.tags = { .tags = &tally_tags[2], .len = 1 },
+	},
+};
 
 static int tally_tag_step(void *ctx, u32 *out)
 {
-	size_t *i = ctx;
+	struct tally_list *x = ctx;
 
-	if (*i == ARRAY_SIZE(tally_tags))
+	if (x->i == x->len)
 		return 0;
 
-	*out = tally_tags[(*i)++];
+	*out = x->tags[x->i++];
 
 	return 1;
 }
 
+static void tally_fill(const struct tally *e, struct tally_list *tags, struct tally_nl_get_attrs *x)
+{
+	*tags = e->tags;
+	*x = e->x;
+	x->tag.next = tally_tag_step;
+	x->tag.ctx = tags;
+}
+
+static const struct tally *tally_find(u32 id)
+{
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(tallies); i++)
+		if (tallies[i].x.id == id)
+			return &tallies[i];
+
+	return NULL;
+}
+
 static int tally_nl_get_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	struct tally_nl_get_do_attrs x = { .id = 1, .name = "one" };
+	struct nlattr *tb[TALLY_A_MAX + 1];
+	const struct tally *e;
+	struct tally_list tags;
+	struct tally_nl_get_attrs x;
+	int err;
+
+	err = nlmsg_parse(info->nlhdr, GENL_HDRLEN, tb, TALLY_A_MAX, tally_get_do_nl_policy, info->extack);
+
+	if (err)
+		return err;
+
+	if (!tb[TALLY_A_ID]) {
+		NL_SET_ERR_MSG(info->extack, "the request has no tally id");
+
+		return -EINVAL;
+	}
+
+	e = tally_find(nla_get_u32(tb[TALLY_A_ID]));
+
+	if (!e) {
+		NL_SET_ERR_MSG(info->extack, "no tally has this id");
+
+		return -ENOENT;
+	}
+
+	tally_fill(e, &tags, &x);
 
 	return tally_nl_get_do_reply(info, &x);
+}
+
+static int tally_filter(struct netlink_callback *cb)
+{
+	struct nlattr *tb[TALLY_A_MAX + 1];
+	int err;
+
+	err = nlmsg_parse(cb->nlh, GENL_HDRLEN, tb, TALLY_A_MAX, tally_get_dump_nl_policy, cb->extack);
+
+	if (err)
+		return err;
+
+	cb->args[1] = tb[TALLY_A_MODE] ? nla_get_u8(tb[TALLY_A_MODE]) : 0;
+
+	return 0;
 }
 
 static int tally_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 {
 	struct tally_nl_changed_attrs changed = { .id = 1 };
-	size_t i = 0;
-	struct tally_nl_get_dump_attrs x = {
-		.id = 1,
-		.name = "one",
-		.tag = { tally_tag_step, &i },
-	};
+	struct tally_list tags;
+	struct tally_nl_get_attrs x;
+	size_t i;
 	int err;
 
 	if (cb->args[0])
@@ -40,8 +160,14 @@ static int tally_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 
 	err = tally_nl_changed_event(skb, cb, &changed);
 
-	if (!err)
+	for (i = 0; !err && i < ARRAY_SIZE(tallies); i++) {
+		if (cb->args[1] && tallies[i].x.mode != cb->args[1])
+			continue;
+
+		tally_fill(&tallies[i], &tags, &x);
+
 		err = tally_nl_get_dump_reply(skb, cb, &x);
+	}
 
 	if (err < 0)
 		return err;
@@ -49,6 +175,11 @@ static int tally_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
 	cb->args[0] = 1;
 
 	return skb->len;
+}
+
+static int tally_nl_reset_doit(struct sk_buff *skb, struct genl_info *info)
+{
+	return 0;
 }
 
 struct tally_entry {
@@ -133,9 +264,48 @@ static int tally_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb
 	return skb->len;
 }
 
-static int tally_nl_reset_doit(struct sk_buff *skb, struct genl_info *info)
+static int tally_nl_sample_doit(struct sk_buff *skb, struct genl_info *info)
 {
-	return 0;
+	static const u8 blob[] = { 1, 2, 3 };
+	struct tally_nl_sample_attrs x = {
+		.small = 200,
+		.half = 60000,
+		.word = 4000000000U,
+		.size = 1ULL << 40,
+		.delta = -8,
+		.shift = -16000,
+		.offset = -2000000000,
+		.balance = -(1LL << 40),
+		.count = 1ULL << 33,
+		.change = -9,
+		.live = true,
+		.port = 8080,
+		.addr = 0xc0a80102,
+		.label = "every kind",
+		.blob = { blob, sizeof(blob) },
+	};
+
+	return tally_nl_sample_do_reply(info, &x);
+}
+
+static int tally_nl_count_dumpit(struct sk_buff *skb, struct netlink_callback *cb)
+{
+	struct tally_nl_count_attrs x;
+	int err;
+
+	for (; cb->args[0] < TALLY_COUNT; cb->args[0]++) {
+		x.id = cb->args[0] + 1;
+
+		err = tally_nl_count_dump_reply(skb, cb, &x);
+
+		if (err == -EMSGSIZE && skb->len)
+			break;
+
+		if (err < 0)
+			return err;
+	}
+
+	return skb->len;
 }
 
 static int __init tally_init(void)
@@ -152,4 +322,4 @@ module_init(tally_init);
 module_exit(tally_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
-MODULE_DESCRIPTION("Builds the generated family and reply headers of the tally spec");
+MODULE_DESCRIPTION("Serves the tally family through the generated headers, for the live tests");

@@ -1,0 +1,24 @@
+spec: tally.yaml
+records:
+  optional:
+    - get.limit
+    - get.note
+    - via.peer
+    - via.port
+  optional-request:
+    - get.peer
+    - get.offset
+    - get.mode
+  one-of: [via]
+c:
+  reply-header: tally/reply.h
+  push:
+    - walk.tag
+    - walk.peers
+  outputs:
+    uapi: linux/tally.h
+    policy: tally/policy.h
+    family: tally/family.h
+    reply: tally/reply.h
+    user: tally.h
+    runtime: netlinker.h

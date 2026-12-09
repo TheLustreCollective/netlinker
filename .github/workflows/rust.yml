@@ -127,14 +127,8 @@ jobs:
       - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
       - run: >-
           cargo run --locked --features cli -p netlinker-c --
-          netlinker-c/tests/module/tally.yaml
-          --uapi "$RUNNER_TEMP/module/include/linux/tally.h"
-          --policy "$RUNNER_TEMP/module/include/tally/policy.h"
-          --family "$RUNNER_TEMP/module/include/tally/family.h"
-          --reply "$RUNNER_TEMP/module/include/tally/reply.h"
-          --reply-header tally/reply.h
-          --push walk.tag
-          --push walk.peers
+          --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/module/include"
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
   cargo_msrv:
     name: Cargo MSRV
