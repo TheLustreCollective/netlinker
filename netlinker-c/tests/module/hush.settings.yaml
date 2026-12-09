@@ -4,6 +4,7 @@ records:
     - show.note
     - show.peer
 c:
+  split-ops-guard: HAVE_GENL_SPLIT_OPS
   reply-header: hush/reply.h
   push:
     - show.peers
