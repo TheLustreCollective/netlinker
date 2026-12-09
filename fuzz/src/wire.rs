@@ -50,13 +50,11 @@ impl Transport for Script<'_> {
     }
 }
 
-/// Polls `f` once. The transports here never wait, so `f` ends in that poll.
+/// `Pending` means a transport waited, which a `Script` never does: a bug.
 pub fn block_on<F: Future>(f: F) -> Poll<F::Output> {
     pin!(f).poll(&mut Context::from_waker(Waker::noop()))
 }
 
-/// Reads each attribute with each reader, and each nest to `depth` levels, and
-/// gives the number of attributes that it read.
 pub fn walk(set: &'static str, payload: &[u8], depth: usize) -> usize {
     Attrs::new(set, payload)
         .flatten()

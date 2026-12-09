@@ -1,5 +1,5 @@
-//! The two readers of one `stock` reply: the Rust reader of the C view and the
-//! C reader of the payload.
+//! The Rust reader reads the C view, not the payload, because C keeps only the
+//! last copy of a repeated attribute.
 
 use crate::{
     c::stock_text,
@@ -7,7 +7,6 @@ use crate::{
 };
 use netlinker::{Decode, Error};
 
-/// How the Rust and the C reader of one reply differ.
 #[derive(Debug, PartialEq)]
 pub enum Disagreement {
     Text { rust: String, c: String },
@@ -15,11 +14,8 @@ pub enum Disagreement {
     RustRefuses(Error),
 }
 
-/// The C reader checks each copy of an attribute, so it can refuse an earlier
-/// copy that the C view drops; `refused` says if the Rust reader of the whole
-/// payload refuses it too. The C reader reads a set, not an operation, so it
-/// leaves the checks of presence, repeats, values and unknown kinds to its
-/// caller, and a C string is bytes, so it takes text that is not UTF-8.
+/// The C reader leaves some checks to its caller and checks copies that the C
+/// view drops, so only those differences pass; see the fuzz README.
 pub fn agree(
     rust: Result<String, Error>,
     c: Option<String>,
@@ -44,7 +40,6 @@ pub fn agree(
     }
 }
 
-/// Reads the reply `command` with `payload` as its attributes with both readers.
 pub fn diff<'a, T: Decode<'a> + Record>(
     command: u8,
     payload: &'a [u8],

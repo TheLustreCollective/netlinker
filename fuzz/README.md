@@ -64,3 +64,18 @@ A panic in `reply_diff` or `request_diff` prints the two sides: for replies,
 the canonical text of each reader (`name=value;` in attribute order, strings as
 `s` and hex, binaries as `b` and hex); for requests, the bytes of each writer.
 An allocation panic names the size of the allocation and of the input.
+
+## Where the two reply readers may differ
+
+`reply_diff` accepts three differences between the Rust and the C reader, and
+panics on every other one:
+
+- The C reader reads a set, not an operation. It leaves to its caller the
+  checks for a missing attribute, a repeated attribute, a refused value and an
+  unknown kind. The Rust reader makes these checks.
+- The C reader checks each copy of a repeated attribute and keeps the last
+  one. The Rust reader reads the C view, which holds only the last copy. When C
+  refuses an earlier copy, the Rust reader of the whole payload must refuse it
+  too.
+- A C string is bytes, so the C reader takes text that is not UTF-8. The Rust
+  reader refuses it. `fuzz/tests/differences.rs` pins this difference.
