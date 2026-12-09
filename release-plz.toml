@@ -4,7 +4,3 @@ git_release_generate_notes = true
 [[package]]
 git_release_enable = false
 name = "netlinker-build"
-
-[[package]]
-git_release_enable = false
-name = "netlinker-c"
