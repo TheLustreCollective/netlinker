@@ -221,16 +221,19 @@ impl<'a> ::netlinker::Decode<'a> for Get<'a> {
 pub struct Walk {
     pub tag: ::std::vec::Vec<u32>,
     pub peers: ::std::vec::Vec<Peer>,
+    pub hosts: ::std::vec::Vec<Peer>,
 }
 impl<'a> ::netlinker::Decode<'a> for Walk {
     fn decode(payload: &'a [u8]) -> ::core::result::Result<Self, ::netlinker::Error> {
         let mut tag = ::netlinker::List::new("tally", "tag");
         let mut peers = ::netlinker::List::new("tally", "peers");
+        let mut hosts = ::netlinker::List::new("tally", "hosts");
         for attr in ::netlinker::Attrs::new("tally", payload) {
             let attr = attr?;
             match attr.kind() {
                 8 => tag.put(attr.u32())?,
                 9 => peers.set(<Peer as ::netlinker::Decode>::decode(attr.bytes())?),
+                12 => hosts.set(<Peer as ::netlinker::Decode>::decode(attr.bytes())?),
                 1 => {}
                 kind => {
                     return ::core::result::Result::Err(::netlinker::Error::Unknown {
@@ -243,6 +246,7 @@ impl<'a> ::netlinker::Decode<'a> for Walk {
         ::core::result::Result::Ok(Self {
             tag: tag.into_vec(),
             peers: peers.into_vec(),
+            hosts: hosts.into_vec(),
         })
     }
 }

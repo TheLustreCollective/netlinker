@@ -34,7 +34,7 @@ enum Case {
     Each,
     Busy,
     Reset,
-    Walk,
+    Walk(fn(&Walk) -> String),
     Sample,
     Count,
     IdZero,
@@ -118,6 +118,10 @@ fn walk(x: &Walk) -> String {
     )
 }
 
+fn hosts(x: &Walk) -> String {
+    format!("hosts {}\n", list(x.hosts.iter().map(peer)))
+}
+
 fn sample(x: &Sample<'_>) -> String {
     format!(
         "small {}, half {}, word {}, size {}, delta {}, shift {}, offset {}, balance {}, count {}, change {}, live {}, port {}, addr {}, label {}, blob {}\n",
@@ -181,14 +185,14 @@ fn one(id: u32) -> GetDoRequest {
     }
 }
 
-async fn walks() -> Result<String, Error> {
+async fn walks(render: fn(&Walk) -> String) -> Result<String, Error> {
     let mut genl = connect().await;
     let mut client = TallyClient::new(&mut genl);
     let mut xs = client.walk_dump().await?;
     let mut text = String::new();
 
     while let Some(x) = xs.next().await? {
-        text.push_str(&walk(&x));
+        text.push_str(&render(&x));
     }
 
     Ok(text)
@@ -230,7 +234,7 @@ async fn rust(case: Case) -> Result<String, Error> {
                 .await
                 .map(|()| "acknowledged\n".to_owned())
         }
-        Case::Walk => walks().await,
+        Case::Walk(render) => walks(render).await,
         Case::Sample => {
             let mut genl = connect().await;
 
@@ -404,7 +408,13 @@ async fn a_do_with_no_reply_is_acknowledged() {
 #[tokio::test]
 #[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
 async fn a_dump_of_pushed_lists_gets_each_tag_and_peer() {
-    assert_snapshot!(rust(Case::Walk).await.expect("a walk"), @"tags [7, 8], peers [10.0.0.1, 10.0.0.2]");
+    assert_snapshot!(rust(Case::Walk(walk)).await.expect("a walk"), @"tags [7, 8], peers [10.0.0.1, 10.0.0.2]");
+}
+
+#[tokio::test]
+#[ignore = "needs the tally module loaded; CI loads it in the Kernel Module job"]
+async fn a_dump_of_a_list_put_by_value_gets_each_host() {
+    assert_snapshot!(rust(Case::Walk(hosts)).await.expect("a walk"), @"hosts [10.0.0.1, 10.0.0.2]");
 }
 
 #[tokio::test]
@@ -509,7 +519,8 @@ async fn a_filter_out_of_the_enum_is_refused_by_the_start_hook() {
 #[test_case(Case::Each, "each")]
 #[test_case(Case::Busy, "busy")]
 #[test_case(Case::Reset, "reset")]
-#[test_case(Case::Walk, "walk")]
+#[test_case(Case::Walk(walk), "walk")]
+#[test_case(Case::Walk(hosts), "hosts")]
 #[test_case(Case::Sample, "sample")]
 #[test_case(Case::Count, "count")]
 #[test_case(Case::IdZero, "id-zero")]

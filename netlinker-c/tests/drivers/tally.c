@@ -68,7 +68,7 @@ static int tags(struct netlinker_cursor c)
 	return err;
 }
 
-static int peers(struct netlinker_cursor c)
+static int peers(struct netlinker_cursor c, int (*next)(struct netlinker_cursor *c, const struct nlattr **out))
 {
 	const char *sep = "";
 	const struct nlattr *x;
@@ -76,7 +76,7 @@ static int peers(struct netlinker_cursor c)
 
 	printf("[");
 
-	while ((err = tally_nl_tally_peers_next(&c, &x)) > 0) {
+	while ((err = next(&c, &x)) > 0) {
 		printf("%s", sep);
 		sep = ", ";
 
@@ -142,7 +142,22 @@ static int walk(const struct tally_nl_tally *x, void *arg)
 
 	printf(", peers ");
 
-	err = peers(x->peers);
+	err = peers(x->peers, tally_nl_tally_peers_next);
+
+	printf("\n");
+
+	return err;
+}
+
+static int hosts(const struct tally_nl_tally *x, void *arg)
+{
+	int err;
+
+	(void)arg;
+
+	printf("hosts ");
+
+	err = peers(x->hosts, tally_nl_tally_hosts_next);
 
 	printf("\n");
 
@@ -220,6 +235,9 @@ static int run(const char *name, struct netlinker_sock *s, int family, struct ne
 
 	if (!strcmp(name, "walk"))
 		return tally_nl_walk_dump(s, family, walk, NULL, e);
+
+	if (!strcmp(name, "hosts"))
+		return tally_nl_walk_dump(s, family, hosts, NULL, e);
 
 	if (!strcmp(name, "sample"))
 		return tally_nl_sample_do(s, family, sample, NULL, e);
