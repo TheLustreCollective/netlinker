@@ -43,7 +43,7 @@ impl Id {
         match self {
             Self::DecodeStat | Self::EncodeSet => 0,
             Self::DecodeGet => 3,
-            Self::ReplayTen | Self::ReplayThousand => 9,
+            Self::ReplayTen | Self::ReplayThousand => 8,
         }
     }
 }
