@@ -2,12 +2,18 @@ use netlinker_build::settings::{C, Records};
 use netlinker_c::{Builder, Error, Output, Source, configure, from_settings};
 use netlinker_fixtures::{keys, scratch, setters};
 use std::{collections::BTreeSet, fs, path::PathBuf};
+use test_case::test_case;
 
 const STOCK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply/stock.yaml");
 
 const SETTINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/reply/stock.settings.yaml"
+);
+
+const EVERY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/reply/every.settings.yaml"
 );
 
 fn stock() -> Builder {
@@ -24,6 +30,22 @@ fn stock() -> Builder {
     .fold(configure(), Builder::optional)
     .one_of("route")
     .reply_header("stock_nl_reply.h")
+}
+
+fn every() -> Builder {
+    stock()
+        .optional_request("get.id")
+        .optional_reply("get.name")
+        .push("lists.tag")
+        .licence("MIT")
+        .validate_guard("HAVE_VALIDATE")
+        .resv_start_op_guard("HAVE_RESV_START_OP")
+        .runtime_header("lib/netlinker.h")
+        .kernel_include_prefix("uapi/")
+        .kernel_doc(true)
+        .parallel_ops(true)
+        .netnsok(true)
+        .sized_reads(["get"])
 }
 
 fn settings(name: &str, text: &str) -> PathBuf {
@@ -48,27 +70,35 @@ fn each_setter_of_the_builder_has_a_key() {
     assert_eq!(keys, setters(include_str!("../src/builder.rs")));
 }
 
-#[test]
-fn the_settings_file_of_the_stock_spec_gives_the_output_of_the_equal_builder_calls() {
-    let root = scratch(env!("CARGO_TARGET_TMPDIR"), "settings-stock");
+#[test_case(SETTINGS, &stock(), "settings-stock" ; "stock")]
+#[test_case(EVERY, &every(), "settings-every" ; "every key")]
+fn a_settings_file_gives_the_output_of_the_equal_builder_calls(
+    file: &str,
+    builder: &Builder,
+    name: &str,
+) {
+    let root = scratch(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("{name}-{}", std::process::id()),
+    );
 
-    from_settings(SETTINGS).unwrap().write(&root).unwrap();
+    from_settings(file).unwrap().write(&root).unwrap();
 
     let source = Source::parse("stock.yaml", &fs::read_to_string(STOCK).unwrap()).unwrap();
 
     let expected = [
-        ("stock.h", stock().generate(&source, Output::Uapi)),
+        ("stock.h", builder.generate(&source, Output::Uapi)),
         (
             "stock_nl_policy.h",
-            stock().generate(&source, Output::Policy),
+            builder.generate(&source, Output::Policy),
         ),
         (
             "stock_nl_family.h",
-            stock().generate(&source, Output::Family),
+            builder.generate(&source, Output::Family),
         ),
-        ("stock_nl_reply.h", stock().generate(&source, Output::Reply)),
-        ("stock_nl_user.h", stock().generate(&source, Output::User)),
-        ("netlinker.h", stock().runtime()),
+        ("stock_nl_reply.h", builder.generate(&source, Output::Reply)),
+        ("stock_nl_user.h", builder.generate(&source, Output::User)),
+        ("netlinker.h", builder.runtime()),
     ]
     .map(|(name, x)| (name, x.unwrap()));
 
@@ -104,11 +134,20 @@ fn a_spec_that_does_not_exist_names_the_settings_file_and_the_spec() {
     ));
 }
 
-#[test]
-fn a_refused_path_gives_the_error_of_the_builder_and_names_the_settings_file() {
+#[test_case("c:\n  reply-header: stock_nl_reply.h\n  push: [lists.nothing]\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `lists.nothing`: no attribute `nothing`" ; "a path that names no attribute")]
+#[test_case("records:\n  optional-request: [item.id]\nc:\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `item.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request path of a set")]
+#[test_case("c:\n  validate-guard: HAVE-VALIDATE\n  outputs:\n    family: stock_nl_family.h\n", "the validate guard: `HAVE-VALIDATE` cannot be part of a C identifier" ; "a validate guard with a hyphen")]
+#[test_case("c:\n  licence: GPL-2.0\n  outputs:\n    uapi: stock.h\n", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "a licence that the spec does not have")]
+fn a_value_that_the_builder_refuses_gives_its_error_and_names_the_settings_file(
+    text: &str,
+    message: &str,
+) {
     let x = settings(
-        "settings-c-refused",
-        "spec: stock.yaml\nc:\n  reply-header: stock_nl_reply.h\n  push: [lists.nothing]\n  outputs:\n    reply: stock_nl_reply.h\n",
+        &format!(
+            "settings-c-{}",
+            message.replace(|x: char| !x.is_alphanumeric(), "-")
+        ),
+        &format!("spec: stock.yaml\n{text}"),
     );
 
     let error = from_settings(&x)
@@ -116,11 +155,5 @@ fn a_refused_path_gives_the_error_of_the_builder_and_names_the_settings_file() {
         .write(x.parent().unwrap())
         .unwrap_err();
 
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "{}: setting `lists.nothing`: no attribute `nothing`",
-            x.display()
-        )
-    );
+    assert_eq!(error.to_string(), format!("{}: {message}", x.display()));
 }
