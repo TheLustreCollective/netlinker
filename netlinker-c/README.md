@@ -212,7 +212,9 @@ with `<family>_nl_strict`. It gives `-EINVAL` and names the attribute in
 - an attribute above the max of its set, or with no entry in the policy of
   the request: `unknown attribute`;
 - an attribute with `NLA_F_NESTED` whose policy is not a nest: `nested flag on
-  a scalar attribute`.
+  a scalar attribute`;
+- a second attribute of one type that is not `multi-attr`: `duplicate
+  attribute`, at the second one.
 
 A reader always parses strictly. An operation with
 `dont-validate: [strict]`, or `[dump-strict]` for its dump, asks the kernel for

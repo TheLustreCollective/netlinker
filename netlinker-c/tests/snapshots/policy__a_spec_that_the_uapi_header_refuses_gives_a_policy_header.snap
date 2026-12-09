@@ -17,10 +17,12 @@ static const struct nla_policy tiny_get_nl_policy[TINY_A_MAX + 1] = {
 	[TINY_A_ID] = { .type = NLA_U32, },
 };
 
-static inline int tiny_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, struct netlink_ext_ack *extack)
+static inline int tiny_nl_strict(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
 {
 	const struct nlattr *a;
 	int rem;
+
+	memset(seen, 0, sizeof(*seen) * (maxtype + 1));
 
 	nla_for_each_attr(a, head, len, rem) {
 		int type = nla_type(a);
@@ -36,6 +38,14 @@ static inline int tiny_nl_strict(const struct nlattr *head, int len, int maxtype
 			NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
 			return -EINVAL;
 		}
+
+		if (seen[type] && !(repeat && repeat[type])) {
+			NL_SET_BAD_ATTR(extack, a);
+			NL_SET_ERR_MSG(extack, "duplicate attribute");
+			return -EINVAL;
+		}
+
+		seen[type] = (struct nlattr *)a;
 	}
 
 	return 0;
@@ -53,7 +63,7 @@ static inline int tiny_nl_get_req_parse(const struct nlmsghdr *nlh, struct tiny_
 	struct nlattr *tb[TINY_A_MAX + 1];
 	int err;
 
-	err = tiny_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), TINY_A_MAX, tiny_get_nl_policy, extack);
+	err = tiny_nl_strict(nlmsg_attrdata(nlh, GENL_HDRLEN), nlmsg_attrlen(nlh, GENL_HDRLEN), TINY_A_MAX, tiny_get_nl_policy, NULL, tb, extack);
 
 	if (err)
 		return err;

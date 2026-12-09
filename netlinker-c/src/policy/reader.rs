@@ -283,6 +283,18 @@ impl Reader {
             ),
         };
 
+        let repeat: Vec<&Ident> = self
+            .fields
+            .iter()
+            .filter(|x| x.attribute.multi)
+            .map(|x| &x.attribute.constant)
+            .collect();
+
+        let table = match repeat.is_empty() {
+            true => quote!(NULL),
+            false => quote!(repeat),
+        };
+
         quote! {
             struct $tag {
                 $(&self.presence)
@@ -292,10 +304,11 @@ impl Reader {
             static inline int $(&self.parse)($from, struct $tag *x, struct netlink_ext_ack *extack)
             {
                 struct nlattr *tb[$max + 1];
+                $(if !repeat.is_empty() => static const u8 repeat[$max + 1] = { $(for x in &repeat join (, ) => [$(*x)] = 1) };)
                 $(if self.listed() => struct $(&cursor.tag) all = { $(&start), $(&length) };)
                 int err;
 
-                err = $strict($start, $length, $max, $policy, extack);
+                err = $strict($start, $length, $max, $policy, $table, tb, extack);
 
                 if (err)
                     return err;
@@ -428,10 +441,12 @@ impl Readers {
 
         let check = self.strict().map(|x| {
             quote! {
-                static inline int $x(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, struct netlink_ext_ack *extack)
+                static inline int $x(const struct nlattr *head, int len, int maxtype, const struct nla_policy *policy, const u8 *repeat, struct nlattr **seen, struct netlink_ext_ack *extack)
                 {
                     const struct nlattr *a;
                     int rem;
+
+                    memset(seen, 0, sizeof(*seen) * (maxtype + 1));
 
                     nla_for_each_attr(a, head, len, rem) {
                         int type = nla_type(a);
@@ -447,6 +462,14 @@ impl Readers {
                             NL_SET_ERR_MSG(extack, "nested flag on a scalar attribute");
                             return -EINVAL;
                         }
+
+                        if (seen[type] && !(repeat && repeat[type])) {
+                            NL_SET_BAD_ATTR(extack, a);
+                            NL_SET_ERR_MSG(extack, "duplicate attribute");
+                            return -EINVAL;
+                        }
+
+                        seen[type] = (struct nlattr *)a;
                     }
 
                     return 0;

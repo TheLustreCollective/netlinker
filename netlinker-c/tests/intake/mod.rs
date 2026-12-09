@@ -10,6 +10,7 @@ use test_case::test_case;
 const PUT: u8 = 1;
 const GET: u8 = 2;
 const PAD: u16 = 1;
+const UID: u16 = 1;
 const ID: u16 = 4;
 const OWNER: u16 = 18;
 const TAG: u16 = 19;
@@ -18,6 +19,7 @@ const ABOVE_OWNER_MAX: u16 = 3;
 const NESTED: u16 = 0x8000;
 const HEADERS: usize = 20;
 const NEST_HEADER: usize = 4;
+const U32_ATTRIBUTE: usize = 8;
 
 fn read(case: &str, command: u8, body: &[u8]) -> String {
     let mut x = Command::new(reader())
@@ -216,4 +218,38 @@ fn a_nest_with_the_nested_flag_is_accepted() {
     let out = read("put", PUT, &with(&empty(), OWNER | NESTED, &[]));
 
     assert!(out.contains("owner uid present=0 0\n"), "{out}");
+}
+
+fn twice(kind: u16) -> Vec<u8> {
+    let mut body = vec![];
+
+    for _ in 0..2 {
+        netlinker::put(&mut body, kind, &[1, 0, 0, 0]).expect("an attribute");
+    }
+
+    body
+}
+
+#[test]
+fn a_scalar_twice_is_refused_at_the_offset_of_the_second() {
+    assert_eq!(
+        read("put", PUT, &twice(ID)),
+        refused(HEADERS + U32_ATTRIBUTE, "duplicate attribute")
+    );
+}
+
+#[test]
+fn a_list_item_twice_is_accepted() {
+    let out = read("put", PUT, &twice(TAG));
+
+    assert!(out.contains("tag present=1: 1 1\n"), "{out}");
+}
+
+#[test]
+fn a_scalar_twice_inside_a_nest_is_refused_at_the_offset_of_the_second() {
+    let out = read("put", PUT, &with(&empty(), OWNER | NESTED, &twice(UID)));
+
+    let line = refused(HEADERS + NEST_HEADER + U32_ATTRIBUTE, "duplicate attribute");
+
+    assert!(out.contains(&line), "{out}");
 }
