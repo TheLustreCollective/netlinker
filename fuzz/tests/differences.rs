@@ -21,8 +21,14 @@ fn texts(name: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn rust_reads_a_string_with_no_nul() {
-    assert!(Texts::decode(&texts(b"ab")).is_ok());
+fn rust_refuses_a_string_with_no_nul() {
+    assert_eq!(
+        Texts::decode(&texts(b"ab")),
+        Err(Error::Unterminated {
+            set: "item",
+            attr: "name"
+        })
+    );
 }
 
 #[test]

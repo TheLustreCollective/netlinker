@@ -56,6 +56,14 @@ Field types map straightforwardly: fixed-width integers keep their width,
 `flag` is `bool`, and `multi-attr` is `Vec<_>`. Strings and binaries borrow
 from the reply buffer, so structs containing them carry a lifetime parameter.
 
+A `string` attribute must end with its zero byte and hold no other zero byte,
+as the kernel puts it; with `checks: { unterminated-ok: true }` on the
+attribute, the reader also takes it without that last zero byte. The writer
+refuses a string with a zero byte inside. The Rust reader also refuses a
+string that is not UTF-8: the spec names no encoding, and the C reader passes
+the bytes on as they are. Use the `binary` type for an attribute that holds
+other bytes.
+
 ## Using it in `build.rs`
 
 ```sh

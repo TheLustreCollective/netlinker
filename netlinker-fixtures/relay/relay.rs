@@ -43,7 +43,7 @@ impl<'a> ::netlinker::Decode<'a> for Radio<'a> {
         for attr in ::netlinker::Attrs::new("radio", payload) {
             let attr = attr?;
             match attr.kind() {
-                1 => band.put(attr.str())?,
+                1 => band.put(attr.str_unterminated_ok())?,
                 kind => {
                     return ::core::result::Result::Err(::netlinker::Error::Unknown {
                         set: "radio",
