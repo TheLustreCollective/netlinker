@@ -204,6 +204,14 @@ later refuse both with `-EINVAL`, because `nlmsg_parse` and
 `nla_parse_nested` became strict there. A `uint` or `sint`
 reader needs `nla_get_uint` and `nla_get_sint` of Linux 6.7.
 
+So on Linux 5.2 and later a reader parses strictly. An operation with
+`dont-validate: [strict]`, or `[dump-strict]` for its dump, asks the kernel for
+the liberal parse; a reader does not give it, so such an operation reads its
+request by hand. A `multi-attr` flag has only its present bit, as a flag has.
+The bytes struct has the shape of `struct <family>_nl_binary` of the reply
+header but its own name, because each header compiles alone and the family
+header includes both.
+
 A reader record, the cursor and the bytes struct have struct tags, and C
 keeps struct and enum tags in one namespace: a tag that the uAPI header or
 the reply header also has is a generator error with both places.
