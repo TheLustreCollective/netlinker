@@ -117,7 +117,7 @@ impl Call {
 
         let flags = match (x.mode, reader, &self.event) {
             (Mode::Dump, _, _) => "NLM_F_DUMP",
-            (Mode::Do, Some(_), None) => "NETLINKER_REPLY",
+            (Mode::Do, Some(_), None) => "0",
             (Mode::Do, None, _) | (Mode::Do, Some(_), Some(_)) => "NLM_F_ACK",
         };
 
