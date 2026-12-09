@@ -1,0 +1,26 @@
+---
+source: netlinker-c/tests/intake/mod.rs
+expression: put(&full())
+---
+ok
+small 254
+half 65244
+id 4275878552
+size 18364758544493064720
+delta -2
+shift -300
+offset -70000
+balance -5000000000
+count 1099511627776
+change -7
+port 8080
+addr 0xa000001
+state 2
+live
+name intake
+blob 00 01 ff
+owner uid present=1 1000
+owner home path present=1 /home/x
+tag present=1: 5 6 7
+label present=1: a bc
+shelf present=1: { row present=1 1 slot present=1: 10 11 } { row present=0 0 slot present=0: }
