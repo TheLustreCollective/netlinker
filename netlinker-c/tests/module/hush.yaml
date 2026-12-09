@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+name: hush
+doc: A family of the module test with no event, so that a do with a reply asks for no ACK.
+protocol: genetlink
+attribute-sets:
+  - name: hush
+    attributes:
+      - { name: id, type: u32 }
+operations:
+  list:
+    - name: echo
+      doc: Reply with the id of the request.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id ]
+    - name: mute
+      doc: Return success with no reply, as a handler with a bug does.
+      attribute-set: hush
+      do:
+        request:
+          attributes: [ id ]
+        reply:
+          attributes: [ id ]

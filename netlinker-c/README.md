@@ -1136,6 +1136,12 @@ each scalar type, policy refusals, a handler error with extack text, a dump
 that resumes over several messages, and `parallel_ops`. It has no multicast
 group, because the generators do not write one yet.
 
+The same module serves a second family, `hush` (`tests/module/hush.yaml`),
+which has no event operation, so a `do` with a reply asks for no ACK. Its
+`mute` handler returns success with no reply, the bug that the wire rule turns
+into `-ENOMSG` and `Error::NoReply`; the live tests check that both clients
+give that error at once and then get the reply of an `echo` on the same socket.
+
 The ignored tests in `tests/live.rs` talk to the loaded family with the Rust
 client of the same spec and with a C program built from the user header and
 libnl3, and check that both clients read the same records and refusals.
@@ -1145,9 +1151,11 @@ Linux, the headers of the running kernel, libnl3, `pkg-config`, and root:
 ```sh
 mkdir -p /tmp/tally
 cp -R netlinker-c/tests/module/. /tmp/tally
-mkdir -p /tmp/tally/include/linux /tmp/tally/include/tally
+mkdir -p /tmp/tally/include/linux /tmp/tally/include/tally /tmp/tally/include/hush
 cargo run --features cli -p netlinker-c -- \
   --settings netlinker-c/tests/module/tally.settings.yaml --root /tmp/tally/include
+cargo run --features cli -p netlinker-c -- \
+  --settings netlinker-c/tests/module/hush.settings.yaml --root /tmp/tally/include
 make -C "/lib/modules/$(uname -r)/build" M=/tmp/tally modules
 
 echo "tally start" | sudo tee /dev/kmsg

@@ -110,18 +110,22 @@ fn the_committed_output_matches_the_generator(builder: Builder, spec: &str, file
     );
 }
 
-#[test]
-fn the_committed_tally_matches_its_settings_file() {
+#[test_case("tally" ; "tally")]
+#[test_case("hush" ; "hush")]
+fn the_committed_module_family_matches_its_settings_file(name: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
 
-    let file = from_settings(dir.join("../netlinker-c/tests/module/tally.settings.yaml"))
+    let file = from_settings(dir.join(format!("../netlinker-c/tests/module/{name}.settings.yaml")))
         .expect("a valid settings file")
-        .out_dir(scratch(env!("CARGO_TARGET_TMPDIR"), "tally-settings"))
+        .out_dir(scratch(
+            env!("CARGO_TARGET_TMPDIR"),
+            &format!("{name}-settings"),
+        ))
         .compile::<Strict>()
         .expect("a written family file");
 
     fresh(
-        &dir.join("tally/tally.rs"),
+        &dir.join(format!("{name}/{name}.rs")),
         &fs::read_to_string(file).expect("the family file"),
     );
 }

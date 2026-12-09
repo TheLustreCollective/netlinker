@@ -130,10 +130,16 @@ jobs:
       - run: sudo apt-get update
       - run: sudo apt-get install --yes "linux-headers-$(uname -r)" libnl-3-dev libnl-genl-3-dev pkg-config
       - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/module"
-      - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+      - run: >-
+          mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+          "$RUNNER_TEMP/module/include/hush"
       - run: >-
           cargo run --locked --features cli -p netlinker-c --
           --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/module/include"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/module/hush.settings.yaml
           --root "$RUNNER_TEMP/module/include"
       - run: make -C "/lib/modules/$(uname -r)/build" M="$RUNNER_TEMP/module" modules
       # The same module with the split table of the guard and a family header that includes the policy header,
