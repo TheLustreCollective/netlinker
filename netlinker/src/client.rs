@@ -28,7 +28,51 @@ enum Stream {
         family: u16,
         events: &'static [u8],
         at: usize,
+        flag: Flag,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnInterrupt {
+    Fail,
+    Continue,
+}
+
+#[derive(Clone, Copy)]
+enum Flag {
+    Fail,
+    Continue,
+    Flagged,
+}
+
+impl Flag {
+    const fn new(x: OnInterrupt) -> Self {
+        match x {
+            OnInterrupt::Fail => Self::Fail,
+            OnInterrupt::Continue => Self::Continue,
+        }
+    }
+
+    const fn mark(&mut self, interrupted: bool) -> Result<(), Error> {
+        match (*self, interrupted) {
+            (Self::Fail, true) => Err(Error::Interrupted),
+            (Self::Continue, true) => {
+                *self = Self::Flagged;
+
+                Ok(())
+            }
+            (_, false) | (Self::Flagged, true) => Ok(()),
+        }
+    }
+
+    fn end(mut self, interrupted: bool) -> Result<(), Error> {
+        self.mark(interrupted)?;
+
+        match self {
+            Self::Flagged => Err(Error::Interrupted),
+            Self::Fail | Self::Continue => Ok(()),
+        }
+    }
 }
 
 /// A generic netlink client over a [`Transport`]. It looks up each family id once
@@ -87,9 +131,18 @@ impl<T: Transport> Client<T> {
     /// next request, which was not sent and can be sent again. A caller that puts a
     /// timeout on a dump must drop the client after the timeout.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
+        self.dump_with(request, OnInterrupt::Fail).await
+    }
+
+    pub async fn dump_with<R: Dump>(
+        &mut self,
+        request: &R,
+        on: OnInterrupt,
+    ) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
 
-        self.open(x, request, <R::Family as Family>::EVENTS).await?;
+        self.open(x, request, <R::Family as Family>::EVENTS, Flag::new(on))
+            .await?;
 
         Ok(Replies {
             client: self,
@@ -115,6 +168,7 @@ impl<T: Transport> Client<T> {
     /// drop the client after it.
     ///
     /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
+    /// A raw answer has no [`OnInterrupt`] choice: it fails at the flag.
     ///
     /// ```no_run
     /// use netlinker::{Client, Error, RawReply, RawRequest, Transport};
@@ -148,7 +202,8 @@ impl<T: Transport> Client<T> {
             flags: request.flags,
         };
 
-        self.open(x, &Verbatim(request.attributes), &[]).await?;
+        self.open(x, &Verbatim(request.attributes), &[], Flag::Fail)
+            .await?;
 
         Ok(RawReplies { client: self })
     }
@@ -158,6 +213,7 @@ impl<T: Transport> Client<T> {
         x: Command,
         payload: &impl Encode,
         events: &'static [u8],
+        flag: Flag,
     ) -> Result<(), Error> {
         let seq = self.send(x, payload).await?;
 
@@ -168,6 +224,7 @@ impl<T: Transport> Client<T> {
             family: x.family,
             events,
             at: 0,
+            flag,
         };
 
         Ok(())
@@ -277,6 +334,7 @@ impl<T: Transport> Client<T> {
                 family,
                 events,
                 ref mut at,
+                ref mut flag,
             } = self.stream
             else {
                 return Ok(None);
@@ -302,19 +360,25 @@ impl<T: Transport> Client<T> {
 
             let part = match x.kind {
                 kind @ (DONE | ERROR) => {
+                    let flag = *flag;
+
                     self.stream = Stream::Idle;
 
                     x.status()?;
 
-                    return match (interrupted, kind) {
-                        (true, _) => Err(Error::Interrupted),
-                        (false, DONE) => Ok(Some(Step::Done)),
-                        (false, _) => Ok(Some(Step::Ack)),
-                    };
+                    flag.end(interrupted)?;
+
+                    return Ok(Some(match kind {
+                        DONE => Step::Done,
+                        _ => Step::Ack,
+                    }));
                 }
                 kind if kind != family => return Err(Error::Unexpected { kind }),
-                _ if interrupted => return Err(Error::Interrupted),
-                _ => x.part(events)?,
+                _ => {
+                    flag.mark(interrupted)?;
+
+                    x.part(events)?
+                }
             };
 
             match part {

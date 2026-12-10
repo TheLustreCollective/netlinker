@@ -107,10 +107,35 @@ Error mapping:
   `Error::NoFamily` with the family name; an `ENOENT` from an operation stays
   `Error::Kernel`. The client does not keep a missing family, so the next
   request looks it up again.
-- A dump flagged as interrupted returns `Error::Interrupted` on that message.
-  An event message of the family (a command in `Family::EVENTS`) also gives
-  `Error::Interrupted` when it has the flag.
+- The kernel sets the interrupted flag on a dump whose table changed while it
+  ran. `Client::dump` returns `Error::Interrupted` on the flagged message
+  (`OnInterrupt::Fail`). An event message of the family (a command in
+  `Family::EVENTS`) also gives `Error::Interrupted` when it has the flag.
+  `Client::dump_with` takes the behavior for each dump: with
+  `OnInterrupt::Continue`, each record is given, the flagged ones too, and the
+  end of the dump is `Error::Interrupted` in place of `None`, also when only the
+  end mark has the flag. A kernel errno in the end mark stays `Error::Kernel`
+  and wins over the flag. `OnInterrupt::Continue` matches the C client, which
+  gives every row and then returns `-EINTR`. A raw answer always fails at the
+  flag.
 - Transport I/O errors become `Error::Transport`.
+
+```rust,no_run
+use netlinker::{Client, Dump, Error, OnInterrupt, Transport};
+
+async fn consistent<T: Transport, R: Dump>(client: &mut Client<T>, request: &R) -> Result<bool, Error> {
+    let mut replies = client.dump_with(request, OnInterrupt::Continue).await?;
+
+    loop {
+        match replies.next().await {
+            Ok(Some(_)) => {}
+            Ok(None) => return Ok(true),
+            Err(Error::Interrupted) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
+}
+```
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of
 responses (family IDs, typed replies, acks, kernel errors, or chunked dumps)
