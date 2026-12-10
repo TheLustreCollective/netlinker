@@ -240,6 +240,17 @@ The family header includes everything from the policy header, followed by a
 `<net/netlink.h>`, the uAPI header (behind the kernel include prefix, if one
 is set), and each header listed in `kernel-family.headers` (in spec order).
 
+With `policy_header("<path>")`, the family header writes `#include <path>`
+after the uAPI include, and before the reply header include, in place of the
+copy: the policies, the request readers and their helpers then come from the
+policy header, and the rest of the family header does not change. A project
+that writes both headers has each policy and each reader in one file only. The
+path has the rules of `reply_header`. The default table and the table of
+`split_ops_guard` size each policy as the policy header does, so the include
+gives the same code as the copy. `split_ops(true)` sizes each request policy by
+its request (see below), so `policy_header` with `split_ops(true)` is an error.
+In a settings file, `c.policy-header` needs `outputs.policy`.
+
 Every operation with a `do` or `dump` gets an entry in `genl_ops`:
 
 - Handlers have fixed names: `<family>_nl_<op>_doit` and `<family>_nl_<op>_dumpit`.
@@ -268,6 +279,7 @@ each request.
 | `parallel_ops(true)`                | `--parallel-ops`                   | Set `.parallel_ops = true` on `genl_family`                               |
 | `netnsok(true)`                     | `--netnsok`                        | Set `.netnsok = true` (allow the family in all network namespaces)        |
 | `kernel_include_prefix("<PREFIX>")` | `--kernel-include-prefix <PREFIX>` | Write `<PREFIX>` before the uAPI include of the policy and family headers |
+| `policy_header("<PATH>")`           | `--policy-header <PATH>`           | Include the policy header in place of a copy of its policies and readers  |
 | `reply_header("<PATH>")`            | `--reply-header <PATH>`            | Include the reply header and write a message function for each reply      |
 | `split_ops(true)`                   | `--split-ops`                      | Write a `genl_split_ops` table (see below)                                |
 | `split_ops_guard("<MACRO>")`        | `--split-ops-guard <MACRO>`        | Write the `genl_split_ops` table under `#ifdef <MACRO>`, else `genl_ops`  |
@@ -627,7 +639,8 @@ later.
 - Each request policy is sized to the largest attribute that the request
   names, not to the max of its set: `relay_get_nl_policy[RELAY_A_PEER + 1]`.
   A request attribute above it is refused by the kernel as unknown. Nested
-  policies keep the size of their set. The policy header does not change.
+  policies keep the size of their set. The policy header does not change,
+  so the family header cannot include it: `policy_header` is an error here.
   The request reader of the operation parses with the same size, so it
   reads no entry past the end of the policy. A handler that parses a request
   without the reader must pass `ARRAY_SIZE(<policy>) - 1` as the max type,
@@ -941,7 +954,7 @@ netlinker-c --settings stock.settings.yaml --root include
 `--check` writes nothing; it prints every out-of-date file and exits `1` (other
 errors exit `2`). `--kernel-doc`, `--license <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
-flags and `--reply-header` require `--family`, `--optional`,
+flags, `--policy-header` and `--reply-header` require `--family`, `--optional`,
 `--optional-request`, `--optional-reply`, `--one-of`, `--push` and `--push-values` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, `--split-ops` and `--split-ops-guard` exclude each other, and `--runtime`
@@ -994,6 +1007,7 @@ directory.
 | `c.split-ops-guard`        | `netlinker-c`     | macro; not with `c.split-ops: true`   | none           | `split_ops_guard` / `--split-ops-guard`             |
 | `c.parallel-ops`           | `netlinker-c`     | `true` or `false`                     | `false`        | `parallel_ops` / `--parallel-ops`                   |
 | `c.netnsok`                | `netlinker-c`     | `true` or `false`                     | `false`        | `netnsok` / `--netnsok`                             |
+| `c.policy-header`          | `netlinker-c`     | include path; needs `outputs.policy`  | none           | `policy_header` / `--policy-header`                 |
 | `c.reply-header`           | `netlinker-c`     | include path                          | none           | `reply_header` / `--reply-header`                   |
 | `c.runtime-header`         | `netlinker-c`     | include path                          | `netlinker.h`  | `runtime_header` / `--runtime-header`               |
 | `c.sized-reads`            | `netlinker-c`     | list of operations                    | `[]`           | `sized_reads` / `--sized-read`                      |
