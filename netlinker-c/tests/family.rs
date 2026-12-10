@@ -122,3 +122,115 @@ fn split_ops_leave_the_policy_header_alone() {
         output(&configure(), Output::Policy)
     );
 }
+
+fn policy_header() -> Builder {
+    configure().policy_header("relay_nl_policy.h")
+}
+
+fn guarded(builder: Builder) -> Builder {
+    builder
+        .split_ops_guard("HAVE_GENL_SPLIT_OPS")
+        .validate_guard("HAVE_GENL_VALIDATE")
+}
+
+#[test]
+fn the_family_header_with_a_policy_header() {
+    assert_snapshot!(output(&policy_header(), Output::Family));
+}
+
+#[test]
+fn the_family_header_with_a_policy_header_and_a_split_ops_guard() {
+    assert_snapshot!(output(&guarded(policy_header()), Output::Family));
+}
+
+fn paragraphs(text: &str) -> Vec<Vec<&str>> {
+    let code: Vec<_> = text
+        .lines()
+        .filter(|l| !l.starts_with("#include"))
+        .filter(|l| !l.contains("_NL_POLICY_H") && !l.contains("_NL_FAMILY_H"))
+        .filter(|l| !l.starts_with("/* SPDX") && !l.starts_with("/* Generated from"))
+        .collect();
+
+    code.split(|l| l.is_empty())
+        .filter(|x| !x.is_empty())
+        .map(<[&str]>::to_vec)
+        .collect()
+}
+
+#[test_case(configure(), policy_header() ; "the default table")]
+#[test_case(guarded(configure()), guarded(policy_header()) ; "the split ops guard")]
+fn the_policy_header_and_the_family_header_that_includes_it_are_the_family_header_with_the_copy(
+    copied: Builder,
+    included: Builder,
+) {
+    let policy = output(&included, Output::Policy);
+    let family = output(&included, Output::Family);
+
+    let joined: Vec<_> = paragraphs(&policy)
+        .into_iter()
+        .chain(paragraphs(&family))
+        .collect();
+
+    assert_eq!(joined, paragraphs(&output(&copied, Output::Family)));
+}
+
+#[test]
+fn the_family_header_includes_the_policy_header_after_the_uapi_header_and_before_the_reply_header()
+{
+    let text = output(
+        &policy_header().reply_header("relay_nl_reply.h"),
+        Output::Family,
+    );
+
+    let includes: Vec<_> = text
+        .lines()
+        .filter(|l| l.starts_with("#include <") && l.contains("relay"))
+        .take(3)
+        .collect();
+
+    assert_eq!(
+        includes,
+        [
+            "#include <linux/relay.h>",
+            "#include <relay_nl_policy.h>",
+            "#include <relay_nl_reply.h>"
+        ]
+    );
+}
+
+#[test]
+fn a_policy_header_with_split_ops_is_refused() {
+    let x = spec::generate(
+        &configure()
+            .policy_header("ledger_nl_policy.h")
+            .split_ops(true),
+        "specs/ledger.yaml",
+        include_str!("split.yaml"),
+        Output::Family,
+    )
+    .map_err(|e| e.to_string());
+
+    assert_eq!(
+        x,
+        Err(
+            "the operation table: `split_ops` with the `policy_header` setting is not supported"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn a_policy_header_path_that_adds_a_line_of_c_is_refused() {
+    let x = spec::generate(
+        &configure().policy_header("x.h>\nint x;"),
+        "specs/relay.yaml",
+        include_str!("kernel.yaml"),
+        Output::Family,
+    )
+    .map_err(|e| e.to_string());
+
+    assert_eq!(
+        x,
+        Err("the `policy_header` setting gives the header `x.h>\nint x;`, but only a plain relative path of letters, digits and `. / _ -` is accepted".to_owned())
+    );
+}

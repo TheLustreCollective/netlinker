@@ -28,6 +28,7 @@ c:
   split-ops-guard: HAVE_GENL_SPLIT_OPS
   parallel-ops: true
   netnsok: true
+  policy-header: sample_nl_policy.h
   reply-header: sample_nl_reply.h
   runtime-header: lib/netlinker.h
   sized-reads: [get]

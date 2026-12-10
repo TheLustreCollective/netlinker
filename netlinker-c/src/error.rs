@@ -131,6 +131,10 @@ pub enum Error {
     ValuesPushed { path: String },
     #[error("the settings `split-ops` and `split-ops-guard` are one choice: set one of them")]
     SplitOps,
+    #[error(
+        "the `policy-header` setting includes the policy header, but the settings file writes none; add `outputs.policy`"
+    )]
+    PolicyOutput,
     #[error("the C printer failed")]
     Print(#[from] std::fmt::Error),
     #[error("{path}: {message}")]

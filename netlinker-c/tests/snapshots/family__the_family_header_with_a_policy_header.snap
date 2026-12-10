@@ -1,0 +1,57 @@
+---
+source: netlinker-c/tests/family.rs
+expression: "output(&policy_header(), Output::Family)"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from specs/relay.yaml by netlinker-c. Do not edit. */
+
+#ifndef _RELAY_NL_FAMILY_H
+#define _RELAY_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/relay.h>
+#include <relay_nl_policy.h>
+
+#include <relay/hooks.h>
+
+static struct genl_family relay_nl_family;
+
+static int relay_nl_reset_doit(struct sk_buff *skb, struct genl_info *info);
+static int relay_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+static int relay_nl_get_doit(struct sk_buff *skb, struct genl_info *info);
+static int relay_nl_get_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+static const struct genl_ops relay_nl_ops[] = {
+	{
+		.cmd = RELAY_CMD_RESET,
+		.flags = GENL_ADMIN_PERM,
+		.doit = relay_nl_reset_doit,
+	},
+	{
+		.cmd = RELAY_CMD_WALK,
+		.validate = GENL_DONT_VALIDATE_DUMP,
+		.start = relay_walk_start,
+		.dumpit = relay_nl_walk_dumpit,
+		.done = relay_walk_done,
+	},
+	{
+		.cmd = RELAY_CMD_GET,
+		.flags = GENL_ADMIN_PERM | GENL_UNS_ADMIN_PERM,
+		.validate = GENL_DONT_VALIDATE_STRICT | GENL_DONT_VALIDATE_DUMP_STRICT,
+		.doit = relay_nl_get_doit,
+		.dumpit = relay_nl_get_dumpit,
+	},
+};
+
+static struct genl_family relay_nl_family = {
+	.name = RELAY_FAMILY_NAME,
+	.version = RELAY_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.ops = relay_nl_ops,
+	.n_ops = ARRAY_SIZE(relay_nl_ops),
+	.resv_start_op = __RELAY_CMD_MAX,
+};
+
+#endif /* _RELAY_NL_FAMILY_H */

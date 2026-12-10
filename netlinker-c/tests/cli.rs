@@ -397,6 +397,29 @@ fn the_reply_header_writes_each_list_of_the_push_flags_as_a_pushed_list() {
     assert_eq!(fs::read_to_string(path).unwrap(), expected);
 }
 
+#[test]
+fn the_policy_header_flag_writes_the_family_header_that_includes_the_policy_header() {
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-policy-header").join("relay_nl_family.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(KERNEL)
+        .arg("--family")
+        .arg(&path)
+        .args(["--policy-header", "relay_nl_policy.h"])
+        .output()
+        .expect("the tool runs");
+
+    let expected = netlinker_c::configure()
+        .policy_header("relay_nl_policy.h")
+        .generate(
+            &netlinker_c::Source::read(KERNEL).unwrap(),
+            netlinker_c::Output::Family,
+        )
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
 const VALUES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/reply/values.yaml");
 
 #[test]
