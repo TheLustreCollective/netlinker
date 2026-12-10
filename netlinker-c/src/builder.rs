@@ -165,6 +165,13 @@ impl Builder {
     }
 
     #[must_use]
+    pub fn policy_header(mut self, path: impl Into<String>) -> Self {
+        self.kernel.policy_header = Some(path.into());
+
+        self
+    }
+
+    #[must_use]
     pub fn reply_header(mut self, path: impl Into<String>) -> Self {
         self.kernel.reply_header = Some(path.into());
 

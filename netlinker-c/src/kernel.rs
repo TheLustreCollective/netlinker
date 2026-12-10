@@ -34,6 +34,7 @@ pub(crate) struct Settings {
     pub(crate) parallel_ops: bool,
     pub(crate) netnsok: bool,
     pub(crate) include_prefix: Option<String>,
+    pub(crate) policy_header: Option<String>,
     pub(crate) reply_header: Option<String>,
 }
 
@@ -46,6 +47,7 @@ impl Settings {
             parallel_ops: false,
             netnsok: false,
             include_prefix: None,
+            policy_header: None,
             reply_header: None,
         }
     }
@@ -255,6 +257,7 @@ struct Header<'x> {
     record: Ident,
     table: Ident,
     entries: Vec<Entry>,
+    policy: Option<Include>,
     reply: Option<(Include, Vec<Message>)>,
 }
 
@@ -405,6 +408,7 @@ impl family::Header for Header<'_> {
             #include <net/netlink.h>
 
             #include <$(&self.include)>
+            $(if let Some(policy) = &self.policy => #include <$policy>)
             $(if let Some((reply, _)) = &self.reply => #include <$reply>)
         };
 
@@ -421,10 +425,15 @@ impl family::Header for Header<'_> {
 
         let handlers = self.entries.iter().flat_map(|e| e.handlers.handlers());
 
+        let policies = match &self.policy {
+            Some(_) => None,
+            None => Some(self.policies.render()),
+        };
+
         Ok([includes]
             .into_iter()
             .chain(headers)
-            .chain(self.policies.render())
+            .chain(policies.into_iter().flatten())
             .chain([
                 quote!(static struct genl_family $(&self.record);),
                 quote!($(for handler in handlers join ($['\r']) => $(handler.prototype()))),
@@ -465,13 +474,24 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
     let headers = headers(x)?;
     let entries = entries(x, &settings.split)?;
 
-    let policies = policies(
-        x,
-        match settings.split {
-            Split::Off | Split::Guarded(_) => Size::Set,
-            Split::On => Size::Request,
-        },
-    )?;
+    let policy = settings
+        .policy_header
+        .as_ref()
+        .map(|path| Include::setting("policy_header", path.clone()))
+        .transpose()?;
+
+    let size = match (&settings.split, &policy) {
+        (Split::Off | Split::Guarded(_), _) => Size::Set,
+        (Split::On, None) => Size::Request,
+        (Split::On, Some(_)) => {
+            return Err(unsupported(
+                Place::Table,
+                "`split_ops` with the `policy_header` setting",
+            ));
+        }
+    };
+
+    let policies = policies(x, size)?;
     let family = lower(&spec.name);
 
     let guard = Family::guard(Place::FamilyGuard, format!("{}_NL_FAMILY_H", x.upper()))?;
@@ -508,6 +528,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         record,
         table,
         entries,
+        policy,
         reply,
     })
 }

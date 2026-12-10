@@ -69,6 +69,9 @@ File {
         ),
         parallel_ops: true,
         netnsok: true,
+        policy_header: Some(
+            "sample_nl_policy.h",
+        ),
         reply_header: Some(
             "sample_nl_reply.h",
         ),

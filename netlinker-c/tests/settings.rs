@@ -48,6 +48,7 @@ fn every() -> Builder {
         .kernel_doc(true)
         .parallel_ops(true)
         .netnsok(true)
+        .policy_header("stock_nl_policy.h")
         .sized_reads(["get"])
 }
 
@@ -177,6 +178,20 @@ fn split_ops_and_its_guard_in_one_settings_file_are_an_error() {
 }
 
 #[test]
+fn a_policy_header_with_no_policy_output_is_an_error_of_the_settings_file() {
+    let x = settings(
+        "settings-c-policy-output",
+        "spec: stock.yaml\nc:\n  policy-header: stock_nl_policy.h\n  outputs:\n    family: stock_nl_family.h\n",
+    );
+
+    assert!(matches!(
+        from_settings(&x),
+        Err(Error::Settings { file, source })
+            if file == x.display().to_string() && matches!(*source, Error::PolicyOutput)
+    ));
+}
+
+#[test]
 fn a_spec_that_does_not_exist_names_the_settings_file_and_the_spec() {
     let x = settings("settings-c-no-spec", "spec: none.yaml\n");
 
@@ -191,6 +206,7 @@ fn a_spec_that_does_not_exist_names_the_settings_file_and_the_spec() {
 #[test_case("c:\n  reply-header: stock_nl_reply.h\n  push: [lists.nothing]\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `lists.nothing`: no attribute `nothing`" ; "a path that names no attribute")]
 #[test_case("records:\n  optional-request: [item.id]\nc:\n  outputs:\n    reply: stock_nl_reply.h\n", "setting `item.id`: a one-side optional needs an `<op>.<attribute>` path: the record of a set is one type for requests and replies" ; "a request path of a set")]
 #[test_case("c:\n  validate-guard: HAVE-VALIDATE\n  outputs:\n    family: stock_nl_family.h\n", "the validate guard: `HAVE-VALIDATE` cannot be part of a C identifier" ; "a validate guard with a hyphen")]
+#[test_case("c:\n  split-ops: true\n  policy-header: stock_nl_policy.h\n  outputs:\n    policy: stock_nl_policy.h\n    family: stock_nl_family.h\n", "the operation table: `split_ops` with the `policy_header` setting is not supported" ; "a policy header with split ops")]
 #[test_case("c:\n  license: GPL-2.0\n  outputs:\n    uapi: stock.h\n", "the SPDX line of the spec is `MIT`, but `GPL-2.0` is required" ; "a license that the spec does not have")]
 fn a_value_that_the_builder_refuses_gives_its_error_and_names_the_settings_file(
     text: &str,

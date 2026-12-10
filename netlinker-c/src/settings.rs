@@ -30,6 +30,10 @@ pub fn from_settings(file: impl AsRef<Path>) -> Result<Configured, Error> {
         return Err(within(file, Error::SplitOps));
     }
 
+    if x.c.policy_header.is_some() && x.c.outputs.policy.is_none() {
+        return Err(within(file, Error::PolicyOutput));
+    }
+
     Ok(Configured {
         file: file.to_owned(),
         source: Source::named(&x.spec_file(), x.spec.display().to_string())
@@ -55,6 +59,7 @@ pub fn configure_with(records: &Records, c: &C) -> Builder {
         (&c.resv_start_op_guard, |b, x| b.resv_start_op_guard(x)),
         (&c.split_ops_guard, |b, x| b.split_ops_guard(x)),
         (&c.runtime_header, |b, x| b.runtime_header(x)),
+        (&c.policy_header, |b, x| b.policy_header(x)),
         (&c.reply_header, |b, x| b.reply_header(x)),
         (&c.kernel_include_prefix, |b, x| b.kernel_include_prefix(x)),
     ];

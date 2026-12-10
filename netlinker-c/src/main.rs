@@ -15,7 +15,7 @@ use std::{
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
 #[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 #[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
-#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "split_ops", "split_ops_guard", "parallel_ops", "netnsok", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "split_ops", "split_ops_guard", "parallel_ops", "netnsok", "policy_header", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
@@ -86,6 +86,13 @@ struct Args {
         help = "Set `.netnsok` of the family header"
     )]
     netnsok: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "family",
+        help = "Include this policy header in the family header in place of a copy of its policies and readers"
+    )]
+    policy_header: Option<String>,
     #[arg(
         long,
         value_name = "PATH",
@@ -199,6 +206,7 @@ fn sections(args: &Args) -> (Records, C) {
             split_ops_guard: args.split_ops_guard.clone(),
             parallel_ops: args.parallel_ops,
             netnsok: args.netnsok,
+            policy_header: args.policy_header.clone(),
             reply_header: args.reply_header.clone(),
             runtime_header: args.runtime_header.clone(),
             sized_reads: args.sized_reads.clone(),

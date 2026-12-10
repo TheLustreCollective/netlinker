@@ -56,6 +56,7 @@ pub struct C {
     pub split_ops_guard: Option<String>,
     pub parallel_ops: bool,
     pub netnsok: bool,
+    pub policy_header: Option<String>,
     pub reply_header: Option<String>,
     pub runtime_header: Option<String>,
     pub sized_reads: Vec<String>,
