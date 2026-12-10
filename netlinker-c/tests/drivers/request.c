@@ -91,13 +91,14 @@ static void send_ack(struct pair *p)
 	send_message(p, h ? m : NULL);
 }
 
-static void send_done(struct pair *p)
+static void send_done(struct pair *p, int code, int flags)
 {
 	struct nl_msg *m = nlmsg_alloc();
-	struct nlmsghdr *h = m ? nlmsg_put(m, 0, 0, NLMSG_DONE, sizeof(int), NLM_F_MULTI) : NULL;
+	struct nlmsghdr *h =
+		m ? nlmsg_put(m, 0, 0, NLMSG_DONE, sizeof(code), NLM_F_MULTI | flags) : NULL;
 
 	if (h)
-		memset(nlmsg_data(h), 0, sizeof(int));
+		memcpy(nlmsg_data(h), &code, sizeof(code));
 
 	send_message(p, h ? m : NULL);
 }
@@ -184,13 +185,44 @@ static void dump_long(void)
 	int err;
 
 	pair_open(&p);
-	send_done(&p);
+	send_done(&p, 0, 0);
 
 	err = batch_nl_get_dump(&p.s, FAMILY, &req, each, NULL, &e);
 	printf("dump: %d, error: %d\n", err, e.code);
 
 	count(&p);
 	pair_close(&p);
+}
+
+static void dump_end(int code, int flags)
+{
+	struct pair p;
+	struct batch_nl_get_dump_req req = { { 1 }, { names(SMALL), SMALL } };
+	struct netlinker_error e;
+	int err;
+
+	pair_open(&p);
+	send_done(&p, code, flags);
+
+	err = batch_nl_get_dump(&p.s, FAMILY, &req, each, NULL, &e);
+	printf("dump: %d, error: %d, interrupted: %d\n", err, e.code, e.interrupted);
+
+	pair_close(&p);
+}
+
+static void dump_clean(void)
+{
+	dump_end(0, 0);
+}
+
+static void dump_interrupted(void)
+{
+	dump_end(0, NLM_F_DUMP_INTR);
+}
+
+static void dump_interrupted_error(void)
+{
+	dump_end(-EINVAL, NLM_F_DUMP_INTR);
 }
 
 static void too_wide(void)
@@ -367,6 +399,9 @@ static const struct {
 } cases[] = {
 	{ "do-long", do_long },
 	{ "dump-long", dump_long },
+	{ "dump-clean", dump_clean },
+	{ "dump-interrupted", dump_interrupted },
+	{ "dump-interrupted-error", dump_interrupted_error },
 	{ "too-wide", too_wide },
 	{ "small", small },
 	{ "sizes", sizes },

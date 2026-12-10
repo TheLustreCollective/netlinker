@@ -2,6 +2,7 @@ use insta::assert_snapshot;
 use netlinker_c::{Output, Source, configure};
 use netlinker_fixtures::scratch;
 use std::{fs, process::Command};
+use test_case::test_case;
 
 const GET: u8 = 1;
 const BEGIN: u8 = 2;
@@ -432,6 +433,14 @@ fn a_dump_request_above_one_page_reaches_the_peer_whole() {
         request("dump-long"),
         "dump: 0, error: 0\nnames: 500, bytes: 10500\n"
     );
+}
+
+#[test_case("dump-clean", "dump: 0, error: 0, interrupted: 0\n" ; "a clean dump")]
+#[test_case("dump-interrupted", "dump: -4, error: 0, interrupted: 1\n" ; "a flagged dump that ends clean")]
+#[test_case("dump-interrupted-error", "dump: -22, error: -22, interrupted: 1\n" ; "a flagged dump that ends with a kernel error")]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_dump_reports_the_interrupted_flag_in_the_error(case: &str, output: &str) {
+    assert_eq!(request(case), output);
 }
 
 #[test]

@@ -130,6 +130,7 @@ pub enum Error {
         errno: Option<i32>,
     },
     /// The kernel set the interrupted flag: the records of the dump may be inconsistent.
+    /// The dump does not end: the next call gives the flagged message.
     #[error("the dump changed while it ran: start it again")]
     Interrupted,
     /// A message type that the request does not expect, such as the end of a dump in a `do`.

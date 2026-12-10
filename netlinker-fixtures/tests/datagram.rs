@@ -1,4 +1,4 @@
-use netlinker::{Client, Error, OnInterrupt, Place, Replies};
+use netlinker::{Client, Error, Place, Replies};
 use netlinker_fixtures::{
     beacon::FlashRequest,
     datagram::{
@@ -443,10 +443,11 @@ async fn the_interrupted_flag_is_an_error_at_its_message() {
     ]);
 
     assert_eq!(
-        steps(&mut client, 5).await,
+        steps(&mut client, 6).await,
         Ok(vec![
             step("a"),
             Err(Error::Interrupted),
+            step("b"),
             step("c"),
             Err(Error::Interrupted),
             Ok(None)
@@ -454,85 +455,55 @@ async fn the_interrupted_flag_is_an_error_at_its_message() {
     );
 }
 
-async fn continued(client: &mut Client<Wire>) -> (Vec<String>, Result<(), Error>) {
-    let mut peers = vec![];
-
-    let mut xs = match client
-        .dump_with(&PeerDumpRequest, OnInterrupt::Continue)
-        .await
-    {
-        Ok(xs) => xs,
-        Err(e) => return (peers, Err(e)),
-    };
-
-    loop {
-        match xs.next().await {
-            Ok(Some(x)) => peers.push(x.peer.to_owned()),
-            Ok(None) => return (peers, Ok(())),
-            Err(e) => return (peers, Err(e)),
-        }
-    }
-}
-
-fn flagged_in_the_middle(end: Vec<u8>) -> Client<Wire> {
-    kernel([
-        [
-            record(2, "a"),
-            record_flags(2, "b", DUMP_INTR),
-            record(2, "c"),
-        ]
-        .concat(),
-        end,
-    ])
-}
-
 #[tokio::test]
-async fn a_continued_dump_gives_each_record_in_order_the_flagged_one_too() {
-    let mut client = flagged_in_the_middle(done(2, 0, 0, None));
+async fn a_flagged_end_mark_with_an_errno_gives_the_flag_then_the_kernel_error() {
+    let mut client = kernel([done(2, -EINVAL, DUMP_INTR, None)]);
 
     assert_eq!(
-        continued(&mut client).await.0,
-        vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
+        steps(&mut client, 2).await,
+        Ok(vec![
+            Err(Error::Interrupted),
+            Err(Error::Kernel {
+                errno: EINVAL,
+                message: None,
+                place: Place::DumpEnd,
+            })
+        ])
     );
 }
 
-#[test_case(flagged_in_the_middle(done(2, 0, 0, None)), Err(Error::Interrupted) ; "flag in the middle")]
-#[test_case(kernel([[record(2, "a"), done(2, 0, DUMP_INTR, None)].concat()]), Err(Error::Interrupted) ; "flag only on the end mark")]
-#[test_case(kernel([[record(2, "a"), done(2, 0, 0, None)].concat()]), Ok(()) ; "no flag")]
-#[test_case(flagged_in_the_middle(done(2, -EINVAL, 0, None)), Err(Error::Kernel { errno: EINVAL, message: None, place: Place::DumpEnd }) ; "flag in the middle and an errno in the end mark")]
 #[tokio::test]
-async fn a_continued_dump_ends_with_the_flag_unless_the_kernel_failed_it(
-    mut client: Client<Wire>,
-    end: Result<(), Error>,
-) {
-    assert_eq!(continued(&mut client).await.1, end);
+async fn a_dump_of_only_flagged_messages_gives_the_flag_before_each() {
+    let mut client = kernel([[
+        record_flags(2, "a", DUMP_INTR),
+        record_flags(2, "b", DUMP_INTR),
+        done(2, 0, DUMP_INTR, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        steps(&mut client, 6).await,
+        Ok(vec![
+            Err(Error::Interrupted),
+            step("a"),
+            Err(Error::Interrupted),
+            step("b"),
+            Err(Error::Interrupted),
+            Ok(None)
+        ])
+    );
 }
 
 #[tokio::test]
-async fn a_request_after_a_continued_dump_that_ended_interrupted_is_answered() {
-    let mut client = kernel([record_flags(2, "a", DUMP_INTR), done(2, 0, 0, None), ack(3)]);
-
-    _ = continued(&mut client).await;
-
-    assert_eq!(client.call(&set()).await, Ok(()));
-}
-
-#[tokio::test]
-async fn a_continued_dump_left_after_its_flagged_record_is_drained_before_the_next_request() {
+async fn a_request_after_a_dump_left_at_the_flag_is_answered() {
     let mut client = kernel([
         [record(2, "a"), record_flags(2, "b", DUMP_INTR)].concat(),
         record(2, "c"),
-        done(2, 0, 0, None),
+        done(2, 0, DUMP_INTR, None),
         ack(3),
     ]);
 
-    let mut xs = client
-        .dump_with(&PeerDumpRequest, OnInterrupt::Continue)
-        .await
-        .unwrap();
-
-    _ = xs.next().await;
-    _ = xs.next().await;
+    _ = peers(&mut client).await;
 
     assert_eq!(client.call(&set()).await, Ok(()));
 }

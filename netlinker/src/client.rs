@@ -27,50 +27,31 @@ enum Stream {
         seq: u32,
         family: u16,
         events: &'static [u8],
-        at: usize,
-        flag: Flag,
+        at: At,
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OnInterrupt {
-    Fail,
-    Continue,
-}
-
 #[derive(Clone, Copy)]
-enum Flag {
-    Fail,
-    Continue,
-    Flagged,
+enum At {
+    Unread(usize),
+    Reported(usize),
 }
 
-impl Flag {
-    const fn new(x: OnInterrupt) -> Self {
-        match x {
-            OnInterrupt::Fail => Self::Fail,
-            OnInterrupt::Continue => Self::Continue,
-        }
-    }
-
-    const fn mark(&mut self, interrupted: bool) -> Result<(), Error> {
-        match (*self, interrupted) {
-            (Self::Fail, true) => Err(Error::Interrupted),
-            (Self::Continue, true) => {
-                *self = Self::Flagged;
-
-                Ok(())
-            }
-            (_, false) | (Self::Flagged, true) => Ok(()),
-        }
-    }
-
-    fn end(mut self, interrupted: bool) -> Result<(), Error> {
-        self.mark(interrupted)?;
-
+impl At {
+    const fn offset(self) -> usize {
         match self {
-            Self::Flagged => Err(Error::Interrupted),
-            Self::Fail | Self::Continue => Ok(()),
+            Self::Unread(x) | Self::Reported(x) => x,
+        }
+    }
+
+    const fn report(&mut self, interrupted: bool) -> Result<(), Error> {
+        match (*self, interrupted) {
+            (Self::Unread(x), true) => {
+                *self = Self::Reported(x);
+
+                Err(Error::Interrupted)
+            }
+            (Self::Unread(_), false) | (Self::Reported(_), _) => Ok(()),
         }
     }
 }
@@ -131,18 +112,9 @@ impl<T: Transport> Client<T> {
     /// next request, which was not sent and can be sent again. A caller that puts a
     /// timeout on a dump must drop the client after the timeout.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
-        self.dump_with(request, OnInterrupt::Fail).await
-    }
-
-    pub async fn dump_with<R: Dump>(
-        &mut self,
-        request: &R,
-        on: OnInterrupt,
-    ) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
 
-        self.open(x, request, <R::Family as Family>::EVENTS, Flag::new(on))
-            .await?;
+        self.open(x, request, <R::Family as Family>::EVENTS).await?;
 
         Ok(Replies {
             client: self,
@@ -168,7 +140,6 @@ impl<T: Transport> Client<T> {
     /// drop the client after it.
     ///
     /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
-    /// A raw answer has no [`OnInterrupt`] choice: it fails at the flag.
     ///
     /// ```no_run
     /// use netlinker::{Client, Error, RawReply, RawRequest, Transport};
@@ -202,8 +173,7 @@ impl<T: Transport> Client<T> {
             flags: request.flags,
         };
 
-        self.open(x, &Verbatim(request.attributes), &[], Flag::Fail)
-            .await?;
+        self.open(x, &Verbatim(request.attributes), &[]).await?;
 
         Ok(RawReplies { client: self })
     }
@@ -213,7 +183,6 @@ impl<T: Transport> Client<T> {
         x: Command,
         payload: &impl Encode,
         events: &'static [u8],
-        flag: Flag,
     ) -> Result<(), Error> {
         let seq = self.send(x, payload).await?;
 
@@ -223,8 +192,7 @@ impl<T: Transport> Client<T> {
             seq,
             family: x.family,
             events,
-            at: 0,
-            flag,
+            at: At::Unread(0),
         };
 
         Ok(())
@@ -334,21 +302,25 @@ impl<T: Transport> Client<T> {
                 family,
                 events,
                 ref mut at,
-                ref mut flag,
             } = self.stream
             else {
                 return Ok(None);
             };
 
-            let Some(x) = frame(&self.recv, *at) else {
+            let Some(x) = frame(&self.recv, at.offset()) else {
                 self.transport.recv(&mut self.recv).await?;
 
-                *at = 0;
+                *at = At::Unread(0);
 
                 continue;
             };
 
-            *at = x.as_ref().map_or(self.recv.len(), |x| x.next);
+            at.report(
+                x.as_ref()
+                    .is_ok_and(|x| x.seq == seq && x.flags & DUMP_INTR != 0),
+            )?;
+
+            *at = At::Unread(x.as_ref().map_or(self.recv.len(), |x| x.next));
 
             let x = x?;
 
@@ -356,17 +328,11 @@ impl<T: Transport> Client<T> {
                 continue;
             }
 
-            let interrupted = x.flags & DUMP_INTR != 0;
-
             let part = match x.kind {
                 kind @ (DONE | ERROR) => {
-                    let flag = *flag;
-
                     self.stream = Stream::Idle;
 
                     x.status()?;
-
-                    flag.end(interrupted)?;
 
                     return Ok(Some(match kind {
                         DONE => Step::Done,
@@ -374,11 +340,7 @@ impl<T: Transport> Client<T> {
                     }));
                 }
                 kind if kind != family => return Err(Error::Unexpected { kind }),
-                _ => {
-                    flag.mark(interrupted)?;
-
-                    x.part(events)?
-                }
+                _ => x.part(events)?,
             };
 
             match part {
@@ -543,10 +505,6 @@ impl<T: Transport> RawReplies<'_, T> {
     ///
     /// A step that needs a new datagram awaits one receive of the transport, so
     /// a time limit on one call to `next` limits the wait for one datagram.
-    /// A kernel error, in an error message or at the end of a dump, is
-    /// [`Error::Kernel`] and ends the answer. A message with the interrupted flag
-    /// is [`Error::Interrupted`] at that step, as in [`Replies::next`]. A message
-    /// with another sequence number is skipped.
     ///
     /// ```no_run
     /// use netlinker::{Error, RawReplies, RawReply, Transport};

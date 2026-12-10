@@ -742,9 +742,10 @@ return `0` or a negative errno:
   and is returned to the caller. Aborting early or hitting an error closes the
   socket (since unread messages may still be queued); the next call on the same
   `struct netlinker_sock` opens a fresh socket automatically.
-- If the kernel sets the dump-interrupted flag, `fn` still receives every
-  message, and the call returns `-EINTR` so you know to retry for a consistent
-  snapshot.
+- If the kernel sets the dump-interrupted flag on any message of the answer,
+  `fn` still receives every message and `e->interrupted` is set, also when the
+  call returns a kernel error. A call with no other error then returns
+  `-EINTR`, so you know to retry for a consistent snapshot.
 - Parsing is strict: unknown attributes, wrong lengths, non-NUL-terminated
   strings, or out-of-range values return `-EPROTO`. `pad` and `unused` are
   skipped. Duplicate non-`multi-attr` attributes keep the last value. The

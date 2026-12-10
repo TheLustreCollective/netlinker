@@ -229,10 +229,11 @@ async fn the_interrupted_flag_is_an_error_at_its_raw_message() {
     .concat()]);
 
     assert_eq!(
-        steps(&mut client, DUMP_PEERS, 5).await,
+        steps(&mut client, DUMP_PEERS, 6).await,
         Ok(vec![
             peer("a"),
             Err(Error::Interrupted),
+            peer("b"),
             peer("c"),
             Ok(Some(Seen::Done)),
             Ok(None)

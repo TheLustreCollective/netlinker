@@ -64,6 +64,7 @@ struct netlinker_error {
 	bool cut;
 	bool has_offset;
 	uint32_t offset;
+	bool interrupted;
 };
 
 typedef int netlinker_fn(struct nlmsghdr *h, void *arg);
@@ -77,7 +78,6 @@ struct netlinker_state {
 	int result;
 	bool done;
 	bool stopped;
-	bool interrupted;
 };
 
 static inline void netlinker_close(struct netlinker_sock *s)
@@ -306,7 +306,7 @@ static inline int netlinker_interrupted(struct nl_msg *msg, void *arg)
 
 	(void)msg;
 
-	st->interrupted = true;
+	st->error->interrupted = true;
 
 	return NL_OK;
 }
@@ -338,7 +338,7 @@ static inline int netlinker_bind(struct nl_cb *cb, struct netlinker_state *st)
 static inline int netlinker_call(struct netlinker_sock *s, struct nl_msg *msg, netlinker_fn *fn,
 				 void *arg, struct netlinker_error *e, bool sized)
 {
-	struct netlinker_state st = { fn, arg, e, 0, false, false, false };
+	struct netlinker_state st = { fn, arg, e, 0, false, false };
 	int err;
 
 	memset(e, 0, sizeof(*e));
@@ -389,7 +389,7 @@ static inline int netlinker_call(struct netlinker_sock *s, struct nl_msg *msg, n
 	if (st.result != 0)
 		return st.result;
 
-	return st.interrupted ? -EINTR : 0;
+	return e->interrupted ? -EINTR : 0;
 }
 
 static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg,
