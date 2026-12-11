@@ -272,6 +272,11 @@ A capture starts with a 5-byte header followed by length-prefixed datagrams:
 Datagrams stay in the native byte order of the machine that recorded them,
 since netlink is native-endian.
 
+The module `netlinker::capture` reads and writes this framing for other tools:
+`capture::entries` checks the header and gives each entry (`Entries::rest`
+holds an entry that was cut off), and `capture::HEAD` and `capture::entry_head`
+give the bytes to write.
+
 A received datagram may contain multiple
 netlink messages. Invalid headers or direction bytes return `Error::Magic`,
 `Error::CaptureVersion`, or `Error::Direction`; files shorter than the 5-byte

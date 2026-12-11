@@ -3,7 +3,7 @@
 
 mod attrs;
 #[cfg(any(feature = "record", feature = "replay"))]
-mod capture;
+pub mod capture;
 mod client;
 mod error;
 mod family;

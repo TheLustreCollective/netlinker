@@ -1,12 +1,10 @@
 use crate::{
     Error,
-    capture::{Direction, MAGIC, VERSION},
+    capture::{Direction, Entries, Entry, entries},
     wire::{HEADER, frame},
 };
 use std::{ops::Range, sync::Arc};
 
-const HEAD: usize = MAGIC.len() + 1;
-const ENTRY: usize = 5;
 const SEQ: Range<usize> = 8..12;
 
 #[derive(Default)]
@@ -14,48 +12,6 @@ pub(super) struct Capture {
     bytes: Arc<[u8]>,
     at: usize,
     seq: Option<(u32, u32)>,
-}
-
-struct Entry<'a> {
-    direction: Direction,
-    datagram: &'a [u8],
-    next: usize,
-}
-
-fn head(bytes: &[u8]) -> Result<(), Error> {
-    let [m0, m1, m2, m3, version] = bytes.first_chunk::<HEAD>().ok_or(Error::Truncated {
-        set: "capture",
-        need: HEAD,
-        have: bytes.len(),
-    })?;
-
-    if [*m0, *m1, *m2, *m3] != MAGIC {
-        return Err(Error::Magic);
-    }
-
-    if *version != VERSION {
-        return Err(Error::CaptureVersion { version: *version });
-    }
-
-    Ok(())
-}
-
-fn entry(bytes: &[u8], at: usize) -> Option<Result<Entry<'_>, Error>> {
-    let (byte, rest) = bytes.get(at..)?.split_first()?;
-
-    let Ok(direction) = Direction::try_from(*byte) else {
-        return Some(Err(Error::Direction { at, byte: *byte }));
-    };
-
-    let (len, rest) = rest.split_first_chunk::<4>()?;
-    let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
-    let datagram = rest.get(..len)?;
-
-    Some(Ok(Entry {
-        direction,
-        datagram,
-        next: at.saturating_add(ENTRY + len),
-    }))
 }
 
 fn seq(datagram: &[u8]) -> Option<u32> {
@@ -91,12 +47,11 @@ fn renumber(datagram: &mut [u8], from: u32, to: u32) {
     }
 }
 
-fn check(bytes: &[u8]) -> Result<(), Error> {
-    head(bytes)?;
+fn check(bytes: &[u8]) -> Result<usize, Error> {
+    let xs = entries(bytes)?;
+    let at = xs.at();
 
-    let mut at = HEAD;
-
-    while let Some(x) = entry(bytes, at) {
+    for x in xs {
         let x = x?;
 
         if x.direction == Direction::Sent {
@@ -106,24 +61,30 @@ fn check(bytes: &[u8]) -> Result<(), Error> {
                 have: x.datagram.len(),
             })?;
         }
-
-        at = x.next;
     }
 
-    Ok(())
+    Ok(at)
 }
 
-fn next(bytes: &[u8], at: usize, direction: Direction) -> Option<Result<Entry<'_>, Error>> {
-    entry(bytes, at).filter(|x| x.as_ref().map_or(true, |x| x.direction == direction))
+fn next(
+    bytes: &[u8],
+    at: usize,
+    direction: Direction,
+) -> Option<Result<(Entry<'_>, usize), Error>> {
+    let mut xs = Entries::from(bytes, at);
+
+    xs.next()
+        .map(|x| x.map(|x| (x, xs.at())))
+        .filter(|x| x.as_ref().map_or(true, |(x, _)| x.direction == direction))
 }
 
 impl Capture {
     pub(super) fn new(bytes: Arc<[u8]>) -> Result<Self, Error> {
-        check(&bytes)?;
+        let at = check(&bytes)?;
 
         Ok(Self {
             bytes,
-            at: HEAD,
+            at,
             seq: None,
         })
     }
@@ -132,7 +93,7 @@ impl Capture {
         let Self { bytes, at, seq: to } = self;
 
         next(bytes, *at, Direction::Sent).map(|x| {
-            let x = x?;
+            let (x, next) = x?;
 
             if let Some(byte) = differs(x.datagram, live) {
                 return Err(Error::Diverged {
@@ -143,7 +104,7 @@ impl Capture {
             }
 
             *to = seq(x.datagram).zip(seq(live));
-            *at = x.next;
+            *at = next;
 
             Ok(())
         })
@@ -157,7 +118,7 @@ impl Capture {
         let Self { bytes, at, seq } = self;
 
         next(bytes, *at, Direction::Received).map(|x| {
-            let x = x?;
+            let (x, next) = x?;
 
             buf.clear();
             buf.extend_from_slice(x.datagram);
@@ -166,7 +127,7 @@ impl Capture {
                 renumber(buf, from, to);
             }
 
-            *at = x.next;
+            *at = next;
 
             Ok(())
         })
