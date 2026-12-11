@@ -267,7 +267,8 @@ Every operation with a `do` or `dump` gets an entry in `genl_ops`:
   count).
 
 The default `genl_ops` entries intentionally omit per-op policies because
-handlers parse requests directly against the generated policies. Because of
+handlers parse requests directly against the generated policies: the kernel
+does not parse the request, so `info->attrs` is `NULL` in a `doit`. Because of
 that, any `dump` with request attributes must include `dump` in
 `dont-validate`, or generation fails. The split table below has a policy for
 each request.
@@ -796,25 +797,68 @@ it across every user header in your project.
 It provides `struct netlinker_sock` (zero-initialized means closed;
 `netlinker_close` frees it), `struct netlinker_error`, `netlinker_family` for
 resolving family IDs by name, the request loop, and attribute helpers. Extended
-acks are enabled, libnl3's sequence and port checks stay on, and it only uses
-APIs available since libnl3 3.5. Link with `libnl-3` and `libnl-genl-3`
-(`pkg-config --libs libnl-genl-3.0`).
+acks are enabled, and it only uses APIs available since libnl3 3.5. Link with
+`libnl-3` and `libnl-genl-3` (`pkg-config --libs libnl-genl-3.0`).
 
-Each call computes the size of its request first and puts the request one time
-in a message of exactly that size. A message larger than `NETLINKER_REQUEST`
-(32768 bytes, the send buffer that libnl3 gives a socket by default) ends the
-call with `-EMSGSIZE` before any allocation.
+`netlinker_open` makes one request message of `NETLINKER_REQUEST` bytes and one
+receive buffer (`struct netlinker_io`, pointed to by the socket), and each
+request uses them again: a call allocates nothing on the heap. The receive
+buffer has the `NETLINKER_BUFFER` of the file that opened the socket, so files
+with different values can share one socket. The runtime sends the request and
+reads its replies itself, not with `nl_send_auto` and `nl_recvmsgs`; libnl3
+still opens the socket and resolves families. Each datagram must come from the
+peer port of the socket (the kernel, unless the caller set another one), and
+each message must carry the port of the socket, or the call fails with `-EIO`
+and closes the socket. A message with a wrong sequence number, any but the one
+of the request, is refused: the callback gets no more messages, the call reads
+its answer to the end, so the socket stays in step, and then fails with
+`-EIO`; the socket stays open and serves the next call. The Rust client
+refuses the same messages with `Error::WrongSequence`, except a notification
+(sequence number 0), which it skips; the runtime joins no multicast group, so
+its socket gets none unless the caller joins one. A socket that the caller connected
+itself (`s.sk` set, `s.io` `NULL`) gets the buffers on its first call.
 
-The reader reads each datagram one time. `netlinker_open` turns off the
-look-ahead read of libnl3 (`nl_socket_disable_msg_peek`) and sets a fixed
-receive buffer of `NETLINKER_BUFFER` bytes with `nl_socket_set_msg_buf_size`.
-The default is 32768: the kernel sizes each datagram of a dump from the largest
-buffer that the reader gave, up to 32 KiB, so a larger buffer gains nothing for
-a dump. A single (`do`) reply has the size that its kernel handler chose, and a
-reply that is larger than the buffer is an error (`-EIO`), not a silent cut. If
-a family sends larger single replies, define `NETLINKER_BUFFER` to a larger
-value before the runtime header is included. A datagram of 0 bytes is removed
-and the read goes on.
+Each call computes the size of its request first. A request larger than
+`NETLINKER_REQUEST` (32768 bytes, the send buffer that libnl3 gives a socket by
+default) ends the call with `-EMSGSIZE` before anything is sent, and the socket
+serves the next call.
+
+Each `do` follows one rule:
+
+- A `do` whose operation has reply attributes does not ask for an ACK. The
+  kernel answers it with exactly one message, the reply or an error message,
+  so the call ends at the first reply message that is not part of a multipart
+  reply. This saves one message for each call.
+- A `do` with no reply attributes asks for the ACK, because without it a
+  success sends nothing. The ACK ends it.
+- In a family with event operations every `do` asks for the ACK, so that an
+  event message that the reader skips does not end the call.
+- A dump does not ask for an ACK. The netlink core, not the handler, ends a
+  dump with its done message, and the reads of a dump wait for it.
+
+The kernel runs the handler of a `do` inside the send of the request, so its
+reply, its error message and its ACK are queued when the send returns. The
+reads of a `do` therefore do not wait (`MSG_DONTWAIT`): when nothing is
+queued, the call fails at once with `-ENOMSG`. The socket stays open and
+serves the next call: the handler has returned, so no reply comes later, and
+closing a socket that a consumer may bind a session to is the caller's choice.
+A message that did come later would carry an old sequence number, and the next
+call refuses it with `-EIO` and keeps the socket open. So a kernel handler must send its reply before it
+returns: a handler that returns success with no reply, or replies later from a
+work queue, a thread or a callback, gives `-ENOMSG`.
+
+The reader reads each datagram one time, into the receive buffer.
+`netlinker_open` also turns off the look-ahead read of libnl3
+(`nl_socket_disable_msg_peek`) and sets the same size with
+`nl_socket_set_msg_buf_size`, for the reads that libnl3 makes itself. The
+default is 32768: the kernel sizes each datagram of a dump from the largest
+buffer that the reader gave, up to 32 KiB, unless the dump asks for more with
+`min_dump_alloc` in its kernel handler. A single (`do`) reply has the size that
+its kernel handler chose. A datagram that is larger than the buffer is an error
+(`-EIO`) that closes the socket, not a silent cut. If a family sends larger
+datagrams, define `NETLINKER_BUFFER` to a larger value before the runtime
+header is included in the file that opens the socket. A datagram with no
+message is skipped and the read goes on.
 
 `NETLINKER_BUFFER` sets one size for each read of each operation. When only a
 few operations send a single record with no size bound at compile time (for
@@ -827,9 +871,10 @@ let builder = netlinker_c::configure().sized_reads(["get-stats", "get-routes"]);
 ```
 
 Each reader of a named operation (`do` and `dump`) calls
-`netlinker_request_sized`. It turns the look-ahead read of libnl3 on for the
-call, so each read has the size of its datagram, and turns it off again when
-the call returns. The other operations keep the fixed buffer. Use
+`netlinker_run_sized`. It looks at the size of each datagram first
+(`MSG_PEEK | MSG_TRUNC`), and reads a datagram larger than the receive buffer
+into a buffer of its own size, which it frees after the messages of the
+datagram are read. The other operations keep the fixed buffer. Use
 `NETLINKER_BUFFER` when each reply of the family has a known bound, and
 `sized_reads` when one or two operations have no bound. A sized read of a
 datagram with no message, for example a datagram of 0 bytes, ends the call with
@@ -1098,6 +1143,28 @@ each scalar type, policy refusals, a handler error with extack text, a dump
 that resumes over several messages, and `parallel_ops`. It has no multicast
 group, because the generators do not write one yet.
 
+The same module serves a second family, `hush` (`tests/module/hush.yaml`),
+which has no event operation, so each `do` with a reply asks for no ACK. The
+ignored tests in `tests/live/hush.rs`, a module of the `live` binary, cover
+that path in both clients, and a C program built from `tests/drivers/hush.c`
+must print what the Rust client prints. They check:
+
+- the netlink flags of each request, which the `echo` handler gives back:
+  a `do` with a reply has no ACK flag, and a `do` with none (`mark`) has it;
+- a reply with each scalar type, a nest, and each list form, and one that
+  leaves out its optional fields;
+- a handler error and policy refusals (a value out of range, an unknown
+  attribute), with the extack text;
+- a reply near the 32 KiB receive buffer of the C client and one above it,
+  which the C client reads at its size;
+- many `do`s in a row on one socket, with no message left over, and callers
+  in parallel on their own sockets;
+- a `do` after a dump, and after a dump left early;
+- the handler bugs that the wire rule turns into errors: `mute` sends no
+  reply (`-ENOMSG`, `Error::NoReply`), and `twice` sends its reply two times,
+  so the next `do` refuses the second one (`-EIO`, `Error::WrongSequence`);
+  each time the `do` after it gets its reply on the same socket.
+
 The ignored tests in `tests/live.rs` talk to the loaded family with the Rust
 client of the same spec and with a C program built from the user header and
 libnl3, and check that both clients read the same records and refusals.
@@ -1107,9 +1174,11 @@ Linux, the headers of the running kernel, libnl3, `pkg-config`, and root:
 ```sh
 mkdir -p /tmp/tally
 cp -R netlinker-c/tests/module/. /tmp/tally
-mkdir -p /tmp/tally/include/linux /tmp/tally/include/tally
+mkdir -p /tmp/tally/include/linux /tmp/tally/include/tally /tmp/tally/include/hush
 cargo run --features cli -p netlinker-c -- \
   --settings netlinker-c/tests/module/tally.settings.yaml --root /tmp/tally/include
+cargo run --features cli -p netlinker-c -- \
+  --settings netlinker-c/tests/module/hush.settings.yaml --root /tmp/tally/include
 make -C "/lib/modules/$(uname -r)/build" M=/tmp/tally modules
 
 echo "tally start" | sudo tee /dev/kmsg

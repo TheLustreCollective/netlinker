@@ -58,7 +58,13 @@ pub trait Request: Encode {
     const COMMAND: u8;
 }
 
-pub trait Do: Request {}
+pub trait Do: Request {
+    /// True when the request asks for an ACK, and the ACK ends the call. A
+    /// generated `Do` sets it to false when the operation has reply attributes
+    /// and the family has no event operations: the reply, or an error
+    /// message, ends the call. The C client of the spec follows the same rule.
+    const ACK: bool = true;
+}
 
 pub trait Dump: Request {}
 

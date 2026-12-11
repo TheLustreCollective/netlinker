@@ -168,6 +168,20 @@ static void parse(const char *name, const struct nlmsghdr *h)
 	item(&x);
 }
 
+static struct nl_msg *message(size_t size)
+{
+	struct nl_msg *m = nlmsg_alloc_size(NLMSG_HDRLEN + GENL_HDRLEN + size);
+
+	if (m && !genlmsg_put(m, NL_AUTO_PORT, NL_AUTO_SEQ, 32, 0, 0, READER_CMD_SET,
+			      READER_FAMILY_VERSION)) {
+		nlmsg_free(m);
+
+		return NULL;
+	}
+
+	return m;
+}
+
 static int put(struct nl_msg *m, const struct reader_nl_set_do_req *req)
 {
 	return m ? reader_nl_set_do_put(m, req) : -ENOMEM;
@@ -251,8 +265,7 @@ static void round_trip(void)
 	req.tags.items = tags;
 	req.tags.count = 3;
 
-	m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0,
-			      reader_nl_set_do_size(&req));
+	m = message(reader_nl_set_do_size(&req));
 	err = put(m, &req);
 
 	if (err < 0)
@@ -262,7 +275,7 @@ static void round_trip(void)
 
 	nlmsg_free(m);
 
-	m = netlinker_message(32, READER_CMD_SET, READER_FAMILY_VERSION, 0, 0);
+	m = message(0);
 	memset(&req, 0, sizeof(req));
 	req.present.raw = 1;
 	req.raw.data = large;

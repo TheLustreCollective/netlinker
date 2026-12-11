@@ -3,13 +3,14 @@ mod capture;
 use crate::{
     Encode, Error, Transport, put, put_str,
     wire::{
-        ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, GENL_HEADER, HEADER,
-        MULTI, Open, frame,
+        ACK, ACK_TLVS, CAPPED, CTRL_FAMILY_ID, DONE, DUMP_INTR, ERROR, EXT_ACK_MSG, GENL_HEADER,
+        HEADER, MULTI, Open, frame,
     },
 };
 use std::collections::VecDeque;
 
 enum Answer {
+    Nothing,
     Family(u16),
     Reply(Vec<u8>),
     Ack,
@@ -60,6 +61,7 @@ pub struct Replay {
 struct To {
     header: [u8; HEADER],
     kind: u16,
+    flags: u16,
     seq: u32,
     command: u8,
     version: u8,
@@ -91,11 +93,20 @@ impl Replay {
         self
     }
 
-    /// Answers a `do` request with the record `x`, then an ack.
+    /// Answers a `do` request with the record `x`, then an ack when the
+    /// request asks for one.
     pub fn reply(&mut self, x: &impl Encode) -> Result<&mut Self, Error> {
         self.script.push_back(Answer::Reply(payload(x)?));
 
         Ok(self)
+    }
+
+    /// Sends nothing for a request, as a kernel handler that returns with no
+    /// reply does.
+    pub fn nothing(&mut self) -> &mut Self {
+        self.script.push_back(Answer::Nothing);
+
+        self
     }
 
     /// Answers a request with an ack.
@@ -213,21 +224,16 @@ impl Replay {
 
     fn answer(&mut self, x: Answer, to: &To) -> Result<(), Error> {
         match x {
+            Answer::Nothing => Ok(()),
             Answer::Family(id) => {
                 let mut payload = vec![];
 
                 put(&mut payload, CTRL_FAMILY_ID, &id.to_ne_bytes())
                     .map_err(|e| e.at("nlctrl family", "id"))?;
 
-                self.datagram(|buf| data(buf, to, 0, &payload))?;
-
-                self.datagram(|buf| status(buf, to, 0, None))
+                self.answer_reply(&payload, to)
             }
-            Answer::Reply(payload) => {
-                self.datagram(|buf| data(buf, to, 0, &payload))?;
-
-                self.datagram(|buf| status(buf, to, 0, None))
-            }
+            Answer::Reply(payload) => self.answer_reply(&payload, to),
             Answer::Ack => self.datagram(|buf| status(buf, to, 0, None)),
             Answer::Error { errno, message } => {
                 self.datagram(|buf| status(buf, to, errno, message.as_deref()))
@@ -250,6 +256,15 @@ impl Replay {
 
                 self.dump_answer(layout, end, to)
             }
+        }
+    }
+
+    fn answer_reply(&mut self, payload: &[u8], to: &To) -> Result<(), Error> {
+        self.datagram(|buf| data(buf, to, 0, payload))?;
+
+        match to.flags & ACK {
+            0 => Ok(()),
+            _ => self.datagram(|buf| status(buf, to, 0, None)),
         }
     }
 
@@ -388,6 +403,7 @@ impl Transport for Replay {
         let to = To {
             header: *header,
             kind: x.kind,
+            flags: x.flags,
             seq: x.seq,
             command: *command,
             version: *version,
@@ -409,5 +425,20 @@ impl Transport for Replay {
         buf.extend_from_slice(&x);
 
         Ok(())
+    }
+
+    async fn try_recv(&mut self, buf: &mut Vec<u8>) -> Result<bool, Error> {
+        if let Some(x) = self.capture.recv(buf) {
+            return x.map(|()| true);
+        }
+
+        let Some(x) = self.datagrams.pop_front() else {
+            return Ok(false);
+        };
+
+        buf.clear();
+        buf.extend_from_slice(&x);
+
+        Ok(true)
     }
 }

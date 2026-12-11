@@ -19,6 +19,19 @@ pub trait Transport {
     /// A transport must drop a datagram whose sender port id is not 0. The client
     /// matches a reply by its sequence number and cannot see the sender.
     fn recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// As [`Transport::recv`] when a datagram is queued now, and gives true;
+    /// gives false, with no wait, when none is. The client reads the answer
+    /// of a `do` with it: the kernel queues that answer before the send
+    /// returns.
+    ///
+    /// The default awaits [`Transport::recv`], which is right for a transport
+    /// whose `recv` never waits for a datagram that is not queued.
+    fn try_recv(&mut self, buf: &mut Vec<u8>) -> impl Future<Output = Result<bool, Error>> + Send {
+        let x = self.recv(buf);
+
+        async move { x.await.map(|()| true) }
+    }
 }
 
 enum Stream {
@@ -61,6 +74,7 @@ impl At {
 pub struct Client<T> {
     transport: T,
     seq: u32,
+    left: u32,
     families: BTreeMap<&'static str, u16>,
     send: Vec<u8>,
     recv: Vec<u8>,
@@ -74,6 +88,7 @@ impl<T: Transport> Client<T> {
         Self {
             transport,
             seq: 0,
+            left: 0,
             families: BTreeMap::new(),
             send: vec![],
             recv: vec![],
@@ -92,11 +107,23 @@ impl<T: Transport> Client<T> {
         self.transport
     }
 
-    /// Sends a `do` request with the ack flag and gives its reply after the ack.
+    /// Sends a `do` request and gives its reply.
+    ///
+    /// The request asks for an ACK when [`Do::ACK`] is true, and the ACK ends
+    /// the call; otherwise the reply, or an error message, ends it. The reads
+    /// after the send do not wait: the kernel runs the handler inside the
+    /// send, so a `do` with nothing queued after it is [`Error::NoReply`]. A
+    /// message with a wrong sequence number is [`Error::WrongSequence`] once the
+    /// answer is read to its end, and the client serves the next request.
     ///
     /// It can return an error of a dump that the caller left, as [`Client::dump`] says.
     pub async fn call<R: Do>(&mut self, request: &R) -> Result<R::Reply<'_>, Error> {
-        let x = self.command::<R>(REQUEST | ACK).await?;
+        let flags = match R::ACK {
+            true => REQUEST | ACK,
+            false => REQUEST,
+        };
+
+        let x = self.command::<R>(flags).await?;
 
         match self.exchange(x, request).await? {
             None => R::Reply::decode(&[]),
@@ -108,8 +135,10 @@ impl<T: Transport> Client<T> {
     ///
     /// A socket runs one dump at a time, so the next request first reads a dump
     /// that the caller left to its end. An error of that dump, other than
-    /// [`Error::Interrupted`] and [`Error::Kernel`], is then the result of the
-    /// next request, which was not sent and can be sent again. A caller that puts a
+    /// [`Error::Interrupted`], [`Error::Kernel`] and [`Error::WrongSequence`], is
+    /// then the result of the next request, which was not sent and can be sent
+    /// again. A message with a wrong sequence number is [`Error::WrongSequence`]
+    /// at its step, and the next step reads on. A caller that puts a
     /// timeout on a dump must drop the client after the timeout.
     pub async fn dump<R: Dump>(&mut self, request: &R) -> Result<Replies<'_, T, R>, Error> {
         let x = self.command::<R>(REQUEST | DUMP).await?;
@@ -229,7 +258,7 @@ impl<T: Transport> Client<T> {
             family: CTRL,
             command: CTRL_GET_FAMILY,
             version: CTRL_VERSION,
-            flags: REQUEST | ACK,
+            flags: REQUEST,
         };
 
         let reply = self
@@ -253,7 +282,7 @@ impl<T: Transport> Client<T> {
     async fn send(&mut self, x: Command, payload: &impl Encode) -> Result<u32, Error> {
         self.drain().await?;
 
-        self.seq = self.seq.wrapping_add(1);
+        self.seq = self.seq.wrapping_add(1).max(1);
 
         request(&mut self.send, x, self.seq, payload)?;
 
@@ -268,18 +297,29 @@ impl<T: Transport> Client<T> {
         payload: &impl Encode,
     ) -> Result<Option<Range<usize>>, Error> {
         let seq = self.send(x, payload).await?;
-        let mut reply = None;
+        let mut answer = Answer {
+            seq,
+            left: self.left,
+            family: x.family,
+            ack: x.flags & ACK != 0,
+            reply: None,
+            wrong: None,
+        };
 
         loop {
-            let buf = match reply {
+            let buf = match answer.reply {
                 None => &mut self.recv,
                 Some(_) => &mut self.ack,
             };
 
-            self.transport.recv(buf).await?;
+            if !self.transport.try_recv(buf).await? {
+                return Err(answer.wrong.unwrap_or(Error::NoReply));
+            }
 
-            if acked(buf, seq, x.family, &mut reply)? {
-                return Ok(reply);
+            match answer.read(buf) {
+                Ok(false) => {}
+                Ok(true) => return answer.wrong.map_or(Ok(answer.reply), Err),
+                Err(e) => return Err(answer.wrong.unwrap_or(e)),
             }
         }
     }
@@ -287,7 +327,8 @@ impl<T: Transport> Client<T> {
     async fn drain(&mut self) -> Result<(), Error> {
         while let Stream::Open { .. } = self.stream {
             match self.step().await {
-                Ok(_) | Err(Error::Interrupted | Error::Kernel { .. }) => {}
+                Ok(_)
+                | Err(Error::Interrupted | Error::Kernel { .. } | Error::WrongSequence { .. }) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -324,8 +365,15 @@ impl<T: Transport> Client<T> {
 
             let x = x?;
 
-            if x.seq != seq {
-                continue;
+            match sequence(x.seq, seq, self.left) {
+                Sequence::Request => {}
+                Sequence::Other => continue,
+                Sequence::Wrong => {
+                    return Err(Error::WrongSequence {
+                        seq: x.seq,
+                        expected: seq,
+                    });
+                }
             }
 
             let part = match x.kind {
@@ -361,31 +409,67 @@ impl<T: Transport> Client<T> {
     }
 }
 
-fn acked(
-    datagram: &[u8],
-    seq: u32,
-    family: u16,
-    reply: &mut Option<Range<usize>>,
-) -> Result<bool, Error> {
-    let mut at = 0;
+enum Sequence {
+    Request,
+    Other,
+    Wrong,
+}
 
-    while let Some(x) = frame(datagram, at) {
-        let x = x?;
-
-        at = x.next;
-
-        if x.seq != seq {
-            continue;
-        }
-
-        match x.kind {
-            ERROR => return x.status().map(|()| true),
-            kind if kind == family && reply.is_none() => *reply = Some(x.message()?.attributes),
-            kind => return Err(Error::Unexpected { kind }),
-        }
+fn sequence(x: u32, request: u32, left: u32) -> Sequence {
+    match x {
+        _ if x == request => Sequence::Request,
+        0 => Sequence::Other,
+        _ if x == left => Sequence::Other,
+        _ => Sequence::Wrong,
     }
+}
 
-    Ok(false)
+struct Answer {
+    seq: u32,
+    left: u32,
+    family: u16,
+    ack: bool,
+    reply: Option<Range<usize>>,
+    wrong: Option<Error>,
+}
+
+impl Answer {
+    fn read(&mut self, datagram: &[u8]) -> Result<bool, Error> {
+        let mut at = 0;
+
+        while let Some(x) = frame(datagram, at) {
+            let x = x?;
+
+            at = x.next;
+
+            match sequence(x.seq, self.seq, self.left) {
+                Sequence::Request => {}
+                Sequence::Other => continue,
+                Sequence::Wrong => {
+                    self.wrong.get_or_insert(Error::WrongSequence {
+                        seq: x.seq,
+                        expected: self.seq,
+                    });
+
+                    continue;
+                }
+            }
+
+            match x.kind {
+                ERROR => return x.status().map(|()| true),
+                kind if kind == self.family && self.reply.is_none() => {
+                    self.reply = Some(x.message()?.attributes);
+
+                    if !self.ack {
+                        return Ok(true);
+                    }
+                }
+                kind => return Err(Error::Unexpected { kind }),
+            }
+        }
+
+        Ok(false)
+    }
 }
 
 /// The replies of a dump. A dump that the caller leaves is read to its end
@@ -444,7 +528,7 @@ pub struct RawRequest<'a> {
 
 impl<'a> RawRequest<'a> {
     /// A `do` request that asks for an acknowledgement, with the flags of
-    /// [`Client::call`].
+    /// [`Client::call`] for a [`Do`] whose `ACK` is true.
     #[must_use]
     pub const fn call(family: u16, command: u8, version: u8, attributes: &'a [u8]) -> Self {
         Self {
@@ -505,6 +589,11 @@ impl<T: Transport> RawReplies<'_, T> {
     ///
     /// A step that needs a new datagram awaits one receive of the transport, so
     /// a time limit on one call to `next` limits the wait for one datagram.
+    /// A kernel error, in an error message or at the end of a dump, is
+    /// [`Error::Kernel`] and ends the answer. A message with the interrupted flag
+    /// is [`Error::Interrupted`] at that step, and the next step gives the
+    /// message. A message with a wrong sequence number is
+    /// [`Error::WrongSequence`] at that step, and the next step reads on.
     ///
     /// ```no_run
     /// use netlinker::{Error, RawReplies, RawReply, Transport};
@@ -536,6 +625,10 @@ impl<T: Transport> RawReplies<'_, T> {
     /// would wait forever; `end` skips the drain. Unread steps are lost, and
     /// so is a kernel error among them.
     pub fn end(self) {
+        if let Stream::Open { seq, .. } = self.client.stream {
+            self.client.left = seq;
+        }
+
         self.client.stream = Stream::Idle;
     }
 }

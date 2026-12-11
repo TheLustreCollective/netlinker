@@ -133,6 +133,17 @@ pub enum Error {
     /// The dump does not end: the next call gives the flagged message.
     #[error("the dump changed while it ran: start it again")]
     Interrupted,
+    /// Nothing was queued for a `do` when its send returned. The kernel runs
+    /// the handler of a `do` inside the send, so its handler returned with no
+    /// reply, no error and no ACK: a kernel bug.
+    #[error("the kernel sent no answer to the request")]
+    NoReply,
+    /// A message of the answer has a wrong sequence number: neither the one of
+    /// the request, nor 0 (a notification), nor the one of an answer that
+    /// [`crate::RawReplies::end`] left. The client reads on to the end of the
+    /// answer, so the next request is in step.
+    #[error("netlink message with the wrong sequence number {seq}, not {expected} of the request")]
+    WrongSequence { seq: u32, expected: u32 },
     /// A message type that the request does not expect, such as the end of a dump in a `do`.
     #[error("netlink message type {kind} was not expected here")]
     Unexpected { kind: u16 },

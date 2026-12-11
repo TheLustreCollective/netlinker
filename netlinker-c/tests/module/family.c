@@ -6,6 +6,8 @@ static int tally_filter(struct netlink_callback *cb);
 
 #include <tally/family.h>
 
+#include "register.h"
+
 #define TALLY_COUNT 2000
 
 struct tally_list {
@@ -367,11 +369,22 @@ static int tally_nl_count_dumpit(struct sk_buff *skb, struct netlink_callback *c
 
 static int __init tally_init(void)
 {
-	return genl_register_family(&tally_nl_family);
+	int err = genl_register_family(&tally_nl_family);
+
+	if (err)
+		return err;
+
+	err = hush_register();
+
+	if (err)
+		genl_unregister_family(&tally_nl_family);
+
+	return err;
 }
 
 static void __exit tally_exit(void)
 {
+	hush_unregister();
 	genl_unregister_family(&tally_nl_family);
 }
 
@@ -379,4 +392,4 @@ module_init(tally_init);
 module_exit(tally_exit);
 
 MODULE_LICENSE("Dual MIT/GPL");
-MODULE_DESCRIPTION("Serves the tally family through the generated headers, for the live tests");
+MODULE_DESCRIPTION("Serves the tally and hush families through the generated headers, for the live tests");

@@ -9,4 +9,9 @@ family 16: nlctrl
 second dump: 0, same families: yes, socket open
 family 16: nlctrl
 do: 0
+1000 do: 1000 with the same buffers, replies: 1000
+do with no reply: -2, error code: -2, socket open
+do after the error: 0, replies: 1001
+family 16: nlctrl
+dump after a do: 0, same families: yes
 refused: -95, error code: -95, same: yes

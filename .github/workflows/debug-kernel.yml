@@ -100,10 +100,16 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: taiki-e/install-action@nextest
       - run: cp -R netlinker-c/tests/module "$RUNNER_TEMP/module"
-      - run: mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+      - run: >-
+          mkdir -p "$RUNNER_TEMP/module/include/linux" "$RUNNER_TEMP/module/include/tally"
+          "$RUNNER_TEMP/module/include/hush"
       - run: >-
           cargo run --locked --features cli -p netlinker-c --
           --settings netlinker-c/tests/module/tally.settings.yaml
+          --root "$RUNNER_TEMP/module/include"
+      - run: >-
+          cargo run --locked --features cli -p netlinker-c --
+          --settings netlinker-c/tests/module/hush.settings.yaml
           --root "$RUNNER_TEMP/module/include"
       - run: >-
           cargo nextest archive --locked --all-features -p netlinker-c --test live

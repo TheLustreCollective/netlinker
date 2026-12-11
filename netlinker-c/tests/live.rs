@@ -23,6 +23,9 @@ use std::{
 };
 use test_case::test_case;
 
+#[path = "live/hush.rs"]
+mod hush;
+
 const ID: u16 = 2;
 const MODE: u16 = 7;
 const TAG: u16 = 8;
@@ -39,6 +42,10 @@ const TABLE: &str = "NETLINKER_LIVE_TABLE";
 const SETTINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
+);
+const HUSH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/module/hush.settings.yaml"
 );
 
 #[derive(Clone, Copy)]
@@ -363,25 +370,31 @@ fn libnl() -> Vec<String> {
 }
 
 fn c(case: &str) -> String {
-    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("live-{case}"));
+    driver("tally", case)
+}
 
-    for x in ["linux", "tally"] {
+fn driver(name: &str, case: &str) -> String {
+    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("live-{name}-{case}"));
+
+    for x in ["linux", "tally", "hush"] {
         fs::create_dir_all(dir.join(x)).expect("a scratch directory");
     }
 
-    from_settings(SETTINGS)
-        .expect("a valid settings file")
-        .write(&dir)
-        .expect("the tally headers");
+    for x in [SETTINGS, HUSH] {
+        from_settings(x)
+            .expect("a valid settings file")
+            .write(&dir)
+            .expect("the headers of the family");
+    }
 
     let program = dir.join("driver");
 
     let build = Command::new("cc")
         .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
         .arg(format!("-I{}", dir.display()))
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/drivers/tally.c"
+        .arg(format!(
+            "{}/tests/drivers/{name}.c",
+            env!("CARGO_MANIFEST_DIR")
         ))
         .arg("-o")
         .arg(&program)
