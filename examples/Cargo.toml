@@ -12,6 +12,7 @@ netlinker = { path = "../netlinker" }
 
 [dev-dependencies]
 netlinker = { path = "../netlinker", features = ["capture", "transport"] }
+netlinker-build = { path = "../netlinker-build", features = ["text"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [build-dependencies]

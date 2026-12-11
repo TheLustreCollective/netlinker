@@ -1,0 +1,49 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: text(&x)
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  gadget: 26
+entries:
+  - sent:
+      - family: nlctrl
+        command: getfamily
+        flags: [request, ack]
+        seq: 1
+        attributes:
+          - family-name: gadget
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-id: 26
+  - received:
+      - error: 0
+        flags: [capped]
+        seq: 1
+        request:
+          length: 32
+          family: nlctrl
+          flags: [request, ack]
+          seq: 1
+  - sent:
+      - family: gadget
+        command: get
+        flags: [request, ack]
+        seq: 2
+        attributes:
+          - id: 7
+  - received:
+      - error: -22
+        flags: [capped, ack-tlvs]
+        seq: 2
+        request:
+          length: 28
+          family: gadget
+          flags: [request, ack]
+          seq: 2
+        ext-ack:
+          - msg: "bad id"

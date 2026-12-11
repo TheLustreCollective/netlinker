@@ -1,0 +1,39 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: "to_text::<crate::spec::Strict>(&x, &[]).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  gadget: 26
+entries:
+  - sent:
+      - family: nlctrl
+        command: 3
+        version: 2
+        flags: [request]
+        seq: 1
+        attributes: ["0b0002006761646765740000"]
+  - received:
+      - family: nlctrl
+        command: 3
+        version: 2
+        seq: 1
+        attributes: ["060001001a000000"]
+  - sent:
+      - family: gadget
+        command: 3
+        version: 2
+        flags: [request, dump]
+        seq: 1
+  - received:
+      - family: gadget
+        command: 3
+        version: 2
+        flags: [multi]
+        seq: 1
+        attributes: ["0600010061000000"]
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 1

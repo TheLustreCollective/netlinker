@@ -1,0 +1,39 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: text(&x)
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  gadget: 26
+entries:
+  - sent:
+      - family: nlctrl
+        command: getfamily
+        flags: [request]
+        seq: 1
+        attributes:
+          - family-name: gadget
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-id: 26
+  - sent:
+      - family: gadget
+        command: peer
+        flags: [request, dump]
+        seq: 1
+  - received:
+      - family: gadget
+        command: peer
+        flags: [multi]
+        seq: 1
+        attributes:
+          - peer: a
+          - "0800090001020304"
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 1
