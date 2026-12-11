@@ -443,15 +443,69 @@ async fn the_interrupted_flag_is_an_error_at_its_message() {
     ]);
 
     assert_eq!(
-        steps(&mut client, 5).await,
+        steps(&mut client, 6).await,
         Ok(vec![
             step("a"),
             Err(Error::Interrupted),
+            step("b"),
             step("c"),
             Err(Error::Interrupted),
             Ok(None)
         ])
     );
+}
+
+#[tokio::test]
+async fn a_flagged_end_mark_with_an_errno_gives_the_flag_then_the_kernel_error() {
+    let mut client = kernel([done(2, -EINVAL, DUMP_INTR, None)]);
+
+    assert_eq!(
+        steps(&mut client, 2).await,
+        Ok(vec![
+            Err(Error::Interrupted),
+            Err(Error::Kernel {
+                errno: EINVAL,
+                message: None,
+                place: Place::DumpEnd,
+            })
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_dump_of_only_flagged_messages_gives_the_flag_before_each() {
+    let mut client = kernel([[
+        record_flags(2, "a", DUMP_INTR),
+        record_flags(2, "b", DUMP_INTR),
+        done(2, 0, DUMP_INTR, None),
+    ]
+    .concat()]);
+
+    assert_eq!(
+        steps(&mut client, 6).await,
+        Ok(vec![
+            Err(Error::Interrupted),
+            step("a"),
+            Err(Error::Interrupted),
+            step("b"),
+            Err(Error::Interrupted),
+            Ok(None)
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_request_after_a_dump_left_at_the_flag_is_answered() {
+    let mut client = kernel([
+        [record(2, "a"), record_flags(2, "b", DUMP_INTR)].concat(),
+        record(2, "c"),
+        done(2, 0, DUMP_INTR, None),
+        ack(3),
+    ]);
+
+    _ = peers(&mut client).await;
+
+    assert_eq!(client.call(&set()).await, Ok(()));
 }
 
 const BEGIN: u8 = 5;

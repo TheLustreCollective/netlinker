@@ -107,9 +107,15 @@ Error mapping:
   `Error::NoFamily` with the family name; an `ENOENT` from an operation stays
   `Error::Kernel`. The client does not keep a missing family, so the next
   request looks it up again.
-- A dump flagged as interrupted returns `Error::Interrupted` on that message.
-  An event message of the family (a command in `Family::EVENTS`) also gives
-  `Error::Interrupted` when it has the flag.
+- The kernel sets the interrupted flag on a dump whose table changed while it
+  ran. `next` returns `Error::Interrupted` at each flagged message (a record,
+  an event message of the family, or the end mark) before it gives the message.
+  The error does not end the dump: the next call gives the flagged message, so
+  no record is lost, and a flagged end mark then gives `None` or its
+  `Error::Kernel`. A caller that needs a consistent set stops at the error and
+  runs the dump again; the rest of the dump is drained before the next request.
+  The C client gives each row and reports the flag at the end, in its return
+  code and in `e->interrupted`.
 - Transport I/O errors become `Error::Transport`.
 
 For unit tests, `Replay` is an in-memory `Transport` driven by a script of

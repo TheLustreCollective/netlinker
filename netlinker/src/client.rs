@@ -27,8 +27,33 @@ enum Stream {
         seq: u32,
         family: u16,
         events: &'static [u8],
-        at: usize,
+        at: At,
     },
+}
+
+#[derive(Clone, Copy)]
+enum At {
+    Unread(usize),
+    Reported(usize),
+}
+
+impl At {
+    const fn offset(self) -> usize {
+        match self {
+            Self::Unread(x) | Self::Reported(x) => x,
+        }
+    }
+
+    const fn report(&mut self, interrupted: bool) -> Result<(), Error> {
+        match (*self, interrupted) {
+            (Self::Unread(x), true) => {
+                *self = Self::Reported(x);
+
+                Err(Error::Interrupted)
+            }
+            (Self::Unread(_), false) | (Self::Reported(_), _) => Ok(()),
+        }
+    }
 }
 
 /// A generic netlink client over a [`Transport`]. It looks up each family id once
@@ -167,7 +192,7 @@ impl<T: Transport> Client<T> {
             seq,
             family: x.family,
             events,
-            at: 0,
+            at: At::Unread(0),
         };
 
         Ok(())
@@ -282,15 +307,20 @@ impl<T: Transport> Client<T> {
                 return Ok(None);
             };
 
-            let Some(x) = frame(&self.recv, *at) else {
+            let Some(x) = frame(&self.recv, at.offset()) else {
                 self.transport.recv(&mut self.recv).await?;
 
-                *at = 0;
+                *at = At::Unread(0);
 
                 continue;
             };
 
-            *at = x.as_ref().map_or(self.recv.len(), |x| x.next);
+            at.report(
+                x.as_ref()
+                    .is_ok_and(|x| x.seq == seq && x.flags & DUMP_INTR != 0),
+            )?;
+
+            *at = At::Unread(x.as_ref().map_or(self.recv.len(), |x| x.next));
 
             let x = x?;
 
@@ -298,22 +328,18 @@ impl<T: Transport> Client<T> {
                 continue;
             }
 
-            let interrupted = x.flags & DUMP_INTR != 0;
-
             let part = match x.kind {
                 kind @ (DONE | ERROR) => {
                     self.stream = Stream::Idle;
 
                     x.status()?;
 
-                    return match (interrupted, kind) {
-                        (true, _) => Err(Error::Interrupted),
-                        (false, DONE) => Ok(Some(Step::Done)),
-                        (false, _) => Ok(Some(Step::Ack)),
-                    };
+                    return Ok(Some(match kind {
+                        DONE => Step::Done,
+                        _ => Step::Ack,
+                    }));
                 }
                 kind if kind != family => return Err(Error::Unexpected { kind }),
-                _ if interrupted => return Err(Error::Interrupted),
                 _ => x.part(events)?,
             };
 
@@ -479,10 +505,6 @@ impl<T: Transport> RawReplies<'_, T> {
     ///
     /// A step that needs a new datagram awaits one receive of the transport, so
     /// a time limit on one call to `next` limits the wait for one datagram.
-    /// A kernel error, in an error message or at the end of a dump, is
-    /// [`Error::Kernel`] and ends the answer. A message with the interrupted flag
-    /// is [`Error::Interrupted`] at that step, as in [`Replies::next`]. A message
-    /// with another sequence number is skipped.
     ///
     /// ```no_run
     /// use netlinker::{Error, RawReplies, RawReply, Transport};
