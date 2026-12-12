@@ -1,0 +1,10 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&an_error_with_a_request_longer_than_the_message())
+---
+netlinker-capture: 1
+entries:
+  - received:
+      - type: 2
+        seq: 7
+        payload: "0000000011000000040001000700000000000000"

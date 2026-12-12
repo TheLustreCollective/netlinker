@@ -1,5 +1,7 @@
+mod errors;
 mod kinds;
 mod layout;
+mod shapes;
 mod thermostat;
 
 use crate::{

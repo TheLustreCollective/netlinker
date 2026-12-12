@@ -1,0 +1,7 @@
+---
+source: netlinker-build/src/text/tests/errors.rs
+expression: "whole(\"netlinker-capture: 1\\nentries:\\n  - ? { a: [ [ { b: 1 } ] ] }\\n    : []\")"
+---
+entry 1, ``: unknown key a:
+  -
+    - b: 1
