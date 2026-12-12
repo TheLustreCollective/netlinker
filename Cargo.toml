@@ -14,7 +14,7 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/TheLustreCollective/netlinker"
 rust-version = "1.89"
-version = "0.14.0"
+version = "0.15.0"
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -23,8 +23,8 @@ hotpath = { version = "0.33", features = ["json"] }
 insta = "1"
 libc = "0.2"
 netlink-sys = { version = "=1.0.0-rc2", default-features = false }
-netlinker = { path = "netlinker", version = "=0.14.0" }
-netlinker-build = { path = "netlinker-build", version = "=0.14.0" }
+netlinker = { path = "netlinker", version = "=0.15.0" }
+netlinker-build = { path = "netlinker-build", version = "=0.15.0" }
 ordermap = "1"
 prettyplease = "0.3"
 proc-macro2 = "1"
