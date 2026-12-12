@@ -42,33 +42,32 @@ fn a_short_done() -> Vec<u8> {
     capture(&[(RECEIVED, message(DONE, 2, 1, &[0, 0]))])
 }
 
-fn request() -> Vec<u8> {
-    message(4, REQUEST, 7, &[1])
+fn request(len: usize) -> Vec<u8> {
+    let mut x = message(4, REQUEST, 7, &[1]);
+
+    x.truncate(len);
+
+    x
 }
 
 fn an_error_with_its_whole_request() -> Vec<u8> {
     capture(&[(
         RECEIVED,
-        message(ERROR, 0, 7, &[&[0; 4][..], &request()[..17]].concat()),
+        message(ERROR, 0, 7, &[&[0; 4][..], &request(17)].concat()),
     )])
 }
 
 fn an_error_with_a_request_longer_than_the_message() -> Vec<u8> {
     capture(&[(
         RECEIVED,
-        message(ERROR, 0, 7, &[&[0; 4][..], &request()[..16]].concat()),
+        message(ERROR, 0, 7, &[&[0; 4][..], &request(16)].concat()),
     )])
 }
 
 fn an_ack_whose_tlvs_start_past_its_end() -> Vec<u8> {
     capture(&[(
         RECEIVED,
-        message(
-            ERROR,
-            ACK_TLVS,
-            7,
-            &[&[0; 4][..], &request()[..17]].concat(),
-        ),
+        message(ERROR, ACK_TLVS, 7, &[&[0; 4][..], &request(17)].concat()),
     )])
 }
 

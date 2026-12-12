@@ -52,7 +52,11 @@ fn a_struct_that_holds_itself() -> Vec<u8> {
 }
 
 fn a_struct_too_short() -> Vec<u8> {
-    reply(&[&head(3), &attr(1, &sample()[..29])])
+    let mut x = sample();
+
+    x.pop();
+
+    reply(&[&head(3), &attr(1, &x)])
 }
 
 fn a_struct_too_long() -> Vec<u8> {
