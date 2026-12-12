@@ -460,3 +460,87 @@ fn a_capture_past_the_node_limit_of_the_yaml_reader_turns_back_into_its_bytes() 
 
     assert_eq!(to_capture(&text(&x), &specs()).unwrap(), x);
 }
+
+const TREE: &str = "name: gadget
+doc: A tree.
+attribute-sets:
+  - name: node
+    attributes:
+      - { name: child, type: nest, nested-attributes: node, value: 1 }
+operations:
+  list:
+    - name: tree
+      doc: A tree.
+      value: 3
+      attribute-set: node
+      dump:
+        reply:
+          attributes: [child]
+";
+
+fn tree(levels: usize) -> Vec<u8> {
+    let tree = (0..levels).fold(vec![], |x, _| nest(1, &[x]));
+
+    dump(&[generic(3, 2, &tree)])
+}
+
+fn trees() -> Vec<Spec> {
+    vec![TREE.parse().unwrap()]
+}
+
+#[test]
+fn a_nest_below_ten_levels_stays_raw() {
+    assert_snapshot!(to_text(&tree(11), &trees()).unwrap(), @r#"
+    netlinker-capture: 1
+    port: 1073741825
+    families:
+      nlctrl: 16
+      gadget: 26
+    entries:
+      - sent:
+          - family: nlctrl
+            command: getfamily
+            flags: [request]
+            seq: 1
+            attributes:
+              - family-name: gadget
+      - received:
+          - family: nlctrl
+            command: getfamily
+            seq: 1
+            attributes:
+              - family-id: 26
+      - sent:
+          - family: gadget
+            command: tree
+            version: 2
+            flags: [request, dump]
+            seq: 1
+      - received:
+          - family: gadget
+            command: tree
+            version: 2
+            flags: [multi]
+            seq: 1
+            attributes:
+              - child:
+                  - child:
+                      - child:
+                          - child:
+                              - child:
+                                  - child:
+                                      - child:
+                                          - child:
+                                              - child:
+                                                  - child: ["04000180"]
+    "#);
+}
+
+#[test]
+fn a_capture_that_nests_as_deep_as_netlink_permits_turns_back_into_its_bytes() {
+    let x = tree(16_383);
+
+    let text = to_text(&x, &trees()).unwrap();
+
+    assert_eq!(to_capture(&text, &trees()).unwrap(), x);
+}

@@ -72,12 +72,13 @@ fn item<'a, X: Extension + 'a>(
     kind: u16,
     payload: &[u8],
     unit: &[u8],
+    depth: usize,
 ) -> Node {
     let marked = kind & NESTED != 0;
 
     keys.by_number(kind & NUMBER)
         .and_then(|(key, kind)| {
-            let value = match (kind.nests(), marked, kind.decode(payload)?) {
+            let value = match (kind.nests(), marked, kind.decode(payload, depth)?) {
                 (true, false, x) => Node::Map(vec![(Node::key(NO_NESTED_BIT), x)]),
                 (_, _, x) => x,
             };
@@ -94,7 +95,7 @@ fn item<'a, X: Extension + 'a>(
         .unwrap_or_else(|| Node::hex(unit))
 }
 
-pub(crate) fn list<'a, X: Extension + 'a>(keys: &dyn Keys<'a, X>, xs: &[u8]) -> Node {
+pub(crate) fn list<'a, X: Extension + 'a>(keys: &dyn Keys<'a, X>, xs: &[u8], depth: usize) -> Node {
     let mut items = vec![];
     let mut rest = xs;
 
@@ -107,7 +108,13 @@ pub(crate) fn list<'a, X: Extension + 'a>(keys: &dyn Keys<'a, X>, xs: &[u8]) -> 
 
         let (unit, next) = rest.split_at(align(len).min(rest.len()));
 
-        items.push(item(keys, u16::from_ne_bytes([*t0, *t1]), payload, unit));
+        items.push(item(
+            keys,
+            u16::from_ne_bytes([*t0, *t1]),
+            payload,
+            unit,
+            depth,
+        ));
 
         rest = next;
     }

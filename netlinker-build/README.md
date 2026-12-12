@@ -328,6 +328,9 @@ attribute that a spec does not have appears as an item like
 `- "0800090001020304"`. The `nlctrl` exchange in the capture gives the family
 ids.
 
+Values are named down to 10 nest levels; a deeper part stays hex.
+The reader refuses a family name above 1,024 bytes (the YAML limit for a key).
+
 The module knows the whole control family `nlctrl` (its operations, attribute
 sets, flags, and policy dump), so a caller gives no spec for it. A spec with
 the name `nlctrl` from the caller replaces the one in the module: a newer

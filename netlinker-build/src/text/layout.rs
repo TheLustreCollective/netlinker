@@ -2,6 +2,7 @@ use crate::{
     resolve::Resolved,
     spec::{DefinitionType, Extension, Literal, MemberType},
     text::{
+        DEPTH,
         error::{At, Error},
         int::{Int, member_width, names, order},
         node::{Fields, Node},
@@ -20,8 +21,6 @@ enum Member<'a> {
 pub(crate) struct Layout<'a> {
     members: Vec<(&'a str, Member<'a>)>,
 }
-
-const DEPTH: usize = 16;
 
 fn len<X: Extension>(r: &Resolved<'_, X>, x: Option<&Literal>) -> Option<usize> {
     let value = match x? {

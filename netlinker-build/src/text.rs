@@ -28,6 +28,8 @@ use netlinker::capture::{self, Direction};
 const FORMAT: &str = "netlinker-capture";
 const VERSION: i128 = 1;
 
+const DEPTH: usize = 10;
+
 const CONTROL: &str = include_str!("text/nlctrl.yaml");
 
 fn control<X: Extension>(specs: &[Spec<X>]) -> Result<Option<Spec<X>>, Error> {
