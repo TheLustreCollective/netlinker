@@ -28,6 +28,21 @@ pub struct Socket {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SocketOptions {
     receive_buffer: Option<usize>,
+    port: Port,
+}
+
+/// The port id of a socket. Each message that the kernel sends to the socket
+/// holds it, so a capture of a socket with a fixed port is the same each time.
+///
+/// The kernel gives the first socket of a process the process id, and each
+/// other socket a number that is negative as a signed 32-bit value. A number
+/// above the largest process id (4,194,304) and below 2^31 is thus never one
+/// that the kernel gives to a socket.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Port {
+    #[default]
+    Kernel,
+    Fixed(u32),
 }
 
 impl SocketOptions {
@@ -41,7 +56,13 @@ impl SocketOptions {
     pub const fn receive_buffer(self, bytes: usize) -> Self {
         Self {
             receive_buffer: Some(bytes),
+            ..self
         }
+    }
+
+    #[must_use]
+    pub const fn port(self, port: Port) -> Self {
+        Self { port, ..self }
     }
 }
 
@@ -65,8 +86,8 @@ impl Socket {
     fn open(options: SocketOptions) -> Result<Self, Error> {
         Handle::try_current().map_err(|_| Error::NoRuntime)?;
 
-        let x = netlink_sys::Socket::new(libc::NETLINK_GENERIC as isize)?;
-        let port = x.bind_auto()?.port_number();
+        let mut x = netlink_sys::Socket::new(libc::NETLINK_GENERIC as isize)?;
+        let port = bind(&mut x, options.port)?;
 
         x.set_ext_ack(true)?;
         x.set_cap_ack(true)?;
@@ -96,6 +117,16 @@ impl Socket {
     /// reports twice the size that was set, for its own bookkeeping.
     pub fn receive_buffer(&self) -> Result<usize, Error> {
         Ok(self.fd.get_ref().get_rx_buf_sz()?)
+    }
+}
+
+fn bind(x: &mut netlink_sys::Socket, port: Port) -> Result<u32, Error> {
+    match port {
+        Port::Kernel => Ok(x.bind_auto()?.port_number()),
+        Port::Fixed(port) => match x.bind(&SocketAddr::new(port, 0)) {
+            Err(e) if e.raw_os_error() == Some(libc::EADDRINUSE) => Err(Error::PortInUse { port }),
+            other => other.map(|()| port).map_err(Error::from),
+        },
     }
 }
 

@@ -196,6 +196,18 @@ falls back to `SO_RCVBUF` without it, where the kernel silently clamps the
 value to `net.core.rmem_max`. Call `Socket::receive_buffer` to check what you
 actually got; Linux reports double the requested size.
 
+Each message from the kernel holds the port id of the socket, which the
+kernel chooses (the process id first). For a capture that is the same each
+time, give the socket a fixed port with `Port::Fixed`; a number above the
+largest process id (4,194,304) and below 2^31 is one that the kernel does not
+give out. A port that another socket holds fails with `Error::PortInUse`:
+
+```rust,ignore
+use netlinker::{Client, Port, SocketOptions};
+
+let mut genl = Client::connect_with(SocketOptions::default().port(Port::Fixed(0x4000_0001)))?;
+```
+
 Each datagram takes two syscalls: a peek to get its length, then a read into
 the client's receive buffer (grown as needed, with no per-datagram allocation).
 Datagrams from any sender other than the kernel (port ID 0) are silently

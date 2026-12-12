@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use netlinker::{Client, Error, Place, Socket, SocketOptions, Transport};
+use netlinker::{Client, Error, Place, Port, Socket, SocketOptions, Transport};
 use netlinker_fixtures::{
     beacon::{BeaconClient, FlashRequest},
     datagram::{DONE, DUMP, ERROR, REQUEST, message},
@@ -11,6 +11,7 @@ use netlinker_fixtures::{
 const NLCTRL: u16 = 0x10;
 const ENOENT: i32 = 2;
 const RECEIVE_BUFFER: usize = 65_536;
+const FIXED: u32 = 0x4000_0001;
 const GETPOLICY: u8 = 10;
 const FAMILY_ID: u16 = 1;
 const HEADER: usize = 16;
@@ -105,6 +106,25 @@ async fn a_do_gets_the_id_of_nlctrl() {
 #[tokio::test]
 async fn each_socket_gets_its_own_port() {
     assert_ne!(socket().transport().port(), socket().transport().port());
+}
+
+fn fixed(port: u32) -> Result<Client<Socket>, Error> {
+    Client::connect_with(SocketOptions::default().port(Port::Fixed(port)))
+}
+
+#[tokio::test]
+async fn a_socket_gets_the_fixed_port_that_it_asks_for() {
+    assert_eq!(fixed(FIXED).map(|x| x.transport().port()), Ok(FIXED));
+}
+
+#[tokio::test]
+async fn a_fixed_port_that_another_socket_holds_is_an_error() {
+    let _held = fixed(FIXED + 1).expect("a socket on a free port");
+
+    assert_eq!(
+        fixed(FIXED + 1).err(),
+        Some(Error::PortInUse { port: FIXED + 1 })
+    );
 }
 
 #[tokio::test]

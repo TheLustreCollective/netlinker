@@ -139,6 +139,9 @@ pub enum Error {
     /// The socket transport was opened outside a Tokio runtime.
     #[error("the socket transport needs a Tokio runtime")]
     NoRuntime,
+    #[cfg(all(feature = "transport", target_os = "linux"))]
+    #[error("another socket holds port {port}")]
+    PortInUse { port: u32 },
     /// The request is longer than the 32-bit length of a netlink message.
     #[error("a request of {len} bytes does not fit in a netlink message")]
     Oversize { len: usize },
