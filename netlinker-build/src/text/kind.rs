@@ -78,7 +78,13 @@ impl<'a, X: Extension + 'a> Kind<'a, X> {
                 None => Self::Bytes,
             },
             AttrType::Nest => Self::Nest(r, nested()?),
-            AttrType::NestTypeValue => Self::Indexed(Box::new(Self::Nest(r, nested()?))),
+            AttrType::NestTypeValue => {
+                let levels = x
+                    .property(|x| x.type_value.as_ref())
+                    .map_or(1, |x| x.len().max(1));
+
+                (0..levels).fold(Self::Nest(r, nested()?), |x, _| Self::Indexed(Box::new(x)))
+            }
             AttrType::IndexedArray => {
                 let sub = *x.property(|x| x.sub_type.as_ref())?;
 

@@ -315,10 +315,7 @@ same bytes:
 ```rust,ignore
 use netlinker_build::{spec::Spec, text};
 
-let specs: [Spec; 2] = [
-    std::fs::read_to_string("thermostat.yaml")?.parse()?,
-    std::fs::read_to_string("nlctrl.yaml")?.parse()?,
-];
+let specs: [Spec; 1] = [std::fs::read_to_string("thermostat.yaml")?.parse()?];
 let yaml = text::to_text(&capture, &specs)?;
 let replay = netlinker::Replay::from_capture(text::to_capture(&yaml, &specs)?)?;
 ```
@@ -329,7 +326,14 @@ attribute, a message payload, or a whole datagram). So a capture of a family
 with no spec, or a malformed message, still turns into text and back; an
 attribute that a spec does not have appears as an item like
 `- "0800090001020304"`. The `nlctrl` exchange in the capture gives the family
-ids. The capture of `examples/examples/text.rs` reads:
+ids.
+
+The module knows the whole control family `nlctrl` (its operations, attribute
+sets, flags, and policy dump), so a caller gives no spec for it. A spec with
+the name `nlctrl` from the caller replaces the one in the module: a newer
+kernel can add attributes, and the caller can then describe them.
+
+The capture of `examples/examples/text.rs` reads:
 
 ```yaml
 netlinker-capture: 1
@@ -346,10 +350,9 @@ entries:
           - family-name: thermostat
   - received:
       - family: nlctrl
-        command: getfamily
+        command: 3
         seq: 1
-        attributes:
-          - family-id: 28
+        attributes: ["060001001c000000"]
   - received:
       - error: 0
         flags: [capped]
@@ -396,13 +399,16 @@ messages hold (on a tie, the one that comes first), and it is left out when
 it is 0 or when the capture has no received message. A received message
 shows `port` only when it holds another port; a sent message shows `port`
 only when it is not 0. Give the socket a fixed port (`netlinker::Port`) and
-the text of a new capture is the same each time. A message is one of `family`, `error`, `done`, or
-`type` (a number) with `payload` in hex. An error or a dump end shows its
-code, and the extended ack under `ext-ack` (such as `- msg: "bad id"`).
+the text of a new capture is the same each time.
+
+A message is one of `family`, `error`, `done`, or `type` (a number) with
+`payload` in hex. An error or a dump end shows its code, and the extended ack
+under `ext-ack` (such as `- msg: "bad id"`).
 
 The reader needs `seq`, and takes these defaults when a key is missing:
 `flags` 0, `port` as above, `version` the spec version (1 with no spec), and no
-`attributes`. It writes nest attributes with the nested bit, `uint` and `sint`
+`attributes`. It writes nest attributes with the nested bit, except under
+`no-nested-bit` (a nest that was recorded without the bit), `uint` and `sint`
 in 4 bytes when the value fits, strings with one zero byte at the end, and
 zero padding. A name that the specs do not know, a value out of range, or a
 wrong layout gives a `text::Error` with the entry, the message, and the key.

@@ -12,6 +12,7 @@ use crate::{
 const HEADER: usize = 4;
 const NESTED: u16 = 0x8000;
 const NUMBER: u16 = 0x3fff;
+const NO_NESTED_BIT: &str = "no-nested-bit";
 
 pub(crate) const fn align(len: usize) -> usize {
     len.saturating_add(3) & !3
@@ -35,13 +36,21 @@ pub(crate) trait Keys<'a, X: Extension + 'a> {
 
         let (number, kind) = self.by_key(key, &at)?;
 
+        let (value, flag) = match (kind.nests(), value) {
+            (true, Node::Map(xs)) => match xs.as_slice() {
+                [(Node::Str(k), inner)] if k == NO_NESTED_BIT => (inner, 0),
+                _ => (value, NESTED),
+            },
+            (true, _) => (value, NESTED),
+            (false, _) => (value, 0),
+        };
+
         let mut payload = vec![];
 
         kind.encode(value, &at, &mut payload)?;
 
         let len = payload.len() + HEADER;
         let len = u16::try_from(len).map_err(|_| at.too_long(len, usize::from(u16::MAX)))?;
-        let flag = if kind.nests() { NESTED } else { 0 };
 
         buf.extend(len.to_ne_bytes());
         buf.extend((number | flag).to_ne_bytes());
@@ -64,8 +73,17 @@ fn item<'a, X: Extension + 'a>(
     payload: &[u8],
     unit: &[u8],
 ) -> Node {
+    let marked = kind & NESTED != 0;
+
     keys.by_number(kind & NUMBER)
-        .and_then(|(key, kind)| kind.decode(payload).map(|x| Node::Map(vec![(key, x)])))
+        .and_then(|(key, kind)| {
+            let value = match (kind.nests(), marked, kind.decode(payload)?) {
+                (true, false, x) => Node::Map(vec![(Node::key(NO_NESTED_BIT), x)]),
+                (_, _, x) => x,
+            };
+
+            Some(Node::Map(vec![(key, value)]))
+        })
         .filter(|x| {
             let mut buf = vec![];
 

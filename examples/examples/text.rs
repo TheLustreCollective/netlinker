@@ -31,10 +31,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let (_, capture) = genl.into_transport().finish().await?;
 
-    let specs: [Spec; 2] = [
-        include_str!("../specs/thermostat.yaml").parse()?,
-        include_str!("../specs/nlctrl.yaml").parse()?,
-    ];
+    let specs: [Spec; 1] = [include_str!("../specs/thermostat.yaml").parse()?];
 
     let text = text::to_text(&capture, &specs)?;
 

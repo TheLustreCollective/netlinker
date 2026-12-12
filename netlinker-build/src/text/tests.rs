@@ -14,12 +14,11 @@ use proptest::prelude::*;
 use test_case::test_case;
 
 const GADGET: &str = include_str!("../../../netlinker-fixtures/gadget/gadget.yaml");
-const NLCTRL: &str = include_str!("../../../examples/specs/nlctrl.yaml");
 const ID: u16 = 0x1a;
 const PORT: u32 = 0x4000_0001;
 
 fn specs() -> Vec<Spec> {
-    [GADGET, NLCTRL].map(|x| x.parse().unwrap()).into()
+    vec![GADGET.parse().unwrap()]
 }
 
 async fn record(
@@ -129,16 +128,26 @@ fn generic(command: u8, flags: u16, attrs: &[u8]) -> Vec<u8> {
     message(ID, flags, 1, &[&[command, 2, 0, 0][..], attrs].concat())
 }
 
-fn peer(name: &str) -> Vec<u8> {
-    let payload = [name.as_bytes(), &[0]].concat();
-
+fn attr(kind: u16, payload: &[u8]) -> Vec<u8> {
     let len = u16::try_from(payload.len() + 4).unwrap();
 
-    let mut x = [&len.to_ne_bytes()[..], &1_u16.to_ne_bytes(), &payload].concat();
+    let mut x = [&len.to_ne_bytes()[..], &kind.to_ne_bytes(), payload].concat();
 
     x.resize(x.len().next_multiple_of(4), 0);
 
     x
+}
+
+fn nest(kind: u16, items: &[Vec<u8>]) -> Vec<u8> {
+    attr(kind | 0x8000, &items.concat())
+}
+
+fn string(kind: u16, x: &str) -> Vec<u8> {
+    attr(kind, &[x.as_bytes(), &[0]].concat())
+}
+
+fn peer(name: &str) -> Vec<u8> {
+    string(1, name)
 }
 
 fn ported(mut x: Vec<u8>, port: u32) -> Vec<u8> {
@@ -174,7 +183,7 @@ fn dump(datagrams: &[Vec<u8>]) -> Vec<u8> {
         (
             RECEIVED,
             ported(
-                message(0x10, 0, 1, &[3, 2, 0, 0, 6, 0, 1, 0, 0x1a, 0, 0, 0]),
+                message(0x10, 0, 1, &[1, 2, 0, 0, 6, 0, 1, 0, 0x1a, 0, 0, 0]),
                 PORT,
             ),
         ),
@@ -213,6 +222,65 @@ fn an_attribute_that_the_spec_does_not_have() {
     ]);
 
     assert_snapshot!(text(&x));
+}
+
+fn control(command: u8, flags: u16, seq: u32, attrs: &[Vec<u8>]) -> Vec<u8> {
+    message(
+        0x10,
+        flags,
+        seq,
+        &[&[command, 2, 0, 0][..], &attrs.concat()].concat(),
+    )
+}
+
+fn family_and_policy() -> Vec<u8> {
+    let u32 = |kind, x: u32| attr(kind, &x.to_ne_bytes());
+    let u64 = |kind, x: u64| attr(kind, &x.to_ne_bytes());
+    let id = attr(1, &ID.to_ne_bytes());
+
+    let op = |index, id, flags| nest(index, &[u32(1, id), u32(2, flags)]);
+
+    let family = [
+        string(2, "gadget"),
+        id.clone(),
+        u32(3, 2),
+        u32(4, 0),
+        u32(5, 20),
+        nest(6, &[op(1, 1, 0b0_1110), op(2, 2, 0b1_0101)]),
+        attr(7, &nest(1, &[string(1, "alerts"), u32(2, 0x2b)])),
+    ];
+
+    let policy = [
+        id.clone(),
+        nest(9, &[nest(1, &[u32(1, 0), u32(2, 1)])]),
+        nest(
+            8,
+            &[nest(
+                1,
+                &[nest(3, &[u32(1, 4), u64(4, 1), u64(5, 0xffff_ffff)])],
+            )],
+        ),
+    ];
+
+    capture(&[
+        (SENT, control(3, REQUEST, 1, &[string(2, "gadget")])),
+        (RECEIVED, ported(control(1, 0, 1, &family), PORT)),
+        (SENT, control(10, REQUEST | DUMP, 2, &[id])),
+        (RECEIVED, ported(control(10, 2, 2, &policy), PORT)),
+        (RECEIVED, ported(message(DONE, 2, 2, &[0; 4]), PORT)),
+    ])
+}
+
+#[test]
+fn the_control_family_shows_by_name_with_no_spec_from_the_caller() {
+    assert_snapshot!(text(&family_and_policy()));
+}
+
+#[test]
+fn the_control_family_turns_back_into_its_bytes() {
+    let x = family_and_policy();
+
+    assert_eq!(to_capture(&text(&x), &specs()).unwrap(), x);
 }
 
 #[test]

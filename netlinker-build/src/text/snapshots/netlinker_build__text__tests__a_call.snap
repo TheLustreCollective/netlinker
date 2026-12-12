@@ -16,10 +16,9 @@ entries:
           - family-name: gadget
   - received:
       - family: nlctrl
-        command: getfamily
+        command: 3
         seq: 1
-        attributes:
-          - family-id: 26
+        attributes: ["060001001a000000"]
   - received:
       - error: 0
         flags: [capped]

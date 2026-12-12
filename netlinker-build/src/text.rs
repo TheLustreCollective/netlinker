@@ -28,9 +28,26 @@ use netlinker::capture::{self, Direction};
 const FORMAT: &str = "netlinker-capture";
 const VERSION: i128 = 1;
 
-fn resolve<X: Extension>(specs: &[Spec<X>]) -> Result<Vec<Resolved<'_, X>>, Error> {
+const CONTROL: &str = include_str!("text/nlctrl.yaml");
+
+fn control<X: Extension>(specs: &[Spec<X>]) -> Result<Option<Spec<X>>, Error> {
+    if specs.iter().any(|x| x.name == "nlctrl") {
+        return Ok(None);
+    }
+
+    CONTROL.parse().map(Some).map_err(|source| Error::Spec {
+        family: "nlctrl".to_owned(),
+        source,
+    })
+}
+
+fn resolve<'s, X: Extension>(
+    specs: &'s [Spec<X>],
+    control: Option<&'s Spec<X>>,
+) -> Result<Vec<Resolved<'s, X>>, Error> {
     specs
         .iter()
+        .chain(control)
         .map(|x| {
             Resolved::new(x).map_err(|source| Error::Spec {
                 family: x.name.clone(),
@@ -49,7 +66,9 @@ const fn direction_name(x: Direction) -> &'static str {
 
 /// Bytes that a spec cannot name stay in hex, so that [`to_capture`] is exact.
 pub fn to_text<X: Extension>(capture: &[u8], specs: &[Spec<X>]) -> Result<String, Error> {
-    let specs = resolve(specs)?;
+    let control = control(specs)?;
+
+    let specs = resolve(specs, control.as_ref())?;
 
     let mut entries = capture::entries(capture)?;
 
@@ -124,7 +143,9 @@ fn families(x: Option<&Node>, at: &At<'_>) -> Result<Vec<(String, u16)>, Error> 
 }
 
 pub fn to_capture<X: Extension>(text: &str, specs: &[Spec<X>]) -> Result<Vec<u8>, Error> {
-    let specs = resolve(specs)?;
+    let control = control(specs)?;
+
+    let specs = resolve(specs, control.as_ref())?;
 
     let node: Node = serde_saphyr::from_str(text).map_err(|e| Error::Parse {
         message: e.to_string(),

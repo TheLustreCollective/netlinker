@@ -1,0 +1,139 @@
+name: nlctrl
+doc: >-
+  The control family of generic netlink. It gives the id, the version, the
+  operations and the multicast groups of each family, and the attribute policy
+  of the operations of a family.
+protocol: genetlink-legacy
+version: 2
+definitions:
+  - name: op-flags
+    type: flags
+    entries: [admin-perm, cmd-cap-do, cmd-cap-dump, cmd-cap-haspol, uns-admin-perm]
+  - name: attr-type
+    type: enum
+    entries:
+      - invalid
+      - flag
+      - u8
+      - u16
+      - u32
+      - u64
+      - s8
+      - s16
+      - s32
+      - s64
+      - binary
+      - string
+      - nul-string
+      - nested
+      - nested-array
+      - bitfield32
+      - sint
+      - uint
+attribute-sets:
+  - name: ctrl-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: family-id, type: u16 }
+      - { name: family-name, type: string }
+      - { name: version, type: u32 }
+      - { name: hdrsize, type: u32 }
+      - { name: maxattr, type: u32 }
+      - { name: ops, type: indexed-array, sub-type: nest, nested-attributes: op-attrs }
+      - name: mcast-groups
+        type: indexed-array
+        sub-type: nest
+        nested-attributes: mcast-group-attrs
+      - name: policy
+        type: nest-type-value
+        type-value: [policy-id, attr-id]
+        nested-attributes: policy-attrs
+      - name: op-policy
+        type: nest-type-value
+        type-value: [op-id]
+        nested-attributes: op-policy-attrs
+      - { name: op, type: u32 }
+  - name: op-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: id, type: u32 }
+      - { name: flags, type: u32, enum: op-flags, enum-as-flags: true }
+  - name: mcast-group-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: name, type: string }
+      - { name: id, type: u32 }
+  - name: policy-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: type, type: u32, enum: attr-type }
+      - { name: min-value-s, type: s64 }
+      - { name: max-value-s, type: s64 }
+      - { name: min-value-u, type: u64 }
+      - { name: max-value-u, type: u64 }
+      - { name: min-length, type: u32 }
+      - { name: max-length, type: u32 }
+      - { name: policy-idx, type: u32 }
+      - { name: policy-maxtype, type: u32 }
+      - { name: bitfield32-mask, type: u32 }
+      - { name: pad, type: pad }
+      - { name: mask, type: u64 }
+  - name: op-policy-attrs
+    attributes:
+      - { name: unspec, type: unused, value: 0 }
+      - { name: do, type: u32 }
+      - { name: dump, type: u32 }
+operations:
+  enum-model: directional
+  list:
+    - name: getfamily
+      doc: >-
+        Get one family by its id or name, or dump each family. The reply has
+        another command than the request, and the kernel also sends the reply
+        on the notify group when a family appears.
+      attribute-set: ctrl-attrs
+      do:
+        request:
+          value: 3
+          attributes: [family-id, family-name]
+        reply: &family
+          value: 1
+          attributes: [family-id, family-name, version, hdrsize, maxattr, ops, mcast-groups]
+      dump:
+        request:
+          value: 3
+        reply: *family
+    - name: delfamily
+      doc: A family went away.
+      attribute-set: ctrl-attrs
+      value: 2
+      mcgrp: notify
+      event:
+        attributes: [family-id, family-name]
+    - name: newmcast-grp
+      doc: A family got a multicast group.
+      attribute-set: ctrl-attrs
+      value: 7
+      mcgrp: notify
+      event:
+        attributes: [family-id, family-name, mcast-groups]
+    - name: delmcast-grp
+      doc: A family lost a multicast group.
+      attribute-set: ctrl-attrs
+      value: 8
+      mcgrp: notify
+      event:
+        attributes: [family-id, family-name, mcast-groups]
+    - name: getpolicy
+      doc: Dump the attribute policy of the operations of one family.
+      attribute-set: ctrl-attrs
+      dump:
+        request:
+          value: 10
+          attributes: [family-id, family-name, op]
+        reply:
+          value: 10
+          attributes: [family-id, op-policy, policy]
+mcast-groups:
+  list:
+    - name: notify
