@@ -110,10 +110,6 @@ impl<'de> Deserialize<'de> for Node {
                 Ok(Node::Null)
             }
 
-            fn visit_none<E: de::Error>(self) -> Result<Node, E> {
-                Ok(Node::Null)
-            }
-
             fn visit_bool<E: de::Error>(self, x: bool) -> Result<Node, E> {
                 Ok(Node::Bool(x))
             }
@@ -124,16 +120,6 @@ impl<'de> Deserialize<'de> for Node {
 
             fn visit_u64<E: de::Error>(self, x: u64) -> Result<Node, E> {
                 Ok(Node::Int(x.into()))
-            }
-
-            fn visit_i128<E: de::Error>(self, x: i128) -> Result<Node, E> {
-                Ok(Node::Int(x))
-            }
-
-            fn visit_u128<E: de::Error>(self, x: u128) -> Result<Node, E> {
-                i128::try_from(x)
-                    .map(Node::Int)
-                    .map_err(|_| E::custom(format_args!("{x} is too large")))
             }
 
             fn visit_str<E: de::Error>(self, x: &str) -> Result<Node, E> {

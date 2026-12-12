@@ -24,7 +24,7 @@ impl fmt::Display for Node {
             }
             Self::Map(xs) => match xs.as_slice() {
                 [] => f.write_str("{}"),
-                _ => Block(self, 0).write(f),
+                xs => entries(xs, 0, false, f),
             },
         }
     }
@@ -58,89 +58,70 @@ fn string(x: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             ('"' | '\\', _) => write!(f, "\\{c}"),
             (c, _) if printable(c) => f.write_char(c),
             (_, n @ ..=0xff) => write!(f, "\\x{n:02x}"),
-            (_, n @ ..=0xffff) => write!(f, "\\u{n:04x}"),
-            (_, n) => write!(f, "\\U{n:08x}"),
+            (_, n) => write!(f, "\\u{n:04x}"),
         }?;
     }
 
     f.write_char('"')
 }
 
-fn inline(x: &Node) -> bool {
+fn nested(xs: &[Node]) -> bool {
+    xs.iter().any(|x| matches!(x, Node::List(_) | Node::Map(_)))
+}
+
+fn entries(
+    xs: &[(Node, Node)],
+    indent: usize,
+    inline_first: bool,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    for (i, (k, v)) in xs.iter().enumerate() {
+        if i > 0 || !inline_first {
+            write!(f, "{:indent$}", "")?;
+        }
+
+        write!(f, "{k}:")?;
+
+        after(v, indent, f)?;
+    }
+
+    Ok(())
+}
+
+fn after(x: &Node, indent: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match x {
-        Node::List(xs) => xs
-            .iter()
-            .all(|x| !matches!(x, Node::List(_) | Node::Map(_))),
-        Node::Map(xs) => xs.is_empty(),
-        Node::Null | Node::Bool(_) | Node::Int(_) | Node::Str(_) => true,
+        Node::Map(xs) if !xs.is_empty() => {
+            writeln!(f)?;
+
+            entries(xs, indent + 2, false, f)
+        }
+        Node::List(xs) if nested(xs) => {
+            writeln!(f)?;
+
+            items(xs, indent + 2, f)
+        }
+        x => writeln!(f, " {x}"),
     }
 }
 
-#[derive(Clone, Copy)]
-struct Block<'a>(&'a Node, usize);
+fn items(xs: &[Node], indent: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    for x in xs {
+        write!(f, "{:indent$}-", "")?;
 
-impl Block<'_> {
-    fn entries(
-        xs: &[(Node, Node)],
-        indent: usize,
-        inline_first: bool,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
-        for (i, (k, v)) in xs.iter().enumerate() {
-            if i > 0 || !inline_first {
-                write!(f, "{:indent$}", "")?;
-            }
-
-            write!(f, "{k}:")?;
-
-            Self::after(v, indent, f)?;
-        }
-
-        Ok(())
-    }
-
-    fn after(x: &Node, indent: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match x {
-            x if inline(x) => writeln!(f, " {x}"),
-            x => {
+            Node::Map(ys) if !ys.is_empty() => {
+                f.write_str(" ")?;
+
+                entries(ys, indent + 2, true, f)
+            }
+            Node::List(ys) if nested(ys) => {
                 writeln!(f)?;
 
-                Block(x, indent + 2).write(f)
+                items(ys, indent + 2, f)
             }
-        }
+            x => writeln!(f, " {x}"),
+        }?;
     }
 
-    fn items(xs: &[Node], indent: usize, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for x in xs {
-            write!(f, "{:indent$}-", "")?;
-
-            match x {
-                x if inline(x) => writeln!(f, " {x}"),
-                Node::Map(ys) => {
-                    f.write_str(" ")?;
-
-                    Self::entries(ys, indent + 2, true, f)
-                }
-                x => {
-                    writeln!(f)?;
-
-                    Block(x, indent + 2).write(f)
-                }
-            }?;
-        }
-
-        Ok(())
-    }
-}
-
-impl Block<'_> {
-    fn write(self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self(x, indent) = self;
-
-        match x {
-            Node::Map(xs) => Self::entries(xs, indent, false, f),
-            Node::List(xs) => Self::items(xs, indent, f),
-            x => writeln!(f, "{:indent$}{x}", ""),
-        }
-    }
+    Ok(())
 }

@@ -36,6 +36,11 @@ fn a_number_that_is_no_integer_is_a_parse_error() {
 }
 
 #[test]
+fn an_integer_past_64_bits_is_a_parse_error() {
+    assert_snapshot!(whole("netlinker-capture: 1\nport: 18446744073709551616"));
+}
+
+#[test]
 fn a_key_that_is_a_mapping_shows_in_block_form() {
     assert_snapshot!(whole(
         "netlinker-capture: 1\nentries:\n  - ? { a: [ [ { b: 1 } ] ] }\n    : []"
