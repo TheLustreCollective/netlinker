@@ -59,6 +59,10 @@ pub fn to_text<X: Extension>(capture: &[u8], specs: &[Spec<X>]) -> Result<String
 
     let mut top = vec![(Node::key(FORMAT), Node::Int(VERSION))];
 
+    if book.port != 0 {
+        top.push((Node::key("port"), Node::Int(book.port.into())));
+    }
+
     if !book.table.is_empty() {
         let families = book
             .table
@@ -134,8 +138,13 @@ pub fn to_capture<X: Extension>(text: &str, specs: &[Spec<X>]) -> Result<Vec<u8>
 
     fields.take(FORMAT);
 
+    let port = fields
+        .take("port")
+        .map_or(Ok(0), |x| x.number::<u32>(&at.key("port"), "u32"))?;
+
     let book = Book {
         table: families(fields.take("families"), &at)?,
+        port,
         specs: &specs,
     };
 

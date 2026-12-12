@@ -141,14 +141,14 @@ pub(crate) fn flag_bits(kind: u16, x: Option<&Node>, at: &At<'_>) -> Result<u16,
         })
 }
 
-pub(crate) fn head_keys(map: &mut Vec<(Node, Node)>, h: &Header) {
+pub(crate) fn head_keys(map: &mut Vec<(Node, Node)>, h: &Header, port: u32) {
     if h.flags != 0 {
         map.push((Node::key("flags"), flag_names(h.kind, h.flags)));
     }
 
     map.push((Node::key("seq"), Node::Int(h.seq.into())));
 
-    if h.port != 0 {
+    if h.port != port {
         map.push((Node::key("port"), Node::Int(h.port.into())));
     }
 }

@@ -1,0 +1,20 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: "text(&capture(&[end(9), end(7), end(7)]))"
+---
+netlinker-capture: 1
+port: 7
+entries:
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 1
+        port: 9
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 1
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 1

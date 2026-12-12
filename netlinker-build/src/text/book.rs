@@ -14,6 +14,7 @@ const CTRL_FAMILY_NAME: u16 = 2;
 
 pub(crate) struct Book<'a, X: Extension + 'a> {
     pub(crate) table: Vec<(String, u16)>,
+    pub(crate) port: u32,
     pub(crate) specs: &'a [Resolved<'a, X>],
 }
 
@@ -47,7 +48,11 @@ impl<'a, X: Extension + 'a> Book<'a, X> {
             }
         }
 
-        Self { table, specs }
+        Self {
+            table,
+            port: port(entries),
+            specs,
+        }
     }
 
     pub(crate) fn name(&self, id: u16) -> Option<&str> {
@@ -64,6 +69,28 @@ impl<'a, X: Extension + 'a> Book<'a, X> {
     pub(crate) fn spec(&self, name: &str) -> Option<&'a Resolved<'a, X>> {
         self.specs.iter().find(|x| x.spec.name == name)
     }
+}
+
+fn port(entries: &[Entry<'_>]) -> u32 {
+    let mut counts: Vec<(u32, usize)> = vec![];
+
+    for x in entries
+        .iter()
+        .filter(|x| x.direction == Direction::Received)
+    {
+        for (h, _) in messages(x.datagram) {
+            match counts.iter_mut().find(|(port, _)| *port == h.port) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((h.port, 1)),
+            }
+        }
+    }
+
+    counts
+        .iter()
+        .rev()
+        .max_by_key(|(_, n)| *n)
+        .map_or(0, |(port, _)| *port)
 }
 
 fn ctrl(xs: &[u8]) -> (Option<u16>, Option<&str>) {

@@ -16,6 +16,7 @@ use test_case::test_case;
 const GADGET: &str = include_str!("../../../netlinker-fixtures/gadget/gadget.yaml");
 const NLCTRL: &str = include_str!("../../../examples/specs/nlctrl.yaml");
 const ID: u16 = 0x1a;
+const PORT: u32 = 0x4000_0001;
 
 fn specs() -> Vec<Spec> {
     [GADGET, NLCTRL].map(|x| x.parse().unwrap()).into()
@@ -140,6 +141,23 @@ fn peer(name: &str) -> Vec<u8> {
     x
 }
 
+fn ported(mut x: Vec<u8>, port: u32) -> Vec<u8> {
+    let mut at = 0;
+
+    while let Some(len) = x.get(at..at + 4).and_then(|x| x.try_into().ok()) {
+        if let Some(x) = x.get_mut(at + 12..at + 16) {
+            x.copy_from_slice(&port.to_ne_bytes());
+        }
+
+        at += usize::try_from(u32::from_ne_bytes(len))
+            .unwrap()
+            .next_multiple_of(4)
+            .max(16);
+    }
+
+    x
+}
+
 fn dump(datagrams: &[Vec<u8>]) -> Vec<u8> {
     let lookup = [
         (
@@ -155,12 +173,17 @@ fn dump(datagrams: &[Vec<u8>]) -> Vec<u8> {
         ),
         (
             RECEIVED,
-            message(0x10, 0, 1, &[3, 2, 0, 0, 6, 0, 1, 0, 0x1a, 0, 0, 0]),
+            ported(
+                message(0x10, 0, 1, &[3, 2, 0, 0, 6, 0, 1, 0, 0x1a, 0, 0, 0]),
+                PORT,
+            ),
         ),
         (SENT, generic(3, REQUEST | DUMP, &[])),
     ];
 
-    let replies = datagrams.iter().map(|x| (RECEIVED, x.clone()));
+    let replies = datagrams
+        .iter()
+        .map(|x| (RECEIVED, ported(x.clone(), PORT)));
 
     capture(&lookup.into_iter().chain(replies).collect::<Vec<_>>())
 }
@@ -173,6 +196,13 @@ fn an_event_in_a_dump() {
     ]);
 
     assert_snapshot!(text(&x));
+}
+
+#[test]
+fn a_capture_with_two_ports_gives_the_more_common_one_at_the_top() {
+    let end = |port| (RECEIVED, ported(message(DONE, 2, 1, &[0; 4]), port));
+
+    assert_snapshot!(text(&capture(&[end(9), end(7), end(7)])));
 }
 
 #[test]
@@ -281,13 +311,17 @@ fn well_formed() -> impl Strategy<Value = Vec<u8>> {
         any::<u32>(),
         0_u8..7,
         prop::collection::vec(attribute(), 0..5),
+        prop::sample::select(vec![0_u32, 7, 9]),
     )
-        .prop_map(|(kind, flags, seq, command, attrs)| {
-            message(
-                kind,
-                flags,
-                seq,
-                &[&[command, 2, 0, 0][..], &attrs.concat()].concat(),
+        .prop_map(|(kind, flags, seq, command, attrs, port)| {
+            ported(
+                message(
+                    kind,
+                    flags,
+                    seq,
+                    &[&[command, 2, 0, 0][..], &attrs.concat()].concat(),
+                ),
+                port,
             )
         })
 }
@@ -303,14 +337,15 @@ fn captures() -> impl Strategy<Value = Vec<u8>> {
     (
         prop::collection::vec((any::<bool>(), datagram()), 0..6),
         prop::collection::vec(any::<u8>(), 0..4),
+        any::<bool>(),
     )
-        .prop_map(|(entries, tail)| {
+        .prop_map(|(entries, tail, lookup)| {
             let entries: Vec<_> = entries
                 .into_iter()
                 .map(|(sent, x)| (if sent { SENT } else { RECEIVED }, x))
                 .collect();
 
-            let mut x = dump(&[]);
+            let mut x = if lookup { dump(&[]) } else { capture(&[]) };
 
             x.extend(capture(&entries).get(5..).unwrap_or_default());
 

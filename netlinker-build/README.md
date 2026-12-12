@@ -390,12 +390,18 @@ entries:
 ```
 
 Each entry of `entries` is one datagram, and `tail` holds the bytes of an
-entry that was cut off. A message is one of `family`, `error`, `done`, or
+entry that was cut off. A received message holds the port id of the socket,
+so `port` near the top gives it one time: it is the port that most received
+messages hold (on a tie, the one that comes first), and it is left out when
+it is 0 or when the capture has no received message. A received message
+shows `port` only when it holds another port; a sent message shows `port`
+only when it is not 0. Give the socket a fixed port (`netlinker::Port`) and
+the text of a new capture is the same each time. A message is one of `family`, `error`, `done`, or
 `type` (a number) with `payload` in hex. An error or a dump end shows its
 code, and the extended ack under `ext-ack` (such as `- msg: "bad id"`).
 
 The reader needs `seq`, and takes these defaults when a key is missing:
-`flags` 0, `port` 0, `version` the spec version (1 with no spec), and no
+`flags` 0, `port` as above, `version` the spec version (1 with no spec), and no
 `attributes`. It writes nest attributes with the nested bit, `uint` and `sint`
 in 4 bytes when the value fits, strings with one zero byte at the end, and
 zero padding. A name that the specs do not know, a value out of range, or a

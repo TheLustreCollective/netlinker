@@ -13,6 +13,13 @@ use netlinker::capture::Direction;
 const STATUS: usize = 4;
 
 impl<'a, X: Extension + 'a> Codec<'a, X> {
+    const fn request(&self) -> Self {
+        Self {
+            book: self.book,
+            direction: Direction::Sent,
+        }
+    }
+
     pub(crate) fn error(&self, h: &Header, body: &[u8]) -> Option<Node> {
         let (status, rest) = body.split_first_chunk::<STATUS>()?;
 
@@ -21,18 +28,15 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             Node::Int(i32::from_ne_bytes(*status).into()),
         )];
 
-        head_keys(&mut map, h);
+        head_keys(&mut map, h, self.port());
+
+        let request = self.request();
 
         let echo = match h.flags & CAPPED {
             0 => {
                 let (head, _) = rest.split_first_chunk::<HEADER>()?;
                 let len = usize::try_from(Header::parse(head).len).ok()?;
                 let echo = rest.get(..len)?;
-
-                let request = Codec {
-                    book: self.book,
-                    direction: Direction::Sent,
-                };
 
                 map.push((Node::key("request"), request.message(echo)));
 
@@ -41,7 +45,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             _ => {
                 let (head, _) = rest.split_first_chunk::<HEADER>()?;
 
-                map.push((Node::key("request"), self.capped(&Header::parse(head))));
+                map.push((Node::key("request"), request.capped(&Header::parse(head))));
 
                 HEADER
             }
@@ -60,7 +64,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             Node::Int(i32::from_ne_bytes(*status).into()),
         )];
 
-        head_keys(&mut map, h);
+        head_keys(&mut map, h, self.port());
 
         self.ext_ack(map, h.flags, STATUS, rest)
     }
@@ -92,7 +96,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
 
         let mut map = vec![(Node::key("length"), Node::Int(h.len.into())), first];
 
-        head_keys(&mut map, h);
+        head_keys(&mut map, h, self.port());
 
         Node::Map(map)
     }
@@ -103,10 +107,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
         at: &At<'_>,
         buf: &mut Vec<u8>,
     ) -> Result<(), Error> {
-        let request = Codec {
-            book: self.book,
-            direction: Direction::Sent,
-        };
+        let request = self.request();
 
         let Node::Map(_) = x else {
             return request.encode(x, at, buf);
@@ -127,9 +128,9 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             .need("seq", at)?
             .number::<u32>(&at.key("seq"), "u32")?;
 
-        let port = fields
-            .take("port")
-            .map_or(Ok(0), |x| x.number::<u32>(&at.key("port"), "u32"))?;
+        let port = fields.take("port").map_or(Ok(request.port()), |x| {
+            x.number::<u32>(&at.key("port"), "u32")
+        })?;
 
         fields.done(at)?;
 

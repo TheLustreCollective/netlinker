@@ -82,6 +82,13 @@ pub(crate) struct Codec<'a, X: Extension + 'a> {
 }
 
 impl<'a, X: Extension + 'a> Codec<'a, X> {
+    pub(crate) const fn port(&self) -> u32 {
+        match self.direction {
+            Direction::Sent => 0,
+            Direction::Received => self.book.port,
+        }
+    }
+
     fn family(&self, id: u16) -> Family<'a, X> {
         let name = self.book.name(id);
 
@@ -157,7 +164,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
 
             let mut map = vec![first];
 
-            head_keys(&mut map, &h);
+            head_keys(&mut map, &h, self.port());
 
             if !body.is_empty() {
                 map.push((Node::key("payload"), Node::hex(body)));
@@ -189,7 +196,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             map.push((Node::key("version"), Node::Int((*version).into())));
         }
 
-        head_keys(&mut map, h);
+        head_keys(&mut map, h, self.port());
 
         let rest = match family.header(op)? {
             None => rest,
@@ -287,7 +294,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
 
         let port = fields
             .take("port")
-            .map_or(Ok(0), |x| x.number::<u32>(&at.key("port"), "u32"))?;
+            .map_or(Ok(self.port()), |x| x.number::<u32>(&at.key("port"), "u32"))?;
 
         let mut body = vec![];
 
