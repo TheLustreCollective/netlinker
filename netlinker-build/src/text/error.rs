@@ -62,6 +62,8 @@ pub enum Error {
     Hex { at: Place, text: String },
     #[error("{at}: {len} bytes do not fit in {limit} bytes")]
     TooLong { at: Place, len: usize, limit: usize },
+    #[error("{at}: the value has {len} bytes; its fixed length is {fixed} bytes")]
+    WrongLength { at: Place, len: usize, fixed: usize },
     #[error("{at}: a zero byte at {position} inside the string")]
     Nul { at: Place, position: usize },
 }

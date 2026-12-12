@@ -1,47 +1,16 @@
-use crate::{
-    spec::Spec,
-    text::{
-        tests::{attr, control, string},
-        to_capture, to_text,
+use crate::text::{
+    tests::{
+        attr,
+        thermostat::{after_lookup, head, sample, sent_error, span, specs, thermostat},
     },
+    to_capture, to_text,
 };
 use insta::assert_snapshot;
-use netlinker_fixtures::{
-    capture::{RECEIVED, SENT, capture},
-    datagram::message,
-};
+use netlinker_fixtures::capture::{RECEIVED, SENT};
 use test_case::test_case;
 
-const THERMOSTAT: &str = include_str!("thermostat.yaml");
-const ID: u16 = 0x1e;
 const READ: u8 = 1;
 const AIM: u8 = 2;
-
-fn specs() -> Vec<Spec> {
-    vec![THERMOSTAT.parse().unwrap()]
-}
-
-fn head(zone: u16) -> Vec<u8> {
-    [&zone.to_be_bytes()[..], &[0, 0]].concat()
-}
-
-fn sample() -> Vec<u8> {
-    [
-        &[7][..],
-        &13_u16.to_ne_bytes(),
-        &86_400_u32.to_ne_bytes(),
-        &(1_u64 << 40).to_ne_bytes(),
-        &(-3_i8).to_ne_bytes(),
-        &(-300_i16).to_ne_bytes(),
-        &(-70_000_i32).to_ne_bytes(),
-        &(-(1_i64 << 40)).to_ne_bytes(),
-    ]
-    .concat()
-}
-
-fn span(low: i16, high: i16) -> Vec<u8> {
-    [&low.to_le_bytes()[..], &high.to_be_bytes()].concat()
-}
 
 fn setting(mode: u8, zones: u8, label: &[u8; 6]) -> Vec<u8> {
     [
@@ -54,24 +23,8 @@ fn setting(mode: u8, zones: u8, label: &[u8; 6]) -> Vec<u8> {
     .concat()
 }
 
-fn thermostat(command: u8, flags: u16, body: &[&[u8]]) -> Vec<u8> {
-    message(
-        ID,
-        flags,
-        1,
-        &[&[command, 1, 0, 0][..], &body.concat()].concat(),
-    )
-}
-
 fn reply(body: &[&[u8]]) -> Vec<u8> {
-    let lookup = control(
-        1,
-        0,
-        1,
-        &[string(2, "thermostat"), attr(1, &ID.to_ne_bytes())],
-    );
-
-    capture(&[(RECEIVED, lookup), (RECEIVED, thermostat(READ, 0, body))])
+    after_lookup(&[(RECEIVED, thermostat(READ, 0, body))])
 }
 
 fn each_width() -> Vec<u8> {
@@ -83,20 +36,13 @@ fn names_strings_and_a_struct_inside() -> Vec<u8> {
 }
 
 fn the_header_of_the_operation() -> Vec<u8> {
-    let lookup = control(
-        1,
-        0,
-        1,
-        &[string(2, "thermostat"), attr(1, &ID.to_ne_bytes())],
-    );
-
     let aim = thermostat(
         AIM,
         1,
         &[&span(-40, 40), &attr(2, &setting(2, 0b010, b"attic\0"))],
     );
 
-    capture(&[(RECEIVED, lookup), (SENT, aim)])
+    after_lookup(&[(SENT, aim)])
 }
 
 fn a_struct_that_holds_itself() -> Vec<u8> {
@@ -196,26 +142,19 @@ fn a_fixed_layout_turns_back_into_its_bytes(x: Vec<u8>) {
     );
 }
 
-const HEAD: &str = "netlinker-capture: 1\nfamilies:\n  thermostat: 30\nentries:\n  - sent:\n      - { family: thermostat, command: aim, seq: 1, ";
-
-fn error(body: &str) -> String {
-    to_capture(&format!("{HEAD}{body} }}"), &specs())
-        .unwrap_err()
-        .to_string()
-}
-
 const SPAN: &str = "header: { low: 1, high: 2 }";
 
 #[test_case("header: { low: 1 }", "entry 1, message 1, `header`: no key `high`" ; "a missing member")]
 #[test_case("header: { low: 1, high: 2, fan: 3 }", "entry 1, message 1, `header`: unknown key fan" ; "an unknown member")]
 #[test_case("header: { low: 1, high: 40000 }", "entry 1, message 1, `header.high`: 40000 is out of range for s16" ; "a member out of range")]
 #[test_case("header: [ 1, 2 ]", "entry 1, message 1, `header`: expected a mapping" ; "a header that is no mapping")]
-#[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"00\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.pad`: 1 bytes do not fit in 2 bytes" ; "bytes of a wrong length")]
+#[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"00\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.pad`: the value has 1 bytes; its fixed length is 2 bytes" ; "bytes shorter than their fixed length")]
+#[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"000000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.pad`: the value has 3 bytes; its fixed length is 2 bytes" ; "bytes longer than their fixed length")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: \"a\\x00b\", room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.label`: a zero byte at 1 inside the string" ; "a zero byte inside a string member")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: a, room: kitchen, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.room`: 7 bytes do not fit in 4 bytes" ; "a string member too long")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: 4 } } ]", "entry 1, message 1, `attributes.setting.span`: expected a mapping" ; "a struct inside that is no mapping")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: warm, zones: [], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.mode`: definition `mode` has no entry `warm`" ; "a member name that the enum does not have")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [ garage ], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.zones`: definition `zones` has no entry `garage`" ; "a member flag that the flags do not have")]
 fn a_wrong_fixed_layout_is_an_error_at_its_place(body: &str, outcome: &str) {
-    assert_eq!(error(&body.replace("{SPAN}", SPAN)), outcome);
+    assert_eq!(sent_error("aim", &body.replace("{SPAN}", SPAN)), outcome);
 }

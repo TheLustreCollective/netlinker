@@ -147,7 +147,11 @@ impl Layout<'_> {
                     let xs = value.bytes(&at)?;
 
                     if xs.len() != *len {
-                        return Err(at.too_long(xs.len(), *len));
+                        return Err(Error::WrongLength {
+                            at: at.place(),
+                            len: xs.len(),
+                            fixed: *len,
+                        });
                     }
 
                     buf.extend(xs);

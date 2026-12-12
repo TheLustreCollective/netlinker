@@ -1,4 +1,5 @@
 mod layout;
+mod thermostat;
 
 use crate::{
     spec::Spec,
