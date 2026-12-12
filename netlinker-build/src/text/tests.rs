@@ -451,3 +451,12 @@ proptest! {
         prop_assert_eq!(to_text(&to_capture(&text, &specs).unwrap(), &specs).unwrap(), text);
     }
 }
+
+#[test]
+fn a_capture_past_the_node_limit_of_the_yaml_reader_turns_back_into_its_bytes() {
+    let datagram = vec![generic(3, 2, &peer("a")); 100].concat();
+
+    let x = dump(&[vec![datagram; 200], vec![message(DONE, 2, 1, &[0; 4])]].concat());
+
+    assert_eq!(to_capture(&text(&x), &specs()).unwrap(), x);
+}
