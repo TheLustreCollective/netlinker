@@ -9,6 +9,8 @@ use crate::{
 };
 use std::collections::VecDeque;
 
+const CTRL_NEW_FAMILY: u8 = 1;
+
 enum Answer {
     Family(u16),
     Reply(Vec<u8>),
@@ -57,6 +59,7 @@ pub struct Replay {
     requests: Vec<Sent>,
 }
 
+#[derive(Clone, Copy)]
 struct To {
     header: [u8; HEADER],
     kind: u16,
@@ -219,7 +222,12 @@ impl Replay {
                 put(&mut payload, CTRL_FAMILY_ID, &id.to_ne_bytes())
                     .map_err(|e| e.at("nlctrl family", "id"))?;
 
-                self.datagram(|buf| data(buf, to, 0, &payload))?;
+                let reply = To {
+                    command: CTRL_NEW_FAMILY,
+                    ..*to
+                };
+
+                self.datagram(|buf| data(buf, &reply, 0, &payload))?;
 
                 self.datagram(|buf| status(buf, to, 0, None))
             }

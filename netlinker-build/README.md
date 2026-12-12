@@ -350,9 +350,10 @@ entries:
           - family-name: thermostat
   - received:
       - family: nlctrl
-        command: 3
+        command: getfamily
         seq: 1
-        attributes: ["060001001c000000"]
+        attributes:
+          - family-id: 28
   - received:
       - error: 0
         flags: [capped]
