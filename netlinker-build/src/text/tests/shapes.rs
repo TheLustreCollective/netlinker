@@ -22,6 +22,10 @@ fn a_generic_header_with_a_reserved_byte() -> Vec<u8> {
     dump(&[message(ID, 2, 1, &[&[3, 2, 0, 1][..], &peer("a")].concat())])
 }
 
+fn a_generic_header_cut_short() -> Vec<u8> {
+    dump(&[message(ID, 2, 1, &[3, 2])])
+}
+
 fn padding_that_is_not_zero() -> Vec<u8> {
     let mut x = message(4, 0, 1, &[9]);
 
@@ -87,6 +91,11 @@ fn a_generic_header_with_a_reserved_byte_stays_raw() {
 }
 
 #[test]
+fn a_generic_header_cut_short_stays_raw() {
+    assert_snapshot!(text(&a_generic_header_cut_short()));
+}
+
+#[test]
 fn a_message_with_padding_that_is_not_zero_stays_raw() {
     assert_snapshot!(text(&padding_that_is_not_zero()));
 }
@@ -123,6 +132,7 @@ fn a_control_message_shorter_than_its_header_teaches_no_family() {
 
 #[test_case(a_low_type() ; "a low type")]
 #[test_case(a_generic_header_with_a_reserved_byte() ; "a generic header with a reserved byte")]
+#[test_case(a_generic_header_cut_short() ; "a generic header cut short")]
 #[test_case(padding_that_is_not_zero() ; "padding that is not zero")]
 #[test_case(a_short_error() ; "a short error")]
 #[test_case(a_short_done() ; "a short done")]

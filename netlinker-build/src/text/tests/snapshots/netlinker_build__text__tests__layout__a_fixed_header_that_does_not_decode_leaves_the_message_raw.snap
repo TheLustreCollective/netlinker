@@ -1,0 +1,21 @@
+---
+source: netlinker-build/src/text/tests/layout.rs
+expression: "to_text(&a_header_that_does_not_decode(), &specs()).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 30
+entries:
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: thermostat
+          - family-id: 30
+  - sent:
+      - family: thermostat
+        flags: [request]
+        seq: 1
+        payload: "04010000010100006861006c6c0064656e00deadbeeffbff0019"

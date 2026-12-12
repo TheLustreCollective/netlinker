@@ -45,6 +45,13 @@ definitions:
     type: struct
     members:
       - { name: next, type: binary, struct: chain, len: 1 }
+  - name: alias-len
+    type: const
+    value: label-len
+  - name: broken
+    type: struct
+    members:
+      - { name: tag, type: string, len: alias-len }
   - name: nothing
     type: struct
     members: []
@@ -75,6 +82,7 @@ attribute-sets:
       - { name: rooms, type: indexed-array, sub-type: nest, nested-attributes: unit }
       - { name: grid, type: nest-type-value, nested-attributes: unit, type-value: [row, column] }
       - { name: lost, type: indexed-array, sub-type: unused }
+      - { name: odd, type: binary, struct: broken }
 operations:
   fixed-header: head
   list:
@@ -99,3 +107,17 @@ operations:
       do:
         request:
           attributes: [gap, mask, wide, blank, note, alarm, weight, tag, steps, loads, marks, names, blobs, gaps, masks, spans, rooms, grid, lost]
+    - name: probe
+      doc: Probe one zone by its setting.
+      attribute-set: unit
+      fixed-header: setting
+      do:
+        request:
+          attributes: [sample]
+    - name: scan
+      doc: Scan with a header that has no layout.
+      attribute-set: unit
+      fixed-header: broken
+      do:
+        request:
+          attributes: [sample]

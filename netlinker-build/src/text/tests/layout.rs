@@ -11,6 +11,8 @@ use test_case::test_case;
 
 const READ: u8 = 1;
 const AIM: u8 = 2;
+const PROBE: u8 = 4;
+const SCAN: u8 = 5;
 
 fn setting(mode: u8, zones: u8, label: &[u8; 6]) -> Vec<u8> {
     [
@@ -69,6 +71,14 @@ fn a_string_that_is_no_utf8() -> Vec<u8> {
     reply(&[&head(3), &attr(2, &setting(1, 1, b"\xffall\0\0"))])
 }
 
+fn a_header_with_no_layout() -> Vec<u8> {
+    after_lookup(&[(SENT, thermostat(SCAN, 1, &[&[1, 2, 3, 4]]))])
+}
+
+fn a_header_that_does_not_decode() -> Vec<u8> {
+    after_lookup(&[(SENT, thermostat(PROBE, 1, &[&setting(1, 1, b"ha\0ll\0")]))])
+}
+
 fn a_header_too_short() -> Vec<u8> {
     reply(&[&[0, 3]])
 }
@@ -119,6 +129,24 @@ fn a_string_member_that_is_no_utf8_stays_raw() {
 }
 
 #[test]
+fn a_fixed_header_with_no_layout_leaves_the_message_raw() {
+    assert_snapshot!(to_text(&a_header_with_no_layout(), &specs()).unwrap());
+}
+
+#[test]
+fn a_fixed_header_that_does_not_decode_leaves_the_message_raw() {
+    assert_snapshot!(to_text(&a_header_that_does_not_decode(), &specs()).unwrap());
+}
+
+#[test]
+fn a_header_for_a_fixed_header_with_no_layout_is_an_error() {
+    assert_eq!(
+        sent_error("scan", "header: { tag: a }"),
+        "entry 1, message 1, ``: unknown key header"
+    );
+}
+
+#[test]
 fn a_fixed_header_too_short_leaves_the_message_raw() {
     assert_snapshot!(to_text(&a_header_too_short(), &specs()).unwrap());
 }
@@ -133,6 +161,8 @@ fn a_fixed_header_too_short_leaves_the_message_raw() {
 #[test_case(a_string_with_bytes_after_its_end() ; "a string with bytes after its end")]
 #[test_case(a_string_that_is_no_utf8() ; "a string that is no utf8")]
 #[test_case(a_header_too_short() ; "a header too short")]
+#[test_case(a_header_with_no_layout() ; "a header with no layout")]
+#[test_case(a_header_that_does_not_decode() ; "a header that does not decode")]
 fn a_fixed_layout_turns_back_into_its_bytes(x: Vec<u8>) {
     let specs = specs();
 
@@ -154,6 +184,9 @@ const SPAN: &str = "header: { low: 1, high: 2 }";
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: a, room: kitchen, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.room`: 7 bytes do not fit in 4 bytes" ; "a string member too long")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: 4 } } ]", "entry 1, message 1, `attributes.setting.span`: expected a mapping" ; "a struct inside that is no mapping")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: warm, zones: [], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.mode`: definition `mode` has no entry `warm`" ; "a member name that the enum does not have")]
+#[test_case("{SPAN}, attributes: [ { setting: { mode: [ 1 ], zones: [], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.mode`: expected an integer or an entry name" ; "an enum member that is a list")]
+#[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: 5, label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.pad`: expected a string" ; "a bytes member that is a number")]
+#[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [], pad: \"0000\", label: a, room: 5, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.room`: expected a string" ; "a string member that is a number")]
 #[test_case("{SPAN}, attributes: [ { setting: { mode: heat, zones: [ garage ], pad: \"0000\", label: a, room: b, serial: \"00000000\", span: { low: 1, high: 2 } } } ]", "entry 1, message 1, `attributes.setting.zones`: definition `zones` has no entry `garage`" ; "a member flag that the flags do not have")]
 fn a_wrong_fixed_layout_is_an_error_at_its_place(body: &str, outcome: &str) {
     assert_eq!(sent_error("aim", &body.replace("{SPAN}", SPAN)), outcome);

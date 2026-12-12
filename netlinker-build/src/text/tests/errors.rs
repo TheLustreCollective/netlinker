@@ -1,6 +1,9 @@
-use crate::text::{
-    tests::{error, specs},
-    to_capture,
+use crate::{
+    spec::Spec,
+    text::{
+        tests::{GADGET, error, specs},
+        to_capture,
+    },
 };
 use insta::assert_snapshot;
 use test_case::test_case;
@@ -59,6 +62,7 @@ const SENT: &str = "entries:\n  - sent:\n      - ";
 #[test_case("{ family: gadget, command: get, seq: 1, header: {} }", "entry 1, message 1, ``: unknown key header" ; "a header that the family does not have")]
 #[test_case("[ 1 ]", "entry 1, message 1, ``: expected a mapping" ; "a message that is a list")]
 #[test_case("{ error: 0, seq: 1 }", "entry 1, message 1, ``: no key `request`" ; "an error with no request")]
+#[test_case("{ type: 5, seq: 1, payload: 5 }", "entry 1, message 1, `payload`: expected a string" ; "a payload that is a number")]
 #[test_case("{ error: 0, seq: 1, request: zz }", "entry 1, message 1, `request`: `zz` is not bytes in hex" ; "a raw request that is no hex")]
 #[test_case("{ error: 0, seq: 1, request: { length: x } }", "entry 1, message 1, `request.length`: expected an integer" ; "a request length that is a name")]
 #[test_case("{ error: 0, seq: 1, request: { length: 20, seq: 1 } }", "entry 1, message 1, `request`: no key `one of family, error, done and type`" ; "a capped request of no form")]
@@ -72,6 +76,20 @@ const SENT: &str = "entries:\n  - sent:\n      - ";
 #[test_case("{ done: 0, seq: 1, ext-ack: [ { 5: 1 } ] }", "entry 1, message 1, `ext-ack.5`: expected a string" ; "an extended ack name that is a number")]
 fn a_wrong_message_is_an_error_at_its_place(message: &str, outcome: &str) {
     assert_eq!(error(&format!("{SENT}{message}")), outcome);
+}
+
+#[test]
+fn an_error_takes_its_request_raw() {
+    let text = "netlinker-capture: 1\nentries:\n  - received:\n      - { error: 0, seq: 1, request: \"0102\" }";
+
+    assert!(to_capture(text, &specs()).is_ok());
+}
+
+#[test]
+fn a_spec_that_does_not_resolve_is_an_error_of_the_text_too() {
+    let spec: Spec = GADGET.replace("enum: mode", "enum: moods").parse().unwrap();
+
+    assert_snapshot!(to_capture("netlinker-capture: 1\n", &[spec]).unwrap_err(), @"spec of family `gadget`: attribute `device.mode`: no definition `moods`");
 }
 
 #[test]

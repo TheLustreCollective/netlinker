@@ -75,6 +75,7 @@ fn each_kind_of_attribute_in_an_array_shows_by_index() {
 #[test_case(attr(2, &[1, 0, 0, 0, 2, 0]) ; "a bitfield too short for its selector")]
 #[test_case(attr(6, &[1]) ; "a flag with a payload")]
 #[test_case(attr(3, &[0, 0, 0, 1]) ; "an integer with no text form")]
+#[test_case(attr(20, &[1, 2]) ; "a struct whose length names a name")]
 fn an_attribute_that_does_not_decode_stays_raw(x: Vec<u8>) {
     let raw: String = x.iter().map(|x| format!("{x:02x}")).collect();
 
@@ -97,6 +98,7 @@ fn a_variable_integer_of_a_wrong_width_stays_raw_in_its_array() {
 #[test_case(attr(2, &[1, 0, 0, 0, 2, 0]) ; "a bitfield too short for its selector")]
 #[test_case(attr(6, &[1]) ; "a flag with a payload")]
 #[test_case(attr(3, &[0, 0, 0, 1]) ; "an integer with no text form")]
+#[test_case(attr(20, &[1, 2]) ; "a struct whose length names a name")]
 #[test_case(nest(10, &[attr(0, &[1, 2, 3])]) ; "a variable integer of a wrong width")]
 fn a_raw_attribute_turns_back_into_its_bytes(x: Vec<u8>) {
     let x = tune(&[x]);
@@ -154,6 +156,10 @@ const HEAD: &str = "header: { zone: 3, pad: \"0000\" }, attributes:";
 #[test_case("[ { 5: 1 } ]", "entry 1, message 1, `attributes.5`: expected a string" ; "a name that is a number")]
 #[test_case("[ { alarm: true, note: a } ]", "entry 1, message 1, `attributes`: expected a mapping with one key" ; "an item with two keys")]
 #[test_case("[ zz ]", "entry 1, message 1, `attributes`: `zz` is not bytes in hex" ; "a raw item that is no hex")]
+#[test_case("[ { odd: { tag: a } } ]", "entry 1, message 1, `attributes.odd`: the spec gives attribute `odd` a kind that has no text form" ; "a struct whose length names a name")]
+#[test_case("[ { loads: [ { 0: x } ] } ]", "entry 1, message 1, `attributes.loads.0`: expected an integer" ; "a variable integer that is a name")]
+#[test_case("[ { mask: { value: x, selector: 1 } } ]", "entry 1, message 1, `attributes.mask.value`: expected an integer" ; "a bitfield value that is a name")]
+#[test_case("[ { mask: { value: 1, selector: x } } ]", "entry 1, message 1, `attributes.mask.selector`: expected an integer" ; "a bitfield selector that is a name")]
 fn a_wrong_attribute_is_an_error_at_its_place(attributes: &str, outcome: &str) {
     assert_eq!(sent_error("tune", &format!("{HEAD} {attributes}")), outcome);
 }
