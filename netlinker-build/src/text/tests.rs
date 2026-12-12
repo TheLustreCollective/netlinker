@@ -1,3 +1,5 @@
+mod layout;
+
 use crate::{
     spec::Spec,
     text::{to_capture, to_text},

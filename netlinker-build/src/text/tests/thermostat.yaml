@@ -1,0 +1,71 @@
+name: thermostat
+doc: A made-up thermostat family, for the tests of the capture text.
+definitions:
+  - name: label-len
+    type: const
+    value: 6
+  - name: mode
+    type: enum
+    entries: [idle, heat, cool]
+  - name: zones
+    type: flags
+    entries: [hall, kitchen, attic]
+  - name: span
+    type: struct
+    members:
+      - { name: low, type: s16, byte-order: little-endian }
+      - { name: high, type: s16, byte-order: big-endian }
+  - name: sample
+    type: struct
+    members:
+      - { name: tick, type: u8 }
+      - { name: hour, type: u16 }
+      - { name: uptime, type: u32 }
+      - { name: energy, type: u64 }
+      - { name: trim, type: s8 }
+      - { name: offset, type: s16 }
+      - { name: delta, type: s32 }
+      - { name: drift, type: s64 }
+  - name: setting
+    type: struct
+    members:
+      - { name: mode, type: u8, enum: mode }
+      - { name: zones, type: u8, enum: zones }
+      - { name: pad, type: binary, len: 2 }
+      - { name: label, type: string, len: label-len }
+      - { name: room, type: string, len: 4 }
+      - { name: serial, type: binary, len: 4 }
+      - { name: span, type: binary, struct: span }
+  - name: head
+    type: struct
+    members:
+      - { name: zone, type: u16, byte-order: big-endian }
+      - { name: pad, type: binary, len: 2 }
+  - name: chain
+    type: struct
+    members:
+      - { name: next, type: binary, struct: chain, len: 1 }
+attribute-sets:
+  - name: unit
+    attributes:
+      - { name: sample, type: binary, struct: sample }
+      - { name: setting, type: binary, struct: setting }
+      - { name: chain, type: binary, struct: chain }
+operations:
+  fixed-header: head
+  list:
+    - name: read
+      doc: Read the samples and the settings of one zone.
+      attribute-set: unit
+      do:
+        request:
+          attributes: [sample]
+        reply:
+          attributes: [sample, setting, chain]
+    - name: aim
+      doc: Aim one span at a zone; its header is the span.
+      attribute-set: unit
+      fixed-header: span
+      do:
+        request:
+          attributes: [setting]

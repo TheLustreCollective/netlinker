@@ -1,0 +1,35 @@
+---
+source: netlinker-build/src/text/tests/layout.rs
+expression: "to_text(&the_header_of_the_operation(), &specs()).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 30
+entries:
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: thermostat
+          - family-id: 30
+  - sent:
+      - family: thermostat
+        command: aim
+        flags: [request]
+        seq: 1
+        header:
+          low: -40
+          high: 40
+        attributes:
+          - setting:
+              mode: cool
+              zones: [kitchen]
+              pad: "0000"
+              label: attic
+              room: den
+              serial: deadbeef
+              span:
+                low: -5
+                high: 25
