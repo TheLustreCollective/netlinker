@@ -45,12 +45,36 @@ definitions:
     type: struct
     members:
       - { name: next, type: binary, struct: chain, len: 1 }
+  - name: nothing
+    type: struct
+    members: []
 attribute-sets:
   - name: unit
     attributes:
       - { name: sample, type: binary, struct: sample }
       - { name: setting, type: binary, struct: setting }
       - { name: chain, type: binary, struct: chain }
+  - name: knobs
+    attributes:
+      - { name: gap, type: pad }
+      - { name: mask, type: bitfield32 }
+      - { name: wide, type: uint, byte-order: big-endian }
+      - { name: blank, type: binary, struct: nothing }
+      - { name: note, type: string }
+      - { name: alarm, type: flag }
+      - { name: weight, type: s32, enum: zones }
+      - { name: tag, type: u8, enum: label-len }
+      - { name: steps, type: indexed-array, sub-type: u32 }
+      - { name: loads, type: indexed-array, sub-type: uint }
+      - { name: marks, type: indexed-array, sub-type: flag }
+      - { name: names, type: indexed-array, sub-type: string }
+      - { name: blobs, type: indexed-array, sub-type: binary }
+      - { name: gaps, type: indexed-array, sub-type: pad }
+      - { name: masks, type: indexed-array, sub-type: bitfield32 }
+      - { name: spans, type: indexed-array, sub-type: binary, struct: span }
+      - { name: rooms, type: indexed-array, sub-type: nest, nested-attributes: unit }
+      - { name: grid, type: nest-type-value, nested-attributes: unit, type-value: [row, column] }
+      - { name: lost, type: indexed-array, sub-type: unused }
 operations:
   fixed-header: head
   list:
@@ -69,3 +93,9 @@ operations:
       do:
         request:
           attributes: [setting]
+    - name: tune
+      doc: Tune the knobs of one zone.
+      attribute-set: knobs
+      do:
+        request:
+          attributes: [gap, mask, wide, blank, note, alarm, weight, tag, steps, loads, marks, names, blobs, gaps, masks, spans, rooms, grid, lost]

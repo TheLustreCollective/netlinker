@@ -1,0 +1,70 @@
+---
+source: netlinker-build/src/text/tests/kinds.rs
+expression: "to_text(&each_kind_in_an_array(), &specs()).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 30
+entries:
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: thermostat
+          - family-id: 30
+  - sent:
+      - family: thermostat
+        command: tune
+        flags: [request]
+        seq: 1
+        header:
+          zone: 3
+          pad: "0000"
+        attributes:
+          - steps:
+              - 0: 10
+              - 1: 20
+          - loads:
+              - 0: 5
+              - 1: 8589934592
+          - marks:
+              - 0: true
+          - names:
+              - 0: porch
+          - blobs:
+              - 0: "0102"
+          - gaps:
+              - 0: 2
+          - masks:
+              - 0:
+                  value: 1
+                  selector: 3
+          - spans:
+              - 0:
+                  low: 1
+                  high: 2
+          - rooms:
+              - 0:
+                  - sample:
+                      tick: 7
+                      hour: 13
+                      uptime: 86400
+                      energy: 1099511627776
+                      trim: -3
+                      offset: -300
+                      delta: -70000
+                      drift: -1099511627776
+          - grid:
+              - 0:
+                  - 1:
+                      - sample:
+                          tick: 7
+                          hour: 13
+                          uptime: 86400
+                          energy: 1099511627776
+                          trim: -3
+                          offset: -300
+                          delta: -70000
+                          drift: -1099511627776

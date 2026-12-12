@@ -1,0 +1,36 @@
+---
+source: netlinker-build/src/text/tests/kinds.rs
+expression: "to_text(&each_kind(), &specs()).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 30
+entries:
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: thermostat
+          - family-id: 30
+  - sent:
+      - family: thermostat
+        command: tune
+        flags: [request]
+        seq: 1
+        header:
+          zone: 3
+          pad: "0000"
+        attributes:
+          - gap: 4
+          - mask:
+              value: 5
+              selector: 7
+          - blank: {}
+          - note: "say \"hi\" \\ \x01\x85\ufffe"
+          - alarm: true
+          - weight: [hall, kitchen]
+          - weight: -1
+          - tag: 4
+          - "0500130001000000"
