@@ -1,0 +1,10 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&a_low_type())
+---
+netlinker-capture: 1
+entries:
+  - received:
+      - type: 1
+        seq: 1
+        payload: "01020304"

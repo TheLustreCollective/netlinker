@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), netlinker::Error> {
     use netlinker::{Client, Error, Record, Replay, Transport};
@@ -46,9 +45,4 @@ async fn main() -> Result<(), netlinker::Error> {
     println!("replayed: zone 1 is {:?}", name(&mut genl).await?);
 
     Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn main() {
-    println!("The capture example needs Linux: the recorder of a capture runs only there.");
 }

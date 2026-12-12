@@ -1,0 +1,24 @@
+---
+source: netlinker-build/src/text/tests/layout.rs
+expression: "to_text(&a_string_that_is_no_utf8(), &specs()).unwrap()"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 30
+entries:
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: thermostat
+          - family-id: 30
+  - received:
+      - family: thermostat
+        command: read
+        seq: 1
+        header:
+          zone: 3
+          pad: "0000"
+        attributes: ["1a00020001010000ff616c6c000064656e00deadbeeffbff00190000"]

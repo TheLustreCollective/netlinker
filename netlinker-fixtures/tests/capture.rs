@@ -169,6 +169,20 @@ fn a_recorded_request_shorter_than_its_header_is_an_error() {
 }
 
 #[test]
+fn a_recorded_request_that_holds_its_seq_but_not_its_whole_header_is_an_error() {
+    let bytes = capture(&[(SENT, vec![0; 14])]);
+
+    assert_eq!(
+        Replay::from_capture(bytes).err(),
+        Some(Error::Truncated {
+            set: "recorded request",
+            need: 16,
+            have: 14,
+        })
+    );
+}
+
+#[test]
 fn a_capture_cut_inside_its_header_is_truncated() {
     let bytes = capture(&[]);
 

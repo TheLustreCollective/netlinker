@@ -1,0 +1,10 @@
+---
+source: netlinker-build/src/text/tests/errors.rs
+expression: "whole(\"netlinker-capture: 1\\nport: 18446744073709551616\")"
+---
+error: line 2 column 1: invalid type: floating point `18446744073709552000.0`, expected a mapping, a list, a string, an integer or a boolean
+ --> <input>:2:1
+  |
+1 | netlinker-capture: 1
+2 | port: 18446744073709551616
+  | ^ invalid type: floating point `18446744073709552000.0`, expected a mapping, a list, a string, an integer or a boolean

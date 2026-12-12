@@ -603,6 +603,7 @@ name = "netlinker-build"
 version = "0.14.0"
 dependencies = [
  "insta",
+ "netlinker",
  "netlinker-fixtures",
  "ordermap",
  "prettyplease",
@@ -614,6 +615,7 @@ dependencies = [
  "syn 3.0.10",
  "test-case",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]

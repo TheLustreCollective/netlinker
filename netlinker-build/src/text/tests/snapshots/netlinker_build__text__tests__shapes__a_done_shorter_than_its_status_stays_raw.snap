@@ -1,0 +1,11 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&a_short_done())
+---
+netlinker-capture: 1
+entries:
+  - received:
+      - type: 3
+        flags: [multi]
+        seq: 1
+        payload: "0000"

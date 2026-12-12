@@ -1,0 +1,60 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: "text(&record(kernel, peers).await)"
+---
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  gadget: 26
+entries:
+  - sent:
+      - family: nlctrl
+        command: getfamily
+        flags: [request, ack]
+        seq: 1
+        attributes:
+          - family-name: gadget
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-id: 26
+  - received:
+      - error: 0
+        flags: [capped]
+        seq: 1
+        request:
+          length: 32
+          family: nlctrl
+          flags: [request, ack]
+          seq: 1
+  - sent:
+      - family: gadget
+        command: peer
+        flags: [request, dump]
+        seq: 2
+  - received:
+      - family: gadget
+        command: peer
+        flags: [multi]
+        seq: 2
+        attributes:
+          - peer: a
+      - family: gadget
+        command: peer
+        flags: [multi]
+        seq: 2
+        attributes:
+          - peer: b
+  - received:
+      - family: gadget
+        command: peer
+        flags: [multi]
+        seq: 2
+        attributes:
+          - peer: c
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 2

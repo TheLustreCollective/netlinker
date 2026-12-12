@@ -1,6 +1,6 @@
 use crate::{
     Error, Transport,
-    capture::{Direction, MAGIC, VERSION},
+    capture::{Direction, HEAD, entry_head},
 };
 use std::io::{self, ErrorKind};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -55,13 +55,7 @@ impl From<io::Result<()>> for Entry {
 impl<T, W: AsyncWrite + Unpin> Record<T, W> {
     /// Writes the header of the capture to `sink`.
     pub async fn start(transport: T, mut sink: W) -> Result<Self, Error> {
-        let header = async {
-            sink.write_all(&MAGIC).await?;
-
-            sink.write_u8(VERSION).await
-        };
-
-        Entry::from(header.await).whole()?;
+        Entry::from(sink.write_all(&HEAD).await).whole()?;
 
         Ok(Self {
             transport,
@@ -80,15 +74,12 @@ impl<T, W: AsyncWrite + Unpin> Record<T, W> {
     }
 
     async fn append(&mut self, direction: Direction, datagram: &[u8]) -> Result<(), Error> {
-        let len = datagram.len();
-        let x = u32::try_from(len).map_err(|_| Error::Oversize { len })?;
+        let head = entry_head(direction, datagram)?;
 
         self.entry = Entry::DROPPED;
 
         let written = async {
-            self.sink.write_u8(direction.into()).await?;
-
-            self.sink.write_u32(x).await?;
+            self.sink.write_all(&head).await?;
 
             self.sink.write_all(datagram).await
         };

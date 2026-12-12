@@ -1,0 +1,14 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&an_error_with_its_whole_request())
+---
+netlinker-capture: 1
+entries:
+  - received:
+      - error: 0
+        seq: 7
+        request:
+          type: 4
+          flags: [request]
+          seq: 7
+          payload: "01"

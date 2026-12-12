@@ -1,0 +1,67 @@
+---
+source: netlinker-build/src/text/tests.rs
+expression: text(&family_and_policy())
+---
+netlinker-capture: 1
+port: 1073741825
+families:
+  nlctrl: 16
+  gadget: 26
+entries:
+  - sent:
+      - family: nlctrl
+        command: getfamily
+        flags: [request]
+        seq: 1
+        attributes:
+          - family-name: gadget
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-name: gadget
+          - family-id: 26
+          - version: 2
+          - hdrsize: 0
+          - maxattr: 20
+          - ops:
+              - 1:
+                  - id: 1
+                  - flags: [cmd-cap-do, cmd-cap-dump, cmd-cap-haspol]
+              - 2:
+                  - id: 2
+                  - flags: [admin-perm, cmd-cap-dump, uns-admin-perm]
+          - mcast-groups:
+              no-nested-bit:
+                - 1:
+                    - name: alerts
+                    - id: 43
+  - sent:
+      - family: nlctrl
+        command: getpolicy
+        flags: [request, dump]
+        seq: 2
+        attributes:
+          - family-id: 26
+  - received:
+      - family: nlctrl
+        command: getpolicy
+        flags: [multi]
+        seq: 2
+        attributes:
+          - family-id: 26
+          - op-policy:
+              - 1:
+                  - do: 0
+                  - dump: 1
+          - policy:
+              - 1:
+                  - 3:
+                      - type: u32
+                      - min-value-u: 1
+                      - max-value-u: 4294967295
+  - received:
+      - done: 0
+        flags: [multi]
+        seq: 2

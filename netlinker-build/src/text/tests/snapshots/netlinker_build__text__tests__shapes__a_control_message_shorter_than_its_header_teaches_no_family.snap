@@ -1,0 +1,7 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&a_control_message_shorter_than_its_header())
+---
+netlinker-capture: 1
+entries:
+  - sent: ["08000000100000000100000000000000"]

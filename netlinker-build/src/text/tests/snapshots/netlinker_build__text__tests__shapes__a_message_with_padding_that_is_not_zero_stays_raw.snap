@@ -1,0 +1,7 @@
+---
+source: netlinker-build/src/text/tests/shapes.rs
+expression: text(&padding_that_is_not_zero())
+---
+netlinker-capture: 1
+entries:
+  - received: ["1100000004000000010000000000000009010203"]

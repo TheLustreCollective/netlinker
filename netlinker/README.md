@@ -196,6 +196,18 @@ falls back to `SO_RCVBUF` without it, where the kernel silently clamps the
 value to `net.core.rmem_max`. Call `Socket::receive_buffer` to check what you
 actually got; Linux reports double the requested size.
 
+Each message from the kernel holds the port id of the socket, which the
+kernel chooses (the process id first). For a capture that is the same each
+time, give the socket a fixed port with `Port::Fixed`; a number above the
+largest process id (4,194,304) and below 2^31 is one that the kernel does not
+give out. A port that another socket holds fails with `Error::PortInUse`:
+
+```rust,ignore
+use netlinker::{Client, Port, SocketOptions};
+
+let mut genl = Client::connect_with(SocketOptions::default().port(Port::Fixed(0x4000_0001)))?;
+```
+
 Each datagram takes two syscalls: a peek to get its length, then a read into
 the client's receive buffer (grown as needed, with no per-datagram allocation).
 Datagrams from any sender other than the kernel (port ID 0) are silently
@@ -271,6 +283,11 @@ A capture starts with a 5-byte header followed by length-prefixed datagrams:
 
 Datagrams stay in the native byte order of the machine that recorded them,
 since netlink is native-endian.
+
+The module `netlinker::capture` reads and writes this framing for other tools:
+`capture::entries` checks the header and gives each entry (`Entries::rest`
+holds an entry that was cut off), and `capture::HEAD` and `capture::entry_head`
+give the bytes to write.
 
 A received datagram may contain multiple
 netlink messages. Invalid headers or direction bytes return `Error::Magic`,

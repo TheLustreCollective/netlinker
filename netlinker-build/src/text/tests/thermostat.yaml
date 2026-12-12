@@ -1,0 +1,123 @@
+name: thermostat
+doc: A made-up thermostat family, for the tests of the capture text.
+definitions:
+  - name: label-len
+    type: const
+    value: 6
+  - name: mode
+    type: enum
+    entries: [idle, heat, cool]
+  - name: zones
+    type: flags
+    entries: [hall, kitchen, attic]
+  - name: span
+    type: struct
+    members:
+      - { name: low, type: s16, byte-order: little-endian }
+      - { name: high, type: s16, byte-order: big-endian }
+  - name: sample
+    type: struct
+    members:
+      - { name: tick, type: u8 }
+      - { name: hour, type: u16 }
+      - { name: uptime, type: u32 }
+      - { name: energy, type: u64 }
+      - { name: trim, type: s8 }
+      - { name: offset, type: s16 }
+      - { name: delta, type: s32 }
+      - { name: drift, type: s64 }
+  - name: setting
+    type: struct
+    members:
+      - { name: mode, type: u8, enum: mode }
+      - { name: zones, type: u8, enum: zones }
+      - { name: pad, type: binary, len: 2 }
+      - { name: label, type: string, len: label-len }
+      - { name: room, type: string, len: 4 }
+      - { name: serial, type: binary, len: 4 }
+      - { name: span, type: binary, struct: span }
+  - name: head
+    type: struct
+    members:
+      - { name: zone, type: u16, byte-order: big-endian }
+      - { name: pad, type: binary, len: 2 }
+  - name: chain
+    type: struct
+    members:
+      - { name: next, type: binary, struct: chain, len: 1 }
+  - name: alias-len
+    type: const
+    value: label-len
+  - name: broken
+    type: struct
+    members:
+      - { name: tag, type: string, len: alias-len }
+  - name: nothing
+    type: struct
+    members: []
+attribute-sets:
+  - name: unit
+    attributes:
+      - { name: sample, type: binary, struct: sample }
+      - { name: setting, type: binary, struct: setting }
+      - { name: chain, type: binary, struct: chain }
+  - name: knobs
+    attributes:
+      - { name: gap, type: pad }
+      - { name: mask, type: bitfield32 }
+      - { name: wide, type: uint, byte-order: big-endian }
+      - { name: blank, type: binary, struct: nothing }
+      - { name: note, type: string }
+      - { name: alarm, type: flag }
+      - { name: weight, type: s32, enum: zones }
+      - { name: tag, type: u8, enum: label-len }
+      - { name: steps, type: indexed-array, sub-type: u32 }
+      - { name: loads, type: indexed-array, sub-type: uint }
+      - { name: marks, type: indexed-array, sub-type: flag }
+      - { name: names, type: indexed-array, sub-type: string }
+      - { name: blobs, type: indexed-array, sub-type: binary }
+      - { name: gaps, type: indexed-array, sub-type: pad }
+      - { name: masks, type: indexed-array, sub-type: bitfield32 }
+      - { name: spans, type: indexed-array, sub-type: binary, struct: span }
+      - { name: rooms, type: indexed-array, sub-type: nest, nested-attributes: unit }
+      - { name: grid, type: nest-type-value, nested-attributes: unit, type-value: [row, column] }
+      - { name: lost, type: indexed-array, sub-type: unused }
+      - { name: odd, type: binary, struct: broken }
+operations:
+  fixed-header: head
+  list:
+    - name: read
+      doc: Read the samples and the settings of one zone.
+      attribute-set: unit
+      do:
+        request:
+          attributes: [sample]
+        reply:
+          attributes: [sample, setting, chain]
+    - name: aim
+      doc: Aim one span at a zone; its header is the span.
+      attribute-set: unit
+      fixed-header: span
+      do:
+        request:
+          attributes: [setting]
+    - name: tune
+      doc: Tune the knobs of one zone.
+      attribute-set: knobs
+      do:
+        request:
+          attributes: [gap, mask, wide, blank, note, alarm, weight, tag, steps, loads, marks, names, blobs, gaps, masks, spans, rooms, grid, lost]
+    - name: probe
+      doc: Probe one zone by its setting.
+      attribute-set: unit
+      fixed-header: setting
+      do:
+        request:
+          attributes: [sample]
+    - name: scan
+      doc: Scan with a header that has no layout.
+      attribute-set: unit
+      fixed-header: broken
+      do:
+        request:
+          attributes: [sample]

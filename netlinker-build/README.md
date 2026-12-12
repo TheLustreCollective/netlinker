@@ -306,6 +306,114 @@ let spec: Spec<Keys> = text.parse()?;
 The generator ignores extension fields; they're just parsed and kept around for
 your own tooling.
 
+## Capture text
+
+With the cargo feature `text` (off by default), the module `text` turns a
+capture that `netlinker::Record` wrote into YAML, and that YAML back into the
+same bytes:
+
+```rust,ignore
+use netlinker_build::{spec::Spec, text};
+
+let specs: [Spec; 1] = [std::fs::read_to_string("thermostat.yaml")?.parse()?];
+let yaml = text::to_text(&capture, &specs)?;
+let replay = netlinker::Replay::from_capture(text::to_capture(&yaml, &specs)?)?;
+```
+
+The text names what the specs describe, and only when the named form gives
+back the recorded bytes; anything else stays hex at the smallest unit (one
+attribute, a message payload, or a whole datagram). So a capture of a family
+with no spec, or a malformed message, still turns into text and back; an
+attribute that a spec does not have appears as an item like
+`- "0800090001020304"`. The `nlctrl` exchange in the capture gives the family
+ids.
+
+The module knows the whole control family `nlctrl` (its operations, attribute
+sets, flags, and policy dump), so a caller gives no spec for it. A spec with
+the name `nlctrl` from the caller replaces the one in the module: a newer
+kernel can add attributes, and the caller can then describe them.
+
+The capture of `examples/examples/text.rs` reads:
+
+```yaml
+netlinker-capture: 1
+families:
+  nlctrl: 16
+  thermostat: 28
+entries:
+  - sent:
+      - family: nlctrl
+        command: getfamily
+        flags: [request, ack]
+        seq: 1
+        attributes:
+          - family-name: thermostat
+  - received:
+      - family: nlctrl
+        command: getfamily
+        seq: 1
+        attributes:
+          - family-id: 28
+  - received:
+      - error: 0
+        flags: [capped]
+        seq: 1
+        request:
+          length: 36
+          family: nlctrl
+          flags: [request, ack]
+          seq: 1
+  - sent:
+      - family: thermostat
+        command: zone-get
+        flags: [request, ack]
+        seq: 2
+        attributes:
+          - id: 1
+  - received:
+      - family: thermostat
+        command: zone-get
+        seq: 2
+        attributes:
+          - id: 1
+          - name: "living room"
+          - mode: heat
+          - target: 200
+          - sensor:
+              - temperature: 195
+              - humidity: 40
+  - received:
+      - error: 0
+        flags: [capped]
+        seq: 2
+        request:
+          length: 28
+          family: thermostat
+          flags: [request, ack]
+          seq: 2
+```
+
+Each entry of `entries` is one datagram, and `tail` holds the bytes of an
+entry that was cut off. A received message holds the port id of the socket,
+so `port` near the top gives it one time: it is the port that most received
+messages hold (on a tie, the one that comes first), and it is left out when
+it is 0 or when the capture has no received message. A received message
+shows `port` only when it holds another port; a sent message shows `port`
+only when it is not 0. Give the socket a fixed port (`netlinker::Port`) and
+the text of a new capture is the same each time.
+
+A message is one of `family`, `error`, `done`, or `type` (a number) with
+`payload` in hex. An error or a dump end shows its code, and the extended ack
+under `ext-ack` (such as `- msg: "bad id"`).
+
+The reader needs `seq`, and takes these defaults when a key is missing:
+`flags` 0, `port` as above, `version` the spec version (1 with no spec), and no
+`attributes`. It writes nest attributes with the nested bit, except under
+`no-nested-bit` (a nest that was recorded without the bit), `uint` and `sint`
+in 4 bytes when the value fits, strings with one zero byte at the end, and
+zero padding. A name that the specs do not know, a value out of range, or a
+wrong layout gives a `text::Error` with the entry, the message, and the key.
+
 ## Limitations
 
 If a selected operation reaches any of these constructs, generation fails with

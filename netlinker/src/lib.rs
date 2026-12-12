@@ -3,7 +3,7 @@
 
 mod attrs;
 #[cfg(any(feature = "record", feature = "replay"))]
-mod capture;
+pub mod capture;
 mod client;
 mod error;
 mod family;
@@ -22,7 +22,7 @@ pub use crate::record::Record;
 #[cfg(feature = "replay")]
 pub use crate::replay::{Replay, Sent};
 #[cfg(all(feature = "transport", target_os = "linux"))]
-pub use crate::socket::{Socket, SocketOptions};
+pub use crate::socket::{Port, Socket, SocketOptions};
 pub use crate::{
     attrs::{Attr, Attrs},
     client::{Client, RawReplies, RawReply, RawRequest, Replies, Transport},
