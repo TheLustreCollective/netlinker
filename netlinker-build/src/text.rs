@@ -147,9 +147,17 @@ pub fn to_capture<X: Extension>(text: &str, specs: &[Spec<X>]) -> Result<Vec<u8>
 
     let specs = resolve(specs, control.as_ref())?;
 
-    let node: Node = serde_saphyr::from_str(text).map_err(|e| Error::Parse {
-        message: e.to_string(),
-    })?;
+    // A text of N bytes holds at most N nodes unless aliases multiply them.
+    let options = serde_saphyr::options! {
+        budget: serde_saphyr::budget! {
+            max_nodes: text.len().max(serde_saphyr::Budget::default().max_nodes),
+        },
+    };
+
+    let node: Node =
+        serde_saphyr::from_str_with_options(text, options).map_err(|e| Error::Parse {
+            message: e.to_string(),
+        })?;
 
     header(&node)?;
 
