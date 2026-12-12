@@ -142,20 +142,25 @@ fn families(x: Option<&Node>, at: &At<'_>) -> Result<Vec<(String, u16)>, Error> 
         .collect()
 }
 
+fn options(text: &str) -> serde_saphyr::Options {
+    let default = serde_saphyr::Budget::default();
+
+    serde_saphyr::options! {
+        budget: serde_saphyr::budget! {
+            max_nodes: text.len().max(default.max_nodes),
+            max_events: text.len().saturating_mul(2).max(default.max_events),
+            max_total_scalar_bytes: text.len().max(default.max_total_scalar_bytes),
+        },
+    }
+}
+
 pub fn to_capture<X: Extension>(text: &str, specs: &[Spec<X>]) -> Result<Vec<u8>, Error> {
     let control = control(specs)?;
 
     let specs = resolve(specs, control.as_ref())?;
 
-    // A text of N bytes holds at most N nodes unless aliases multiply them.
-    let options = serde_saphyr::options! {
-        budget: serde_saphyr::budget! {
-            max_nodes: text.len().max(serde_saphyr::Budget::default().max_nodes),
-        },
-    };
-
     let node: Node =
-        serde_saphyr::from_str_with_options(text, options).map_err(|e| Error::Parse {
+        serde_saphyr::from_str_with_options(text, options(text)).map_err(|e| Error::Parse {
             message: e.to_string(),
         })?;
 
