@@ -54,12 +54,12 @@ fn check(bytes: &[u8]) -> Result<usize, Error> {
     for x in xs {
         let x = x?;
 
-        if x.direction == Direction::Sent {
-            seq(x.datagram).ok_or(Error::Truncated {
+        if x.direction == Direction::Sent && x.datagram.len() < HEADER {
+            return Err(Error::Truncated {
                 set: "recorded request",
                 need: HEADER,
                 have: x.datagram.len(),
-            })?;
+            });
         }
     }
 

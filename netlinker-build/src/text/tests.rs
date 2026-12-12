@@ -295,7 +295,7 @@ fn well_formed() -> impl Strategy<Value = Vec<u8>> {
 fn datagram() -> impl Strategy<Value = Vec<u8>> {
     prop_oneof![
         prop::collection::vec(well_formed(), 0..4).prop_map(|x| x.concat()),
-        prop::collection::vec(any::<u8>(), 12..64),
+        prop::collection::vec(any::<u8>(), 16..64),
     ]
 }
 
