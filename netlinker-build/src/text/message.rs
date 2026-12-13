@@ -216,7 +216,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
         if !rest.is_empty() {
             map.push((
                 Node::key("attributes"),
-                list(family.keys(op, &unnamed).as_ref(), rest),
+                list(family.keys(op, &unnamed).as_ref(), rest, 0),
             ));
         }
 

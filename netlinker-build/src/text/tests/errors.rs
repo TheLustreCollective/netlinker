@@ -40,6 +40,19 @@ fn an_integer_past_64_bits_is_a_parse_error() {
     assert_snapshot!(whole("netlinker-capture: 1\nport: 18446744073709551616"));
 }
 
+const ALIASES: &str = "a: &a [x, x, x, x, x, x, x, x, x, x]
+b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]
+f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
+";
+
+#[test]
+fn a_small_text_that_aliases_multiply_past_the_node_limit_is_a_parse_error() {
+    assert_snapshot!(error(ALIASES).lines().next().unwrap(), @"error: line 9 column 12: budget breached: Nodes { nodes: 250001 }");
+}
+
 #[test]
 fn a_key_that_is_a_mapping_shows_in_block_form() {
     assert_snapshot!(whole(

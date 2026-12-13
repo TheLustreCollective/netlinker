@@ -81,7 +81,7 @@ impl<'a, X: Extension + 'a> Codec<'a, X> {
             _ => {
                 let tlvs = after.get(align(used) - used..)?;
 
-                map.push((Node::key("ext-ack"), list::<X>(&ExtAck, tlvs)));
+                map.push((Node::key("ext-ack"), list::<X>(&ExtAck, tlvs, 0)));
 
                 Some(Node::Map(map))
             }

@@ -2,6 +2,7 @@ use crate::{
     resolve::{Attr, Resolved, Set},
     spec::{AttrType, Extension},
     text::{
+        DEPTH,
         attrs::{Index, Keys, Named, list},
         error::{At, Error},
         int::{Int, Order, U32, names, order, width},
@@ -105,7 +106,7 @@ impl<'a, X: Extension + 'a> Kind<'a, X> {
         matches!(self, Self::Nest(..) | Self::Indexed(..))
     }
 
-    pub(crate) fn decode(&self, xs: &[u8]) -> Option<Node> {
+    pub(crate) fn decode(&self, xs: &[u8], depth: usize) -> Option<Node> {
         match self {
             Self::Int(x) => x.decode(xs),
             Self::Var(x) => match xs.len() {
@@ -137,8 +138,9 @@ impl<'a, X: Extension + 'a> Kind<'a, X> {
                 ]))
             }
             Self::Struct(x) => x.decode(xs),
-            Self::Nest(r, set) => Some(list(&Named::new(r, set), xs)),
-            Self::Indexed(x) => Some(list(&Index(x), xs)),
+            Self::Nest(..) | Self::Indexed(..) if depth >= DEPTH => None,
+            Self::Nest(r, set) => Some(list(&Named::new(r, set), xs, depth + 1)),
+            Self::Indexed(x) => Some(list(&Index(x), xs, depth + 1)),
         }
     }
 
