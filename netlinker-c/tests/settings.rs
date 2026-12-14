@@ -39,6 +39,7 @@ fn every() -> Builder {
         .optional_reply("get.name")
         .push("lists.tag")
         .push_values("counters.counter")
+        .partial("get.tag")
         .license("MIT")
         .validate_guard("HAVE_VALIDATE")
         .resv_start_op_guard("HAVE_RESV_START_OP")

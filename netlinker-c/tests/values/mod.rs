@@ -6,13 +6,13 @@ use crate::{
 use netlinker_fixtures::stock::{Counter, Counters};
 use test_case::test_case;
 
-const COUNTERS: u8 = 14;
+pub(crate) const COUNTERS: u8 = 14;
 
 fn values(case: &str, room: usize) -> String {
     drive(valuer(), case, room, false)
 }
 
-fn counters(limit: bool, n: usize) -> Vec<u8> {
+pub(crate) fn counters(limit: bool, n: usize) -> Vec<u8> {
     let all: [(&str, u8, u64, u32, &[u8]); 3] = [
         ("rx", 1, 10, 100, &[0xaa]),
         ("tx", 2, 1 << 40, 200, &[0xbb, 0xcc]),

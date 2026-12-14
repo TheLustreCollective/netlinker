@@ -20,7 +20,7 @@ use netlinker_build::{
 };
 use ordermap::OrderMap;
 use record::{Part, Record};
-use setting::Settings;
+use setting::{Fill, Settings};
 pub(crate) use setting::{Setting, Sides};
 use std::collections::BTreeSet;
 
@@ -135,21 +135,32 @@ fn plans<'s>(x: &'s Family<'s>) -> Result<Vec<Plan<'s>>, Error> {
         .collect()
 }
 
-pub(crate) fn messages(x: &Family<'_>, family: &Ident) -> Result<Vec<Message>, Error> {
+pub(crate) fn messages(
+    x: &Family<'_>,
+    family: &Ident,
+    settings: &[(String, Setting)],
+) -> Result<Vec<Message>, Error> {
+    let plans = plans(x)?;
+    let tree = Tree::new(x, &plans)?;
+    let settings = Settings::new(x, settings, |owner, attribute| tree.has(owner, attribute))?;
     let mut out = vec![];
 
-    for plan in plans(x)? {
-        let command = x.commands().name(
-            Place::Operation(plan.op.spec.name.clone()),
-            &plan.op.spec.name,
-        )?;
+    for plan in plans {
+        let op = &plan.op.spec.name;
+        let command = x.commands().name(Place::Operation(op.clone()), op)?;
 
         for sent in plan.sent {
+            let fill = match sent {
+                Sent::Dump(_) => settings.fill(op),
+                Sent::Do(_) | Sent::Event(_) => Fill::Whole,
+            };
+
             out.push(Message::new(
                 x,
-                &plan.op.spec.name,
+                op,
                 (family, &command),
                 sent.map(|x| x.tag),
+                fill,
             )?);
         }
     }
@@ -213,6 +224,7 @@ struct Replied<'s> {
 
 struct Tree<'s> {
     operations: Vec<Replied<'s>>,
+    dumps: BTreeSet<String>,
     nested: OrderMap<&'s str, nest::Nest<'s>>,
 }
 
@@ -264,9 +276,19 @@ impl<'s> Tree<'s> {
             .flat_map(|o| o.attributes.iter().filter_map(|a| nest::nested(o.set, a)))
             .collect::<Vec<_>>();
 
+        let dumps = plans
+            .iter()
+            .flat_map(|x| &x.sent)
+            .filter_map(|x| match x {
+                Sent::Dump(target) => Some(target.tag.to_string()),
+                Sent::Do(_) | Sent::Event(_) => None,
+            })
+            .collect();
+
         Ok(Self {
             nested: nest::sets(x, roots)?,
             operations,
+            dumps,
         })
     }
 
@@ -288,11 +310,16 @@ impl<'s> Tree<'s> {
             .operations
             .iter()
             .map(|o| {
+                let fill = match self.dumps.contains(&o.tag.to_string()) {
+                    true => settings.fill(o.op),
+                    false => Fill::Whole,
+                };
+
                 Record::operation(
                     x,
                     settings,
                     (o.op, o.tag.clone()),
-                    o.set,
+                    (o.set, fill),
                     o.attributes.iter().copied(),
                 )
             })

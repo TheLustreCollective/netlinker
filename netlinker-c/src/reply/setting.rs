@@ -1,3 +1,4 @@
+mod partial;
 mod walked;
 
 use crate::{
@@ -10,6 +11,7 @@ use netlinker_build::{
     resolve::{Attr, Set},
     spec::{AttrType, Strict},
 };
+use partial::{Partial, partial};
 pub(crate) use walked::Walk;
 use walked::{Walked, walked};
 
@@ -26,6 +28,13 @@ pub(crate) enum Setting {
     OneOf,
     Push,
     PushValues,
+    Partial,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fill {
+    Whole,
+    Partial,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +98,7 @@ pub(crate) struct Settings<'b> {
     optional: Vec<Optional<'b>>,
     one_of: Vec<&'b str>,
     walked: Vec<Walked<'b>>,
+    partial: Vec<Partial<'b>>,
 }
 
 fn flag_or_list(a: &Attr<'_, Strict>) -> bool {
@@ -106,6 +116,7 @@ impl<'b> Settings<'b> {
             optional: vec![],
             one_of: vec![],
             walked: vec![],
+            partial: vec![],
         };
 
         for (text, setting) in list {
@@ -122,7 +133,13 @@ impl<'b> Settings<'b> {
                     out.walked
                         .push(walked(x, text, (owner, attribute), &replied, Walk::Values)?);
                 }
-                (Setting::Optional(_) | Setting::Push | Setting::PushValues, Path::Item(_)) => {
+                (Setting::Partial, Path::Field(op, attribute)) => {
+                    out.partial.push(partial(x, text, (op, attribute))?);
+                }
+                (
+                    Setting::Optional(_) | Setting::Push | Setting::PushValues | Setting::Partial,
+                    Path::Item(_),
+                ) => {
                     return Err(problem(
                         text,
                         "this setting needs a `<set|op>.<attribute>` path",
@@ -161,11 +178,30 @@ impl<'b> Settings<'b> {
                     .any(|p| p.walk == Walk::Push && p.overlaps(v))
             });
 
-        match both {
-            Some(x) => Err(Error::ValuesPushed {
+        if let Some(x) = both {
+            return Err(Error::ValuesPushed {
                 path: x.path.to_owned(),
-            }),
+            });
+        }
+
+        let walked = self
+            .partial
+            .iter()
+            .find(|x| self.walk(&[x.op, &x.set], x.attribute).is_some());
+
+        match walked {
+            Some(x) => Err(problem(
+                x.path,
+                "partial needs a pulled list, but push or push-values names the list",
+            )),
             None => Ok(()),
+        }
+    }
+
+    pub(crate) fn fill(&self, op: &str) -> Fill {
+        match self.partial.iter().any(|x| x.op == op) {
+            true => Fill::Partial,
+            false => Fill::Whole,
         }
     }
 

@@ -64,6 +64,7 @@ pub struct C {
     pub kernel_doc: bool,
     pub push: Vec<String>,
     pub push_values: Vec<String>,
+    pub partial: Vec<String>,
     pub outputs: Outputs,
 }
 

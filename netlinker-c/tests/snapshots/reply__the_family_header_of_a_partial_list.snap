@@ -1,0 +1,84 @@
+---
+source: netlinker-c/tests/reply.rs
+expression: "partial(Output::Family)"
+---
+/* SPDX-License-Identifier: MIT */
+/* Generated from tests/reply/lists.yaml by netlinker-c. Do not edit. */
+
+#ifndef _LISTS_NL_FAMILY_H
+#define _LISTS_NL_FAMILY_H
+
+#include <net/genetlink.h>
+#include <net/netlink.h>
+
+#include <linux/lists.h>
+#include <lists_nl_reply.h>
+
+static struct genl_family lists_nl_family;
+
+static int lists_nl_walk_doit(struct sk_buff *skb, struct genl_info *info);
+static int lists_nl_walk_dumpit(struct sk_buff *skb, struct netlink_callback *cb);
+
+static const struct genl_ops lists_nl_ops[] = {
+	{
+		.cmd = LISTS_CMD_WALK,
+		.doit = lists_nl_walk_doit,
+		.dumpit = lists_nl_walk_dumpit,
+	},
+};
+
+static struct genl_family lists_nl_family = {
+	.name = LISTS_FAMILY_NAME,
+	.version = LISTS_FAMILY_VERSION,
+	.module = THIS_MODULE,
+	.ops = lists_nl_ops,
+	.n_ops = ARRAY_SIZE(lists_nl_ops),
+	.resv_start_op = __LISTS_CMD_MAX,
+};
+
+static inline int lists_nl_walk_do_reply(struct genl_info *info, const struct lists_nl_walk_attrs *x)
+{
+	struct sk_buff *msg = genlmsg_new(NLMSG_DEFAULT_SIZE, GFP_KERNEL);
+	void *hdr;
+	int err;
+
+	if (!msg)
+		return -ENOMEM;
+
+	hdr = genlmsg_put_reply(msg, info, &lists_nl_family, 0, LISTS_CMD_WALK);
+	err = hdr ? lists_nl_walk_attrs_put(msg, x) : -EMSGSIZE;
+
+	if (err < 0) {
+		nlmsg_free(msg);
+
+		return err;
+	}
+
+	genlmsg_end(msg, hdr);
+
+	return genlmsg_reply(msg, info);
+}
+
+static inline int lists_nl_walk_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct lists_nl_walk_attrs *x)
+{
+	bool first = skb->len == 0;
+	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &lists_nl_family, NLM_F_MULTI, LISTS_CMD_WALK);
+	int err;
+
+	if (!hdr)
+		return -EMSGSIZE;
+
+	err = first ? lists_nl_walk_attrs_put_partial(skb, x) : lists_nl_walk_attrs_put(skb, x);
+
+	if (err < 0) {
+		genlmsg_cancel(skb, hdr);
+
+		return err;
+	}
+
+	genlmsg_end(skb, hdr);
+
+	return err;
+}
+
+#endif /* _LISTS_NL_FAMILY_H */

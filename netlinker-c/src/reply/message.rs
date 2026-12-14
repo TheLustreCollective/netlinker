@@ -2,7 +2,7 @@ use crate::{
     Error,
     family::Family,
     place::Place,
-    reply::{Sent, stem},
+    reply::{Fill, Sent, stem},
     text::{Ident, Names},
 };
 use genco::{lang::c, prelude::*};
@@ -10,6 +10,7 @@ use genco::{lang::c, prelude::*};
 struct Record {
     tag: Ident,
     put: Ident,
+    partial: Option<Ident>,
 }
 
 type Body = Sent<Record>;
@@ -27,9 +28,14 @@ impl Message {
         op: &str,
         (family, command): (&Ident, &Ident),
         sent: Sent<Ident>,
+        fill: Fill,
     ) -> Result<Self, Error> {
         let body = sent.map(|tag| Record {
             put: tag.between("", "_put"),
+            partial: match fill {
+                Fill::Partial => Some(tag.between("", "_put_partial")),
+                Fill::Whole => None,
+            },
             tag,
         });
 
@@ -85,11 +91,17 @@ impl Message {
         let command = &self.command;
 
         let parameter = record.map(|x| quote!(, const struct $(&x.tag) *x));
+        let partial = record.and_then(|x| x.partial.as_ref());
 
         let put = record.map(|x| {
+            let call = match partial {
+                Some(partial) => quote!(first ? $partial(skb, x) : $(&x.put)(skb, x)),
+                None => quote!($(&x.put)(skb, x)),
+            };
+
             quote! {
                 $['\n']
-                err = $(&x.put)(skb, x);
+                err = $call;
 
                 if (err < 0) {
                     genlmsg_cancel(skb, hdr);
@@ -102,6 +114,7 @@ impl Message {
         quote! {
             static inline int $(&self.name)(struct sk_buff *skb, struct netlink_callback *cb$parameter)
             {
+                $(if partial.is_some() => bool first = skb->len == 0;)
                 void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &$family, NLM_F_MULTI, $command);
                 $(if record.is_some() => int err;)
 
@@ -111,7 +124,10 @@ impl Message {
 
                 genlmsg_end(skb, hdr);
 
-                return 0;
+                return $(match partial {
+                    Some(_) => err,
+                    None => 0,
+                });
             }
         }
     }

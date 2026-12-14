@@ -329,6 +329,7 @@ record.
 | `event` with attributes                  | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
 | attribute set that a reply nests         | `struct <family>_nl_<set>`                 | `<family>_nl_<set>_put(msg, x)`, `<family>_nl_<set>_nest(msg, type, x)` |
 | item set of a list put by value          | only if another use needs it, as above     | `<family>_nl_<set>_put_values(msg, …)`, `_nest_values(msg, type, …)`    |
+| `dump` reply with a partial list         | as above                                   | also `<family>_nl_<op>_attrs_put_partial(msg, x)`                       |
 
 A record of an operation holds the attributes of its reply list. A record of
 a nested set holds each attribute of the set, other than `pad` and `unused`.
@@ -349,7 +350,8 @@ Each field has the C name of its attribute:
 A put function returns 0, or the first error. A required pointer that is
 `NULL` gives `-EINVAL`. A put that does not fit gives `-EMSGSIZE`; the nest
 function then cancels its nest, and the message function cancels the
-message, so the buffer is as it was before the call.
+message, so the buffer is as it was before the call. The one exception is the
+partial put function of a dump reply (see Partial list).
 
 ### Lists
 
@@ -506,8 +508,40 @@ use a step or a pushed list for it.
 
 In each form, when an item does not fit, the nest function cancels its nest
 and the message function cancels the message, so the buffer is as it was
-before the call. The item of a list of nests is a record, and its lists have
-a form again: the path of a list in a nested set has the set as `<owner>`.
+before the call. A partial list is the exception (see below). The item of a
+list of nests is a record, and its lists have a form again: the path of a list
+in a nested set has the set as `<owner>`.
+
+**Partial list.** Use it when one entry of a dump can be larger than one dump
+buffer. With `partial("<op>.<attr>")`, the step list `<attr>` of the dump
+reply of `<op>` can stop at an item that does not fit. The list must be the
+last attribute of the dump reply, and a step: not `push` and not
+`push_values`. The reply header then has a second put function for the
+record, `<family>_nl_<op>_attrs_put_partial(msg, x)`, and the dump reply
+function returns:
+
+| Return           | Meaning                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 0                | the whole message is in the buffer                                                                                       |
+| 1                | the message is in the buffer and ended, but its list stopped early: the item that `next` gave last is not in the message |
+| a negative error | the buffer is as it was before the call                                                                                  |
+
+The dump reply returns 1 only when both conditions are true:
+
+- the buffer was empty when you called the function: an entry after other
+  entries goes whole to the next buffer;
+- at least one item of the list is in the message: a message with no item
+  makes no progress.
+
+In each other case, an item that does not fit gives `-EMSGSIZE` and cancels
+the message, as without the setting. Only `-EMSGSIZE` from the put of an item
+stops the list early; an error of `next` or `-EINVAL` is returned as before.
+The do reply of the same operation does not change.
+
+Your handler owns the cursor. When the dump reply returns 1, move the cursor
+back to the item that `next` gave last, return `skb->len`, and start the next
+message of the entry at that item. A reader then gets one entry in more than
+one message, and must join the lists of these messages.
 
 The generated code waits on no lock: it calls only the attribute and message
 functions of the kernel and your `next`, `each` and `_each` functions. A function of
@@ -527,6 +561,7 @@ is required, unless a setting makes it optional. Each list is a step, unless
 | `one_of("<set>")`                 | `--one-of <set>`                 | The record of the set holds one attribute: a tagged union        |
 | `push("<owner>.<attr>")`          | `--push <owner>.<attr>`          | A pushed list in the record of the set or of the operation       |
 | `push_values("<owner>.<attr>")`   | `--push-values <owner>.<attr>`   | A list put by value in the record of the set or of the operation |
+| `partial("<op>.<attr>")`          | `--partial <op>.<attr>`          | A step list of the dump reply that can stop early (see Lists)    |
 
 An optional pointer (a string, a binary or a nest) is absent when it is
 `NULL`. An optional scalar has a presence bit in `x->present`. A flag is
@@ -548,11 +583,11 @@ With `reply_header("<path>")`, the family header includes the reply header
 after its own includes, and writes a message function for each reply after
 the family record:
 
-| Function                                  | Use it in  | Kernel functions                                                   |
-| ----------------------------------------- | ---------- | ------------------------------------------------------------------ |
-| `<family>_nl_<op>_do_reply(info, x)`      | a `doit`   | `genlmsg_new`, `genlmsg_put_reply`, `genlmsg_end`, `genlmsg_reply` |
-| `<family>_nl_<op>_dump_reply(skb, cb, x)` | a `dumpit` | `genlmsg_put` with `NLM_F_MULTI`, `genlmsg_end`, `genlmsg_cancel`  |
-| `<family>_nl_<op>_event(skb, cb[, x])`    | a `dumpit` | as the dump reply, with the command of the event                   |
+| Function                                  | Use it in  | Kernel functions                                                   | Returns                                                  |
+| ----------------------------------------- | ---------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
+| `<family>_nl_<op>_do_reply(info, x)`      | a `doit`   | `genlmsg_new`, `genlmsg_put_reply`, `genlmsg_end`, `genlmsg_reply` | 0, or a negative error                                   |
+| `<family>_nl_<op>_dump_reply(skb, cb, x)` | a `dumpit` | `genlmsg_put` with `NLM_F_MULTI`, `genlmsg_end`, `genlmsg_cancel`  | 0, 1 for a partial list (see Lists), or a negative error |
+| `<family>_nl_<op>_event(skb, cb[, x])`    | a `dumpit` | as the dump reply, with the command of the event                   | 0, or a negative error                                   |
 
 A do reply makes its message with `genlmsg_new(NLMSG_DEFAULT_SIZE,
 GFP_KERNEL)`, so the caller must be able to sleep: do not hold a spinlock
@@ -627,8 +662,12 @@ A `push` path that names no attribute, or an attribute that is not a
 `push_values` path is an error when it names no attribute, an attribute that
 is not a `multi-attr` nest of a reply, a list of scalars or strings, a list
 whose item set has a nest, a list or a `one_of` setting, or a list that
-`push` names too. An item attribute with the name of a parameter or a local
-of the values functions (`msg`, `type`, `nest`, `err`) is a name collision.
+`push` names too. A `partial` path is an error when it names no operation, an
+operation with no dump reply, an attribute that is not in the dump reply, an
+attribute that is not `multi-attr`, an attribute that is not the last of the
+dump reply, or a list that `push` or `push_values` names. An item attribute
+with the name of a parameter or a local of the values functions (`msg`,
+`type`, `nest`, `err`) is a name collision.
 
 ### Split operation table
 
@@ -956,7 +995,7 @@ netlinker-c --settings stock.settings.yaml --root include
 errors exit `2`). `--kernel-doc`, `--license <SPDX>`, and the family-header
 flags work with `--check` as well. Option dependencies are enforced: family
 flags, `--policy-header` and `--reply-header` require `--family`, `--optional`,
-`--optional-request`, `--optional-reply`, `--one-of`, `--push` and `--push-values` require `--reply`,
+`--optional-request`, `--optional-reply`, `--one-of`, `--push`, `--push-values` and `--partial` require `--reply`,
 `--kernel-include-prefix` requires `--policy`, `--family` or `--reply`, `--kernel-doc` requires `--uapi`, `--runtime-header` and
 `--sized-read` require `--user`, `--split-ops` and `--split-ops-guard` exclude each other, and `--runtime`
 takes no spec.
@@ -1016,6 +1055,7 @@ directory.
 | `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
 | `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
 | `c.push-values`            | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push_values` / `--push-values`                     |
+| `c.partial`                | `netlinker-c`     | list of `<op>.<attribute>` paths      | `[]`           | `partial` / `--partial`                             |
 | `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
 | `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
 | `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |

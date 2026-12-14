@@ -138,6 +138,12 @@ pub(crate) fn valuer() -> &'static Path {
     DRIVER.get_or_init(|| build("values", &STOCK, &stock().push_values(VALUES)))
 }
 
+pub(crate) fn partial() -> &'static Path {
+    static DRIVER: OnceLock<PathBuf> = OnceLock::new();
+
+    DRIVER.get_or_init(|| build("partial", &STOCK, &stock().partial(VALUES)))
+}
+
 pub(crate) fn reader() -> &'static Path {
     static DRIVER: OnceLock<PathBuf> = OnceLock::new();
 
