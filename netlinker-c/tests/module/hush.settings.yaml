@@ -1,0 +1,19 @@
+spec: hush.yaml
+records:
+  optional-reply:
+    - show.note
+    - show.peer
+c:
+  split-ops-guard: HAVE_GENL_SPLIT_OPS
+  reply-header: hush/reply.h
+  push:
+    - show.peers
+  push-values:
+    - show.hosts
+  sized-reads: [ bulk ]
+  outputs:
+    uapi: linux/hush.h
+    family: hush/family.h
+    reply: hush/reply.h
+    user: hush.h
+    runtime: netlinker.h

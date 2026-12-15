@@ -1,7 +1,8 @@
+mod libnl3;
+
+use crate::libnl3::run;
 use insta::assert_snapshot;
 use netlinker_c::{Output, Source, configure};
-use netlinker_fixtures::scratch;
-use std::{fs, process::Command};
 use test_case::test_case;
 
 const GET: u8 = 1;
@@ -9,85 +10,6 @@ const BEGIN: u8 = 2;
 const PUT: u8 = 2;
 const INNER: u16 = 8;
 const INNERS: u16 = 10;
-
-fn libnl() -> Vec<String> {
-    let x = Command::new("pkg-config")
-        .args(["--cflags", "--libs", "libnl-genl-3.0"])
-        .output()
-        .expect("pkg-config runs");
-
-    String::from_utf8(x.stdout)
-        .expect("pkg-config writes text")
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
-}
-
-fn headers(family: &str, spec: &str) -> [(String, String); 2] {
-    let source = Source::parse(format!("specs/{family}.yaml"), spec).expect("a valid spec");
-    let header = |x| configure().generate(&source, x).expect("a header");
-
-    [
-        (format!("linux/{family}.h"), header(Output::Uapi)),
-        (format!("{family}.h"), header(Output::User)),
-    ]
-}
-
-fn run(name: &str, families: &[(&str, &str)], files: &[(&str, String)], args: &[&str]) -> String {
-    let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &format!("linux-{name}"));
-
-    let runtime = (
-        "netlinker.h".to_owned(),
-        configure().runtime().expect("a runtime header"),
-    );
-
-    for (name, text) in [runtime]
-        .into_iter()
-        .chain(
-            families
-                .iter()
-                .flat_map(|(family, spec)| headers(family, spec)),
-        )
-        .chain(
-            files
-                .iter()
-                .map(|(name, text)| ((*name).to_owned(), text.clone())),
-        )
-    {
-        let path = dir.join(name);
-
-        fs::create_dir_all(path.parent().expect("a file in the scratch directory"))
-            .expect("a scratch directory");
-        fs::write(path, text).expect("a scratch file");
-    }
-
-    let program = dir.join("driver");
-
-    let build = Command::new("cc")
-        .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror"])
-        .arg(format!("-I{}", dir.display()))
-        .arg(dir.join("main.c"))
-        .arg("-o")
-        .arg(&program)
-        .args(libnl())
-        .output()
-        .expect("the C compiler runs");
-
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
-
-    let x = Command::new(&program)
-        .args(args)
-        .output()
-        .expect("the driver runs");
-
-    assert!(x.status.success(), "{}", String::from_utf8_lossy(&x.stderr));
-
-    String::from_utf8(x.stdout).expect("the driver writes text")
-}
 
 fn attribute(kind: u16, payload: &[u8]) -> Vec<u8> {
     let len = u16::try_from(4 + payload.len()).expect("a short attribute");
@@ -333,6 +255,10 @@ fn the_generated_reader_reads_the_control_family_of_the_kernel() {
 }
 
 fn sized(case: &str) -> String {
+    sized_with(case, "")
+}
+
+fn sized_with(case: &str, prefix: &str) -> String {
     let source =
         Source::parse("specs/sized.yaml", include_str!("sized.yaml")).expect("a valid spec");
     let header = |x| {
@@ -343,12 +269,15 @@ fn sized(case: &str) -> String {
     };
 
     run(
-        &format!("sized-{case}"),
+        &format!("sized-{case}{}", prefix.len()),
         &[],
         &[
             ("linux/sized.h", header(Output::Uapi)),
             ("sized.h", header(Output::User)),
-            ("main.c", include_str!("drivers/sized.c").to_owned()),
+            (
+                "main.c",
+                format!("{prefix}{}", include_str!("drivers/sized.c")),
+            ),
         ],
         &[case],
     )
@@ -408,6 +337,47 @@ fn a_sock_opens_a_new_socket_after_a_sized_read_with_no_message() {
     );
 }
 
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_reads_a_datagram_above_32_kib_whole_with_a_larger_buffer() {
+    assert_eq!(
+        sized_with("fixed-wide", "#define NETLINKER_BUFFER (2 << 20)\n"),
+        "dump: 0, records: 1, data: 60000 bytes, socket open\n"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn a_fixed_dump_of_a_datagram_above_the_default_buffer_is_eio() {
+    assert_eq!(
+        sized_with("fixed-wide", "#define NETLINKER_BUFFER 32768\n"),
+        "dump: -5, records: 0, data: 0 bytes, socket closed\n"
+    );
+}
+
+#[test_case("reply", "reply: 0, error: 0, replies: 1, socket open\n" ; "a do with a reply ends at the reply")]
+#[test_case("wrong-seq", "wrong sequence: -5, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 1, socket open\nsame socket: yes\n" ; "a wrong sequence number before the reply is eio and the socket serves the next do")]
+#[test_case("wrong-seq-alone", "wrong sequence alone: -5, error: 0, replies: 0, socket open\n" ; "a do answered only by a wrong sequence number is eio")]
+#[test_case("wrong-seq-dump", "wrong sequence in a dump: -5, error: 0, replies: 1, socket open\nnext do: 0, error: 0, replies: 1, socket open\n" ; "a wrong sequence number in a dump is eio at its end and the socket serves the next do")]
+#[test_case("wrong-port", "wrong port: -5, error: 0, replies: 0, socket closed\n" ; "a wrong port is eio")]
+#[test_case("stranger", "not the peer: -5, error: 0, replies: 0, socket closed\n" ; "a sender that is not the peer is eio")]
+#[test_case("overrun", "overrun: -5, error: 0, replies: 0, socket closed\n" ; "an overrun message is eio")]
+#[test_case("short-error", "short error: -5, error: 0, replies: 0, socket closed\n" ; "an error message that is too short is eio")]
+#[test_case("stopped", "stopped dump: 1, error: 0, replies: 1, socket closed\nnext request: 16, socket open\n" ; "a read that stopped early closes the socket and the next request opens a new one")]
+#[test_case("no-reply", "no reply: -42, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 1, socket open\nsame socket: yes\n" ; "a do with a reply and no answer is enomsg at once and the socket serves the next do")]
+#[test_case("no-ack", "no ack: -42, error: 0, replies: 0, socket open\nnext do: 0, error: 0, replies: 0, socket open\nsame socket: yes\n" ; "a do with no reply and no ack is enomsg at once and the socket serves the next do")]
+#[ignore = "needs Linux and libnl3; CI runs it in the libnl3 job"]
+fn the_receive_loop_refuses(case: &str, outcome: &str) {
+    let output = run(
+        &format!("refuse-{case}"),
+        &[("batch", include_str!("request.yaml"))],
+        &[("main.c", include_str!("drivers/refuse.c").to_owned())],
+        &[case],
+    );
+
+    assert_eq!(output, outcome);
+}
+
 fn request(case: &str) -> String {
     run(
         &format!("request-{case}"),
@@ -459,7 +429,7 @@ fn a_request_below_one_page_has_the_bytes_of_one_put_pass() {
         .map(|i| attribute(1, format!("target-{i:013}\0").as_bytes()))
         .collect::<Vec<_>>();
 
-    let bytes = header(5, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
+    let bytes = header(1, 0, &[vec![1, 1, 0, 0], names.concat()].concat());
 
     assert_eq!(
         request("small"),

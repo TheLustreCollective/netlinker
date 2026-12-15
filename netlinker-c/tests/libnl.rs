@@ -9,6 +9,10 @@ const TALLY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/module/tally.settings.yaml"
 );
+const HUSH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/module/hush.settings.yaml"
+);
 
 const CASES: &str = "struct wire {
 \tconst char *name;
@@ -203,6 +207,33 @@ fn the_request_driver_is_valid_c(compiler: &str, std: &str) {
     );
 }
 
+#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_refusal_driver_is_valid_c(compiler: &str, std: &str) {
+    let source =
+        Source::parse("specs/batch.yaml", include_str!("request.yaml")).expect("a valid spec");
+    let header = |x| configure().generate(&source, x).expect("a header");
+
+    let files = [
+        (
+            "netlinker.h",
+            configure().runtime().expect("a runtime header"),
+        ),
+        ("linux/batch.h", header(Output::Uapi)),
+        ("batch.h", header(Output::User)),
+        ("main.c", include_str!("drivers/refuse.c").to_owned()),
+    ];
+
+    assert_eq!(
+        compile(
+            compiler,
+            std,
+            &format!("refuse-driver-{compiler}{std}"),
+            &files
+        ),
+        (true, String::new())
+    );
+}
+
 #[test_matrix(["cc", "clang"], ["-std=c99", "-std=gnu11", "-std=c23"])]
 fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
     let header = |name, spec| {
@@ -233,21 +264,28 @@ fn the_byte_case_driver_is_valid_c(compiler: &str, std: &str) {
     );
 }
 
-#[test_matrix(["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
-fn the_tally_driver_is_valid_c(compiler: &str, std: &str) {
-    let label = format!("tally-driver-{compiler}{std}");
+#[test_matrix(["tally", "hush"], ["cc", "clang"], ["-std=gnu11", "-std=gnu17"])]
+fn the_module_drivers_are_valid_c(driver: &str, compiler: &str, std: &str) {
+    let label = format!("{driver}-driver-{compiler}{std}");
     let dir = scratch(env!("CARGO_TARGET_TMPDIR"), &label);
 
-    for x in ["linux", "tally"] {
+    for x in ["linux", "tally", "hush"] {
         fs::create_dir_all(dir.join(x)).expect("a scratch directory");
     }
 
-    from_settings(TALLY)
-        .expect("a valid settings file")
-        .write(&dir)
-        .expect("the tally headers");
+    for x in [TALLY, HUSH] {
+        from_settings(x)
+            .expect("a valid settings file")
+            .write(&dir)
+            .expect("the headers of the family");
+    }
 
-    let files = [("main.c", include_str!("drivers/tally.c").to_owned())];
+    let source = match driver {
+        "tally" => include_str!("drivers/tally.c"),
+        _ => include_str!("drivers/hush.c"),
+    };
+
+    let files = [("main.c", source.to_owned())];
 
     assert_eq!(
         compile(compiler, std, &label, &files),

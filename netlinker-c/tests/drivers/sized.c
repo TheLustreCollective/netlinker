@@ -1,4 +1,6 @@
+#ifndef NETLINKER_BUFFER
 #define NETLINKER_BUFFER 512
+#endif
 
 #include <signal.h>
 #include <stdio.h>
@@ -10,6 +12,7 @@
 
 #define FAMILY 32
 #define LARGE 1000
+#define WIDE 60000
 
 struct pair {
 	struct netlinker_sock s;
@@ -31,30 +34,35 @@ static int each(const struct sized_nl_record *x, void *arg)
 	return 0;
 }
 
-static int any_sequence(struct nl_msg *msg, void *arg)
-{
-	(void)msg;
-	(void)arg;
-
-	return NL_OK;
-}
-
 static void pair_open(struct pair *p)
 {
 	p->s.sk = nl_socket_alloc();
-	p->s.cb = nl_cb_alloc(NL_CB_DEFAULT);
+	p->s.io = NULL;
 	p->peer = nl_socket_alloc();
 
-	if (!p->s.sk || !p->s.cb || !p->peer || nl_connect(p->s.sk, NETLINK_USERSOCK) < 0 ||
-	    nl_connect(p->peer, NETLINK_USERSOCK) < 0 ||
-	    nl_socket_set_msg_buf_size(p->s.sk, NETLINKER_BUFFER) < 0 ||
-	    nl_cb_set(p->s.cb, NL_CB_SEQ_CHECK, NL_CB_CUSTOM, any_sequence, NULL) < 0) {
+	if (!p->s.sk || !p->peer || nl_connect(p->s.sk, NETLINK_USERSOCK) < 0 ||
+	    nl_connect(p->peer, NETLINK_USERSOCK) < 0) {
 		fprintf(stderr, "no socket pair\n");
 		exit(1);
 	}
 
-	nl_socket_disable_msg_peek(p->s.sk);
 	nl_socket_set_peer_port(p->s.sk, nl_socket_get_local_port(p->peer));
+
+	if (netlinker_open(&p->s) < 0) {
+		fprintf(stderr, "no buffers\n");
+		exit(1);
+	}
+}
+
+/* The peer answers the next request of the socket, as the kernel does. */
+static uint32_t port(const struct pair *p)
+{
+	return nl_socket_get_local_port(p->s.sk);
+}
+
+static uint32_t next(const struct pair *p)
+{
+	return p->s.io->seq + 1;
 }
 
 static void pair_close(struct pair *p)
@@ -91,10 +99,11 @@ static void send_message(struct pair *p, struct nl_msg *m)
 
 static void send_record(struct pair *p, uint32_t id, size_t len)
 {
-	static unsigned char data[LARGE];
-	struct nl_msg *m = nlmsg_alloc();
+	static unsigned char data[WIDE];
+	struct nl_msg *m =
+		nlmsg_alloc_size(NLMSG_HDRLEN + GENL_HDRLEN + 2 * NLA_HDRLEN + sizeof(id) + len);
 
-	if (m && (!genlmsg_put(m, 0, 0, FAMILY, 0, NLM_F_MULTI, SIZED_CMD_LIST, 1) ||
+	if (m && (!genlmsg_put(m, port(p), next(p), FAMILY, 0, NLM_F_MULTI, SIZED_CMD_LIST, 1) ||
 		  nla_put_u32(m, SIZED_A_RECORD_ID, id) < 0 ||
 		  nla_put(m, SIZED_A_RECORD_DATA, (int)len, data) < 0)) {
 		nlmsg_free(m);
@@ -107,7 +116,8 @@ static void send_record(struct pair *p, uint32_t id, size_t len)
 static void send_done(struct pair *p)
 {
 	struct nl_msg *m = nlmsg_alloc();
-	struct nlmsghdr *h = m ? nlmsg_put(m, 0, 0, NLMSG_DONE, sizeof(int), NLM_F_MULTI) : NULL;
+	struct nlmsghdr *h =
+		m ? nlmsg_put(m, port(p), next(p), NLMSG_DONE, sizeof(int), NLM_F_MULTI) : NULL;
 
 	if (h)
 		memset(nlmsg_data(h), 0, sizeof(int));
@@ -118,8 +128,9 @@ static void send_done(struct pair *p)
 static void send_error(struct pair *p, int code)
 {
 	struct nl_msg *m = nlmsg_alloc();
-	struct nlmsghdr *h =
-		m ? nlmsg_put(m, 0, 0, NLMSG_ERROR, sizeof(struct nlmsgerr), NLM_F_CAPPED) : NULL;
+	struct nlmsghdr *h = m ? nlmsg_put(m, port(p), next(p), NLMSG_ERROR,
+				     sizeof(struct nlmsgerr), NLM_F_CAPPED)
+			       : NULL;
 	struct nlmsgerr *e = h ? nlmsg_data(h) : NULL;
 
 	if (e) {
@@ -139,7 +150,7 @@ static void result(const char *name, int err, const struct count *c, const struc
 typedef int dump_fn(struct netlinker_sock *s, int family, sized_nl_list_fn *fn, void *arg,
 		    struct netlinker_error *e);
 
-static void large(dump_fn *dump)
+static void record(dump_fn *dump, size_t len)
 {
 	struct pair p;
 	struct count c = { 0, 0 };
@@ -147,7 +158,7 @@ static void large(dump_fn *dump)
 	int err;
 
 	pair_open(&p);
-	send_record(&p, 1, LARGE);
+	send_record(&p, 1, len);
 	send_done(&p);
 
 	err = dump(&p.s, FAMILY, each, &c, &e);
@@ -158,12 +169,17 @@ static void large(dump_fn *dump)
 
 static void sized_large(void)
 {
-	large(sized_nl_list_dump);
+	record(sized_nl_list_dump, LARGE);
 }
 
 static void fixed_large(void)
 {
-	large(sized_nl_scan_dump);
+	record(sized_nl_scan_dump, LARGE);
+}
+
+static void fixed_wide(void)
+{
+	record(sized_nl_scan_dump, WIDE);
 }
 
 static void after_an_error(void)
@@ -275,6 +291,7 @@ static const struct {
 	{ "sized-large", sized_large },	      { "fixed-large", fixed_large },
 	{ "after-an-error", after_an_error }, { "sized-empty", sized_empty },
 	{ "fixed-empty", fixed_empty },	      { "after-empty", after_empty },
+	{ "fixed-wide", fixed_wide },
 };
 
 int main(int argc, char **argv)

@@ -348,7 +348,7 @@ entries:
   - sent:
       - family: nlctrl
         command: getfamily
-        flags: [request, ack]
+        flags: [request]
         seq: 1
         attributes:
           - family-name: thermostat
@@ -358,19 +358,10 @@ entries:
         seq: 1
         attributes:
           - family-id: 28
-  - received:
-      - error: 0
-        flags: [capped]
-        seq: 1
-        request:
-          length: 36
-          family: nlctrl
-          flags: [request, ack]
-          seq: 1
   - sent:
       - family: thermostat
         command: zone-get
-        flags: [request, ack]
+        flags: [request]
         seq: 2
         attributes:
           - id: 1
@@ -386,15 +377,6 @@ entries:
           - sensor:
               - temperature: 195
               - humidity: 40
-  - received:
-      - error: 0
-        flags: [capped]
-        seq: 2
-        request:
-          length: 28
-          family: thermostat
-          flags: [request, ack]
-          seq: 2
 ```
 
 Each entry of `entries` is one datagram, and `tail` holds the bytes of an

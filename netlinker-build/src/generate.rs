@@ -46,6 +46,12 @@ struct Part<'s> {
     reply: Option<Vec<&'s str>>,
 }
 
+impl Part<'_> {
+    fn replied(&self) -> bool {
+        self.reply.as_ref().is_some_and(|x| !x.is_empty())
+    }
+}
+
 fn names(x: Option<&Message>) -> Vec<&str> {
     x.iter()
         .flat_map(|x| x.attributes.iter().flatten())
@@ -182,6 +188,8 @@ fn requests<X: Extension>(
     replies: Vec<Option<Ident>>,
 ) -> Result<Vec<Request>, Error> {
     let split = split_requests(parts, &replies);
+    let events = cx.family.operations().any(|x| x.kind() == Kind::Event);
+    let ack = events || !parts.iter().any(|x| x.mode == Mode::Do && x.replied());
 
     parts
         .iter()
@@ -216,6 +224,7 @@ fn requests<X: Extension>(
                     true => vec![x.mode],
                     false => parts.iter().map(|x| x.mode).collect(),
                 },
+                ack,
                 attrs: cx.attrs.clone(),
             })
         })

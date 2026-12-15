@@ -21,6 +21,17 @@ static int each(const struct nlctrl_nl_family *x, void *arg)
 	return c->stop;
 }
 
+static int one(const struct nlctrl_nl_family *x, void *arg)
+{
+	int *replies = arg;
+
+	(void)x;
+
+	*replies += 1;
+
+	return 0;
+}
+
 static const char *state(const struct netlinker_sock *s)
 {
 	return s->sk ? "open" : "closed";
@@ -34,6 +45,11 @@ int main(void)
 	struct count all = { 0, 0 };
 	struct count first = { 0, 1 };
 	struct count again = { 0, 0 };
+	struct count after = { 0, 0 };
+	struct netlinker_io *io;
+	struct nl_msg *msg;
+	int replies;
+	int same = 0;
 	int err;
 
 	err = nlctrl_nl_get_family_dump(&s, NLCTRL_ID, each, &all, &e);
@@ -53,6 +69,29 @@ int main(void)
 
 	err = nlctrl_nl_get_family_do(&s, NLCTRL_ID, &req, each, &again, &e);
 	printf("do: %d\n", err);
+
+	io = s.io;
+	msg = s.io->msg;
+	replies = 0;
+
+	for (int i = 0; i < 1000; i++)
+		if (nlctrl_nl_get_family_do(&s, NLCTRL_ID, &req, one, &replies, &e) == 0 &&
+		    s.io == io && s.io->msg == msg)
+			same++;
+
+	printf("1000 do: %d with the same buffers, replies: %d\n", same, replies);
+
+	req.name = "no-such-family";
+	err = nlctrl_nl_get_family_do(&s, NLCTRL_ID, &req, one, &replies, &e);
+	printf("do with no reply: %d, error code: %d, socket %s\n", err, e.code, state(&s));
+
+	req.name = "nlctrl";
+	err = nlctrl_nl_get_family_do(&s, NLCTRL_ID, &req, one, &replies, &e);
+	printf("do after the error: %d, replies: %d\n", err, replies);
+
+	err = nlctrl_nl_get_family_dump(&s, NLCTRL_ID, each, &after, &e);
+	printf("dump after a do: %d, same families: %s\n", err,
+	       after.families == all.families ? "yes" : "no");
 
 	err = nlctrl_nl_new_family_do(&s, NLCTRL_ID, &e);
 	printf("refused: %d, error code: %d, same: %s\n", err, e.code, err == e.code ? "yes" : "no");

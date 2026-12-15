@@ -6,8 +6,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/types.h>
+#include <sys/uio.h>
 
 #include <linux/genetlink.h>
 #include <linux/netlink.h>
@@ -16,7 +19,6 @@
 #include <netlink/errno.h>
 #include <netlink/genl/ctrl.h>
 #include <netlink/genl/genl.h>
-#include <netlink/handlers.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
 #include <netlink/socket.h>
@@ -53,9 +55,21 @@ struct netlinker_cursor {
 	int rest;
 };
 
+/*
+ * The request message and the receive buffer are made when the socket opens,
+ * and each request uses them again. The buffer keeps the NETLINKER_BUFFER of
+ * the file that opened the socket.
+ */
+struct netlinker_io {
+	struct nl_msg *msg;
+	uint32_t seq;
+	size_t size;
+	uint32_t buffer[];
+};
+
 struct netlinker_sock {
 	struct nl_sock *sk;
-	struct nl_cb *cb;
+	struct netlinker_io *io;
 };
 
 struct netlinker_error {
@@ -76,20 +90,24 @@ struct netlinker_state {
 	void *arg;
 	struct netlinker_error *error;
 	int result;
+	bool single;
 	bool done;
 	bool stopped;
+	bool refused;
 };
 
 static inline void netlinker_close(struct netlinker_sock *s)
 {
-	if (s->cb)
-		nl_cb_put(s->cb);
+	if (s->io && s->io->msg)
+		nlmsg_free(s->io->msg);
 
 	if (s->sk)
 		nl_socket_free(s->sk);
 
-	s->cb = NULL;
+	free(s->io);
+
 	s->sk = NULL;
+	s->io = NULL;
 }
 
 static inline int netlinker_errno(int nle)
@@ -108,22 +126,72 @@ static inline int netlinker_errno(int nle)
 	}
 }
 
-static inline int netlinker_open(struct netlinker_sock *s)
+static inline int netlinker_os(int code)
+{
+	switch (code) {
+	case ENOMEM:
+	case ENOBUFS:
+		return -ENOMEM;
+	case EAGAIN:
+		return -EAGAIN;
+	default:
+		return -EIO;
+	}
+}
+
+static inline int netlinker_option(struct netlinker_sock *s, int name)
 {
 	int on = 1;
 	int err;
 
-	if (s->sk)
+	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, name, &on, sizeof(on)) == 0 ||
+	    errno == ENOPROTOOPT)
 		return 0;
 
-	s->sk = nl_socket_alloc();
-	s->cb = nl_cb_alloc(NL_CB_DEFAULT);
+	err = -errno;
 
-	if (!s->sk || !s->cb) {
+	netlinker_close(s);
+
+	return err;
+}
+
+static inline int netlinker_buffers(struct netlinker_sock *s)
+{
+	size_t size = (NETLINKER_BUFFER + 3) / 4 * 4;
+
+	s->io = calloc(1, sizeof(*s->io) + size);
+
+	if (s->io) {
+		s->io->size = size;
+		s->io->msg = nlmsg_alloc_size(NETLINKER_REQUEST);
+	}
+
+	if (!s->io || !s->io->msg) {
 		netlinker_close(s);
 
 		return -ENOMEM;
 	}
+
+	return 0;
+}
+
+/* A socket that the caller connected itself only gets the buffers. */
+static inline int netlinker_open(struct netlinker_sock *s)
+{
+	int err;
+
+	if (s->sk)
+		return s->io ? 0 : netlinker_buffers(s);
+
+	s->sk = nl_socket_alloc();
+
+	if (!s->sk)
+		return -ENOMEM;
+
+	err = netlinker_buffers(s);
+
+	if (err < 0)
+		return err;
 
 	err = genl_connect(s->sk);
 
@@ -143,27 +211,14 @@ static inline int netlinker_open(struct netlinker_sock *s)
 		return netlinker_errno(err);
 	}
 
-	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, NETLINK_EXT_ACK, &on, sizeof(on)) < 0 &&
-	    errno != ENOPROTOOPT) {
-		err = -errno;
-
-		netlinker_close(s);
-
-		return err;
-	}
+	err = netlinker_option(s, NETLINK_EXT_ACK);
 
 #if NETLINKER_CAP_ACK
-	if (setsockopt(nl_socket_get_fd(s->sk), NETLINKER_SOL, NETLINK_CAP_ACK, &on, sizeof(on)) < 0 &&
-	    errno != ENOPROTOOPT) {
-		err = -errno;
-
-		netlinker_close(s);
-
-		return err;
-	}
+	if (err == 0)
+		err = netlinker_option(s, NETLINK_CAP_ACK);
 #endif
 
-	return 0;
+	return err;
 }
 
 static inline int netlinker_family(struct netlinker_sock *s, const char *name)
@@ -182,30 +237,6 @@ static inline int netlinker_family(struct netlinker_sock *s, const char *name)
 	}
 
 	return id;
-}
-
-static inline bool netlinker_fits(size_t size)
-{
-	return size <= NETLINKER_REQUEST - NLMSG_HDRLEN - GENL_HDRLEN;
-}
-
-static inline struct nl_msg *netlinker_message(int family, uint8_t command, uint8_t version,
-					       int flags, size_t size)
-{
-	struct nl_msg *msg;
-
-	if (!netlinker_fits(size))
-		return NULL;
-
-	msg = nlmsg_alloc_size(NLMSG_HDRLEN + GENL_HDRLEN + size);
-
-	if (msg && !genlmsg_put(msg, NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, command, version)) {
-		nlmsg_free(msg);
-
-		return NULL;
-	}
-
-	return msg;
 }
 
 static inline void netlinker_text(struct netlinker_error *e, const struct nlattr *a)
@@ -253,7 +284,7 @@ static inline int netlinker_stop(struct netlinker_state *st, int result)
 	st->result = result;
 	st->done = true;
 
-	return NL_STOP;
+	return 0;
 }
 
 static inline int netlinker_fail(struct netlinker_state *st, const struct nlmsghdr *h, int code,
@@ -266,125 +297,239 @@ static inline int netlinker_fail(struct netlinker_state *st, const struct nlmsgh
 	return netlinker_stop(st, code);
 }
 
-static inline int netlinker_valid(struct nl_msg *msg, void *arg)
+static inline int netlinker_valid(struct netlinker_state *st, struct nlmsghdr *h)
 {
-	struct netlinker_state *st = arg;
-	int x = st->fn ? st->fn(nlmsg_hdr(msg), st->arg) : -EPROTO;
+	int x = st->refused ? 0 : st->fn ? st->fn(h, st->arg) : -EPROTO;
 
-	if (x == 0)
-		return NL_OK;
+	if (x != 0) {
+		st->stopped = true;
 
-	st->stopped = true;
+		return netlinker_stop(st, x);
+	}
 
-	return netlinker_stop(st, x);
+	if (st->single && !(h->nlmsg_flags & NLM_F_MULTI))
+		return netlinker_stop(st, 0);
+
+	return 0;
 }
 
-static inline int netlinker_finish(struct nl_msg *msg, void *arg)
+static inline int netlinker_finish(struct netlinker_state *st, const struct nlmsghdr *h)
 {
-	struct nlmsghdr *h = nlmsg_hdr(msg);
 	int code = 0;
 
 	if (nlmsg_datalen(h) >= (int)sizeof(code))
 		memcpy(&code, nlmsg_data(h), sizeof(code));
 
 	if (code < 0)
-		return netlinker_fail(arg, h, code, (int)sizeof(code));
+		return netlinker_fail(st, h, code, (int)sizeof(code));
 
-	return netlinker_stop(arg, 0);
+	return netlinker_stop(st, 0);
 }
 
-static inline int netlinker_acked(struct nl_msg *msg, void *arg)
+static inline int netlinker_failed(struct netlinker_state *st, const struct nlmsghdr *h)
 {
-	(void)msg;
+	const struct nlmsgerr *e = nlmsg_data(h);
+	int request;
 
-	return netlinker_stop(arg, 0);
-}
+	if (nlmsg_datalen(h) < (int)sizeof(*e))
+		return -EIO;
 
-static inline int netlinker_interrupted(struct nl_msg *msg, void *arg)
-{
-	struct netlinker_state *st = arg;
+	if (e->error == 0)
+		return netlinker_stop(st, 0);
 
-	(void)msg;
+	request = h->nlmsg_flags & NLM_F_CAPPED ? (int)sizeof(e->msg)
+						: (int)NLMSG_ALIGN(e->msg.nlmsg_len);
 
-	st->error->interrupted = true;
-
-	return NL_OK;
-}
-
-static inline int netlinker_failed(struct sockaddr_nl *who, struct nlmsgerr *e, void *arg)
-{
-	const struct nlmsghdr *h = (const struct nlmsghdr *)((const char *)e - NLMSG_HDRLEN);
-	int request = h->nlmsg_flags & NLM_F_CAPPED ? (int)sizeof(e->msg)
-						    : (int)NLMSG_ALIGN(e->msg.nlmsg_len);
-
-	(void)who;
-
-	return netlinker_fail(arg, h, e->error < 0 ? e->error : -EPROTO,
+	return netlinker_fail(st, h, e->error < 0 ? e->error : -EPROTO,
 			      (int)sizeof(e->error) + request);
 }
 
-static inline int netlinker_bind(struct nl_cb *cb, struct netlinker_state *st)
+static inline int netlinker_dispatch(struct netlinker_state *st, struct nlmsghdr *h)
 {
-	if (nl_cb_set(cb, NL_CB_VALID, NL_CB_CUSTOM, netlinker_valid, st) < 0 ||
-	    nl_cb_set(cb, NL_CB_FINISH, NL_CB_CUSTOM, netlinker_finish, st) < 0 ||
-	    nl_cb_set(cb, NL_CB_ACK, NL_CB_CUSTOM, netlinker_acked, st) < 0 ||
-	    nl_cb_set(cb, NL_CB_DUMP_INTR, NL_CB_CUSTOM, netlinker_interrupted, st) < 0 ||
-	    nl_cb_err(cb, NL_CB_CUSTOM, netlinker_failed, st) < 0)
-		return -EINVAL;
+	if (h->nlmsg_flags & NLM_F_DUMP_INTR)
+		st->error->interrupted = true;
+
+	switch (h->nlmsg_type) {
+	case NLMSG_NOOP:
+		return 0;
+	case NLMSG_DONE:
+		return netlinker_finish(st, h);
+	case NLMSG_ERROR:
+		return netlinker_failed(st, h);
+	case NLMSG_OVERRUN:
+		return -EIO;
+	default:
+		return netlinker_valid(st, h);
+	}
+}
+
+static inline int netlinker_send(struct netlinker_sock *s, struct nlmsghdr *h)
+{
+	struct sockaddr_nl peer;
+	ssize_t n;
+
+	memset(&peer, 0, sizeof(peer));
+	peer.nl_family = AF_NETLINK;
+	peer.nl_pid = nl_socket_get_peer_port(s->sk);
+
+	s->io->seq = s->io->seq + 1 ? s->io->seq + 1 : 1;
+
+	h->nlmsg_flags |= NLM_F_REQUEST;
+	h->nlmsg_seq = s->io->seq;
+	h->nlmsg_pid = nl_socket_get_local_port(s->sk);
+
+	do
+		n = sendto(nl_socket_get_fd(s->sk), h, h->nlmsg_len, 0,
+			   (const struct sockaddr *)&peer, sizeof(peer));
+	while (n < 0 && errno == EINTR);
+
+	return n < 0 ? netlinker_os(errno) : 0;
+}
+
+/*
+ * The length of the datagram, or a negative error. A datagram from a socket
+ * that is not the peer of the socket is an error. A read that does not wait
+ * and finds no datagram gives -ENOMSG.
+ */
+static inline ssize_t netlinker_recv(struct netlinker_sock *s, void *data, size_t size, int flags)
+{
+	struct sockaddr_nl who;
+	struct iovec v = { data, size };
+	struct msghdr m;
+	ssize_t n;
+
+	memset(&who, 0, sizeof(who));
+	memset(&m, 0, sizeof(m));
+	m.msg_name = &who;
+	m.msg_namelen = sizeof(who);
+	m.msg_iov = &v;
+	m.msg_iovlen = 1;
+
+	do
+		n = recvmsg(nl_socket_get_fd(s->sk), &m, flags);
+	while (n < 0 && errno == EINTR);
+
+	if (n < 0)
+		return errno == EAGAIN && flags & MSG_DONTWAIT ? -ENOMSG : netlinker_os(errno);
+
+	if (who.nl_pid != nl_socket_get_peer_port(s->sk) ||
+	    (m.msg_flags & MSG_TRUNC && !(flags & MSG_TRUNC)))
+		return -EIO;
+
+	return n;
+}
+
+/*
+ * A message to another port is an error. A message with a wrong sequence
+ * number is refused: the callback gets no more messages, and the read goes on
+ * to the end of the answer, so that the socket stays in step for the next
+ * call. A datagram with no message ends a sized read with -EPROTO; a fixed
+ * read reads on.
+ */
+static inline int netlinker_messages(struct netlinker_sock *s, struct netlinker_state *st,
+				     struct nlmsghdr *h, int rest, bool sized)
+{
+	uint32_t port = nl_socket_get_local_port(s->sk);
+
+	if (sized && !nlmsg_ok(h, rest))
+		return -EPROTO;
+
+	for (; !st->done && nlmsg_ok(h, rest); h = nlmsg_next(h, &rest)) {
+		int err;
+
+		if (h->nlmsg_pid != port)
+			return -EIO;
+
+		if (h->nlmsg_seq != s->io->seq) {
+			st->refused = true;
+
+			continue;
+		}
+
+		err = netlinker_dispatch(st, h);
+
+		if (err < 0)
+			return err;
+	}
 
 	return 0;
 }
 
-static inline int netlinker_call(struct netlinker_sock *s, struct nl_msg *msg, netlinker_fn *fn,
-				 void *arg, struct netlinker_error *e, bool sized)
+/*
+ * A sized read takes a datagram above the buffer into a buffer of its own
+ * size. flags is MSG_DONTWAIT for the read of a do, 0 for a dump.
+ */
+static inline int netlinker_datagram(struct netlinker_sock *s, struct netlinker_state *st,
+				     bool sized, int flags)
 {
-	struct netlinker_state st = { fn, arg, e, 0, false, false };
+	void *own = NULL;
+	void *data = s->io->buffer;
+	size_t size = s->io->size;
+	ssize_t n;
 	int err;
 
-	memset(e, 0, sizeof(*e));
+	if (sized) {
+		n = netlinker_recv(s, NULL, 0, flags | MSG_PEEK | MSG_TRUNC);
 
-	if (!msg)
-		return -ENOMEM;
+		if (n < 0)
+			return (int)n;
 
-	err = netlinker_open(s);
+		if ((size_t)n > size) {
+			size = (size_t)n;
+			own = malloc(size);
 
-	if (err < 0) {
-		nlmsg_free(msg);
+			if (!own)
+				return -ENOMEM;
 
-		return err;
-	}
-
-	if (sized)
-		nl_socket_enable_msg_peek(s->sk);
-
-	if (netlinker_bind(s->cb, &st) < 0) {
-		nlmsg_free(msg);
-		netlinker_close(s);
-
-		return -EINVAL;
-	}
-
-	err = nl_send_auto(s->sk, msg);
-
-	nlmsg_free(msg);
-
-	while (err >= 0 && !st.done) {
-		err = nl_recvmsgs_report(s->sk, s->cb);
-
-		if (sized && err == 0) {
-			st.stopped = true;
-
-			netlinker_stop(&st, -EPROTO);
+			data = own;
 		}
 	}
 
-	if (!st.done || st.stopped)
+	n = netlinker_recv(s, data, size, flags);
+	err = n < 0 ? (int)n : netlinker_messages(s, st, data, (int)n, sized);
+
+	free(own);
+
+	return err;
+}
+
+/*
+ * The kernel runs the handler of a do inside the send, so its reply or its
+ * error is queued when the send returns. The reads of a do do not wait: a do
+ * with no answer is -ENOMSG, and the socket stays open. A dump waits, and its
+ * done message ends it. An answer with a message of a wrong sequence number
+ * is -EIO, and the socket stays open.
+ */
+static inline int netlinker_exchange(struct netlinker_sock *s, struct nlmsghdr *h,
+				     netlinker_fn *fn, void *arg, struct netlinker_error *e,
+				     bool sized)
+{
+	struct netlinker_state st = { fn, arg, e, 0, false, false, false, false };
+	bool dump = (h->nlmsg_flags & NLM_F_DUMP) == NLM_F_DUMP;
+	int flags = dump ? 0 : MSG_DONTWAIT;
+	int err;
+
+	if (!fn && !dump)
+		h->nlmsg_flags |= NLM_F_ACK;
+
+	st.single = !dump && !(h->nlmsg_flags & NLM_F_ACK);
+
+	err = netlinker_send(s, h);
+
+	while (err == 0 && !st.done)
+		err = netlinker_datagram(s, &st, sized, flags);
+
+	if ((!st.done && err != -ENOMSG) || st.stopped)
 		netlinker_close(s);
-	else
-		nl_socket_disable_msg_peek(s->sk);
+
+	if (st.refused && (st.done || err == -ENOMSG)) {
+		memset(e, 0, sizeof(*e));
+
+		return -EIO;
+	}
 
 	if (!st.done)
-		return netlinker_errno(err);
+		return err;
 
 	if (st.result != 0)
 		return st.result;
@@ -392,26 +537,56 @@ static inline int netlinker_call(struct netlinker_sock *s, struct nl_msg *msg, n
 	return e->interrupted ? -EINTR : 0;
 }
 
-static inline int netlinker_request(struct netlinker_sock *s, struct nl_msg *msg,
-				    netlinker_fn *fn, void *arg, struct netlinker_error *e)
+static inline bool netlinker_fits(size_t size)
 {
-	return netlinker_call(s, msg, fn, arg, e, false);
+	return size <= NETLINKER_REQUEST - NLMSG_HDRLEN - GENL_HDRLEN;
 }
 
-static inline int netlinker_request_sized(struct netlinker_sock *s, struct nl_msg *msg,
-					  netlinker_fn *fn, void *arg, struct netlinker_error *e)
+/*
+ * Clears the error, opens the socket if it is closed, and starts a request of
+ * size bytes of attributes in the message of the socket. The caller adds the
+ * attributes to *out and then calls netlinker_run or netlinker_run_sized.
+ */
+static inline int netlinker_start(struct netlinker_sock *s, int family, uint8_t command,
+				  uint8_t version, int flags, size_t size,
+				  struct netlinker_error *e, struct nl_msg **out)
 {
-	return netlinker_call(s, msg, fn, arg, e, true);
-}
+	struct nlmsghdr *h;
+	int err;
 
-static inline int netlinker_drop(struct nl_msg *msg, struct netlinker_error *e)
-{
 	memset(e, 0, sizeof(*e));
 
-	if (msg)
-		nlmsg_free(msg);
+	if (!netlinker_fits(size))
+		return -EMSGSIZE;
 
-	return -EMSGSIZE;
+	err = netlinker_open(s);
+
+	if (err < 0)
+		return err;
+
+	h = nlmsg_hdr(s->io->msg);
+
+	memset(h, 0, NLMSG_HDRLEN + GENL_HDRLEN);
+	h->nlmsg_len = NLMSG_HDRLEN;
+
+	if (!genlmsg_put(s->io->msg, NL_AUTO_PORT, NL_AUTO_SEQ, family, 0, flags, command, version))
+		return -EMSGSIZE;
+
+	*out = s->io->msg;
+
+	return 0;
+}
+
+static inline int netlinker_run(struct netlinker_sock *s, netlinker_fn *fn, void *arg,
+				struct netlinker_error *e)
+{
+	return netlinker_exchange(s, nlmsg_hdr(s->io->msg), fn, arg, e, false);
+}
+
+static inline int netlinker_run_sized(struct netlinker_sock *s, netlinker_fn *fn, void *arg,
+				      struct netlinker_error *e)
+{
+	return netlinker_exchange(s, nlmsg_hdr(s->io->msg), fn, arg, e, true);
 }
 
 static inline int netlinker_walk(const struct nlattr *a, int rest, netlinker_attr_fn *each,

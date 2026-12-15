@@ -154,7 +154,9 @@ impl ::netlinker::Request for GetRequest {
     type Reply<'r> = Get<'r>;
     const COMMAND: u8 = 1;
 }
-impl ::netlinker::Do for GetRequest {}
+impl ::netlinker::Do for GetRequest {
+    const ACK: bool = false;
+}
 pub struct RelayClient<'c, T> {
     inner: &'c mut ::netlinker::Client<T>,
 }
