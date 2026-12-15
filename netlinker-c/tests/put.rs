@@ -1,5 +1,6 @@
 mod driver;
 mod intake;
+mod partial;
 mod values;
 
 use crate::driver::{drive, driver, pusher};

@@ -36,6 +36,7 @@ c:
   kernel-doc: true
   push: [top.tag]
   push-values: [top.tags]
+  partial: [list.tag]
   outputs:
     uapi: sample.h
     policy: sample_nl_policy.h

@@ -4,7 +4,7 @@ use crate::{
     place::Place,
     reply::{
         field::Field,
-        setting::{Mark, Settings},
+        setting::{Fill, Mark, Settings},
         values::Values,
     },
     text::{Ident, Names, unique},
@@ -35,7 +35,7 @@ pub(super) enum Part {
 pub(super) struct Record {
     set: String,
     tag: Ident,
-    put: Ident,
+    fills: BTreeSet<Fill>,
     nest: Option<Ident>,
     values: Option<Values>,
     body: Body,
@@ -60,6 +60,29 @@ fn fields<'a, 's: 'a>(
             set: set.spec.name.clone(),
         }),
         false => Ok(out),
+    }
+}
+
+fn statements(fields: &[Field], fill: Fill) -> c::Tokens {
+    match (fill, fields.split_last()) {
+        (Fill::Partial, Some((list, fields))) => quote! {
+            unsigned int start;
+            int err;
+
+            $(for x in fields => $(x.statement())$['\n'])
+            start = msg->len;
+
+            $(list.partial())
+
+            return 0;
+        },
+        (Fill::Whole | Fill::Partial, _) => quote! {
+            int err;
+
+            $(for x in fields join ($['\n']) => $(x.statement()))
+
+            return 0;
+        },
     }
 }
 
@@ -114,7 +137,7 @@ impl Record {
 
         Ok(Self {
             set: name.clone(),
-            put: tag.between("", "_put"),
+            fills: BTreeSet::from([Fill::Whole]),
             nest: Some(tag.between("", "_nest")),
             values,
             tag,
@@ -126,7 +149,7 @@ impl Record {
         x: &Family<'s>,
         settings: &Settings<'_>,
         (op, tag): (&str, Ident),
-        set: &Set<'s, Strict>,
+        (set, fills): (&Set<'s, Strict>, BTreeSet<Fill>),
         attributes: impl IntoIterator<Item = &'a Attr<'s, Strict>>,
     ) -> Result<Self, Error> {
         let name = &set.spec.name;
@@ -134,7 +157,7 @@ impl Record {
 
         Ok(Self {
             set: name.clone(),
-            put: tag.between("", "_put"),
+            fills,
             nest: None,
             values: None,
             tag,
@@ -220,15 +243,9 @@ impl Record {
         })
     }
 
-    fn put(&self) -> c::Tokens {
+    fn put(&self, fill: Fill) -> c::Tokens {
         let body = match &self.body {
-            Body::Plain(fields) => quote! {
-                int err;
-
-                $(for x in fields join ($['\n']) => $(x.statement()))
-
-                return 0;
-            },
+            Body::Plain(fields) => statements(fields, fill),
             Body::Choice { variants, .. } => quote! {
                 switch (x->$KIND) {
                 $(for (variant, x) in variants join ($['\r']) =>
@@ -241,7 +258,7 @@ impl Record {
         };
 
         quote! {
-            static inline int $(&self.put)(struct sk_buff *msg, const struct $(&self.tag) *x)
+            static inline int $(&fill.put(&self.tag))(struct sk_buff *msg, const struct $(&self.tag) *x)
             {
                 $body
             }
@@ -260,7 +277,7 @@ impl Record {
                 if (!nest)
                     return -EMSGSIZE;
 
-                err = $(&self.put)(msg, x);
+                err = $(&Fill::Whole.put(&self.tag))(msg, x);
 
                 if (err < 0) {
                     nla_nest_cancel(msg, nest);
@@ -282,7 +299,7 @@ impl Record {
             $(self.declare()?)
 
             $(for x in before => $x$['\n'])
-            $(self.put())
+            $(for fill in &self.fills join ($['\n']) => $(self.put(*fill)))
             $(if let Some(nest) = self.nest() => $['\n']$nest)
             $(if let Some(values) = &self.values => $['\n']$(values.render()))
         })
@@ -296,8 +313,9 @@ impl Names for Record {
             Body::Plain(_) => vec![],
         };
 
-        [self.put.clone()]
-            .into_iter()
+        self.fills
+            .iter()
+            .map(|x| x.put(&self.tag))
             .chain(self.nest.clone())
             .chain(variants)
             .chain(self.fields().filter_map(Field::walker).cloned())

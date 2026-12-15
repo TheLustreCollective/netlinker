@@ -15,7 +15,7 @@ use std::{
 #[command(group(ArgGroup::new("kernel").multiple(true).args(["policy", "family", "reply"])))]
 #[command(group(ArgGroup::new("outputs").multiple(true).args(["uapi", "policy", "family", "reply", "user", "runtime"])))]
 #[command(group(ArgGroup::new("targets").required(true).multiple(true).args(["settings", "uapi", "policy", "family", "reply", "user", "runtime"])))]
-#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "split_ops", "split_ops_guard", "parallel_ops", "netnsok", "policy_header", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
+#[command(group(ArgGroup::new("flags").multiple(true).args(["validate_guard", "resv_start_op_guard", "split_ops", "split_ops_guard", "parallel_ops", "netnsok", "policy_header", "reply_header", "optional", "optional_request", "optional_reply", "one_of", "push", "push_values", "partial", "runtime_header", "sized_reads", "kernel_include_prefix", "kernel_doc", "license"])))]
 struct Args {
     #[arg(help = "The YNL spec", required_unless_present_any = ["runtime", "settings"])]
     spec: Option<PathBuf>,
@@ -145,6 +145,13 @@ struct Args {
     #[arg(
         long,
         value_name = "PATH",
+        requires = "reply",
+        help = "Let the dump reply of `<op>` stop its last list `<op>.<attribute>` at an item that does not fit: the message keeps each item before it and the dump reply function returns 1 when at least one item is in the message; repeat it for more lists"
+    )]
+    partial: Vec<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
         requires = "user",
         help = "The include path of the runtime header in the user header [default: netlinker.h]"
     )]
@@ -214,6 +221,7 @@ fn sections(args: &Args) -> (Records, C) {
             kernel_doc: args.kernel_doc,
             push: args.push.clone(),
             push_values: args.push_values.clone(),
+            partial: args.partial.clone(),
             outputs: Outputs::default(),
         },
     )

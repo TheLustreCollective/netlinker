@@ -214,13 +214,18 @@ impl Builder {
         self.setting(path, Setting::PushValues)
     }
 
+    #[must_use]
+    pub fn partial(self, path: impl Into<String>) -> Self {
+        self.setting(path, Setting::Partial)
+    }
+
     pub fn generate(&self, source: &Source, x: Output) -> Result<String, Error> {
         let family = Family::new(source, self.license.as_deref())?;
 
         match x {
             Output::Uapi => uapi::render(&family, self.kernel_doc),
             Output::Policy => policy::render(&family, &self.kernel.uapi(&family)?),
-            Output::Family => kernel::render(&family, &self.kernel),
+            Output::Family => kernel::render(&family, &self.kernel, &self.settings),
             Output::Reply => reply::render(&family, &self.kernel.uapi(&family)?, &self.settings),
             Output::User => user::render(
                 &family,

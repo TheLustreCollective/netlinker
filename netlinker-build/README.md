@@ -224,6 +224,7 @@ after the name of the settings file.
 | `c.kernel-doc`             | `netlinker-c`     | `true` or `false`                     | `false`        | `kernel_doc` / `--kernel-doc`                       |
 | `c.push`                   | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push` / `--push`                                   |
 | `c.push-values`            | `netlinker-c`     | list of `<set\|op>.<attribute>` paths | `[]`           | `push_values` / `--push-values`                     |
+| `c.partial`                | `netlinker-c`     | list of `<op>.<attribute>` paths      | `[]`           | `partial` / `--partial`                             |
 | `c.outputs.uapi`           | `netlinker-c`     | path, relative to `--root`            | not written    | `--uapi`                                            |
 | `c.outputs.policy`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--policy`                                          |
 | `c.outputs.family`         | `netlinker-c`     | path, relative to `--root`            | not written    | `--family`                                          |

@@ -20,7 +20,7 @@ use netlinker_build::{
 };
 use ordermap::OrderMap;
 use record::{Part, Record};
-use setting::Settings;
+use setting::{Fill, Settings};
 pub(crate) use setting::{Setting, Sides};
 use std::collections::BTreeSet;
 
@@ -39,6 +39,21 @@ impl<T> Sent<T> {
         match self {
             Self::Do(x) | Self::Dump(x) => Some(x),
             Self::Event(x) => x.as_ref(),
+        }
+    }
+
+    const fn as_ref(&self) -> Sent<&T> {
+        match self {
+            Self::Do(x) => Sent::Do(x),
+            Self::Dump(x) => Sent::Dump(x),
+            Self::Event(x) => Sent::Event(x.as_ref()),
+        }
+    }
+
+    const fn fill(&self, dump: Fill) -> Fill {
+        match self {
+            Self::Dump(_) => dump,
+            Self::Do(_) | Self::Event(_) => Fill::Whole,
         }
     }
 
@@ -135,21 +150,29 @@ fn plans<'s>(x: &'s Family<'s>) -> Result<Vec<Plan<'s>>, Error> {
         .collect()
 }
 
-pub(crate) fn messages(x: &Family<'_>, family: &Ident) -> Result<Vec<Message>, Error> {
+pub(crate) fn messages(
+    x: &Family<'_>,
+    family: &Ident,
+    settings: &[(String, Setting)],
+) -> Result<Vec<Message>, Error> {
+    let plans = plans(x)?;
+    let tree = Tree::new(x, &plans)?;
+    let settings = Settings::new(x, settings, |owner, attribute| tree.has(owner, attribute))?;
     let mut out = vec![];
 
-    for plan in plans(x)? {
-        let command = x.commands().name(
-            Place::Operation(plan.op.spec.name.clone()),
-            &plan.op.spec.name,
-        )?;
+    for plan in plans {
+        let op = &plan.op.spec.name;
+        let command = x.commands().name(Place::Operation(op.clone()), op)?;
 
         for sent in plan.sent {
+            let fill = sent.fill(settings.fill(op));
+
             out.push(Message::new(
                 x,
-                &plan.op.spec.name,
+                op,
                 (family, &command),
                 sent.map(|x| x.tag),
+                fill,
             )?);
         }
     }
@@ -213,6 +236,7 @@ struct Replied<'s> {
 
 struct Tree<'s> {
     operations: Vec<Replied<'s>>,
+    sent: Vec<Sent<String>>,
     nested: OrderMap<&'s str, nest::Nest<'s>>,
 }
 
@@ -264,9 +288,16 @@ impl<'s> Tree<'s> {
             .flat_map(|o| o.attributes.iter().filter_map(|a| nest::nested(o.set, a)))
             .collect::<Vec<_>>();
 
+        let sent = plans
+            .iter()
+            .flat_map(|x| &x.sent)
+            .map(|x| x.as_ref().map(|x| x.tag.to_string()))
+            .collect();
+
         Ok(Self {
             nested: nest::sets(x, roots)?,
             operations,
+            sent,
         })
     }
 
@@ -288,11 +319,20 @@ impl<'s> Tree<'s> {
             .operations
             .iter()
             .map(|o| {
+                let tag = o.tag.to_string();
+
+                let fills = self
+                    .sent
+                    .iter()
+                    .filter(|x| x.target() == Some(&tag))
+                    .map(|x| x.fill(settings.fill(o.op)))
+                    .collect();
+
                 Record::operation(
                     x,
                     settings,
                     (o.op, o.tag.clone()),
-                    o.set,
+                    (o.set, fills),
                     o.attributes.iter().copied(),
                 )
             })

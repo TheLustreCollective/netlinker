@@ -453,7 +453,7 @@ impl Field {
         }
     }
 
-    fn pulled(&self) -> c::Tokens {
+    fn pulled(&self, stop: Option<c::Tokens>) -> c::Tokens {
         let name = &self.name;
 
         let item = quote!(item);
@@ -483,6 +483,7 @@ impl Field {
                     break;
 
                 err = $put;
+                $(if let Some(stop) = stop => $['\n']$stop)
 
                 if (err < 0)
                     return err;
@@ -491,6 +492,13 @@ impl Field {
             if (err < 0)
                 return err;
         }
+    }
+
+    pub(super) fn partial(&self) -> c::Tokens {
+        self.pulled(Some(quote! {
+            if (err == -EMSGSIZE && msg->len > start)
+                return 1;
+        }))
     }
 
     pub(super) fn statement(&self) -> c::Tokens {
@@ -512,7 +520,7 @@ impl Field {
                 if (err < 0)
                     return err;
             },
-            Form::List(Flow::Pull) => self.pulled(),
+            Form::List(Flow::Pull) => self.pulled(None),
             Form::Required | Form::Optional => quote! {
                 err = $(self.expression());
 

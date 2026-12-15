@@ -147,6 +147,68 @@ fn a_values_list_in_the_item_of_a_pulled_nest_list() {
     assert_snapshot!(values(&configure().push_values("shelf.counter")));
 }
 
+fn partial(text: &str, x: Output) -> String {
+    spec::generate(
+        &configure()
+            .partial("walk.shelf")
+            .reply_header("lists_nl_reply.h"),
+        "tests/reply/lists.yaml",
+        text,
+        x,
+    )
+    .expect("a header")
+}
+
+fn done() -> String {
+    LISTS.replace(
+        "      dump:\n",
+        "      do:\n        reply:\n          attributes: [ tag, label, owner, shelf ]\n      dump:\n",
+    )
+}
+
+#[test]
+fn the_reply_header_of_a_partial_list() {
+    assert_snapshot!(partial(&done(), Output::Reply));
+}
+
+#[test]
+fn the_reply_header_of_a_partial_list_that_only_the_dump_reply_puts() {
+    assert_snapshot!(partial(LISTS, Output::Reply));
+}
+
+#[test]
+fn the_family_header_of_a_partial_list() {
+    assert_snapshot!(partial(&done(), Output::Family));
+}
+
+#[test_case(configure().partial("item.shelf"), LISTS, &[], "setting `item.shelf`: no operation `item`" ; "a path of a set")]
+#[test_case(configure().partial("walk"), LISTS, &[], "setting `walk`: this setting needs a `<set|op>.<attribute>` path" ; "a path with no attribute")]
+#[test_case(configure().partial("walk.nope"), LISTS, &[], "setting `walk.nope`: no attribute `nope`" ; "a path that names no attribute")]
+#[test_case(configure().partial("walk.shelf"), LISTS, &[("dump:", "do:")], "setting `walk.shelf`: partial needs an operation with a dump reply" ; "an operation with no dump reply")]
+#[test_case(configure().partial("walk.shelf"), LISTS, &[("owner, shelf ]", "owner ]")], "setting `walk.shelf`: partial needs an attribute of the dump reply" ; "an attribute that is not in the dump reply")]
+#[test_case(configure().partial("walk.shelf"), LISTS, &[("nested-attributes: shelf, multi-attr: true", "nested-attributes: shelf")], "setting `walk.shelf`: partial needs a `multi-attr` attribute" ; "an attribute that is not a list")]
+#[test_case(configure().partial("walk.owner"), LISTS, &[], "setting `walk.owner`: partial needs the last attribute of the dump reply" ; "a list that is not the last attribute")]
+#[test_case(configure().partial("walk.owner").partial("walk.shelf"), LISTS, &[], "setting `walk.owner`: partial needs the last attribute of the dump reply" ; "two lists of one operation")]
+#[test_case(configure().push("walk.shelf").partial("walk.shelf"), LISTS, &[], "setting `walk.shelf`: partial needs a pulled list, but push or push-values names the list" ; "a pushed list")]
+#[test_case(configure().push("item.shelf").partial("walk.shelf"), LISTS, &[], "setting `walk.shelf`: partial needs a pulled list, but push or push-values names the list" ; "a list that push names by its set")]
+#[test_case(configure().push_values("walk.counter").partial("walk.counter"), VALUES, &[("[ counter, chunk, shelf, tag ]", "[ tag, counter ]")], "setting `walk.counter`: partial needs a pulled list, but push or push-values names the list" ; "a list put by value")]
+fn a_partial_list_that_cannot_be_made_names_the_path(
+    builder: Builder,
+    text: &str,
+    edits: &[(&str, &str)],
+    message: &str,
+) {
+    let text = edits
+        .iter()
+        .fold(text.to_owned(), |text, (from, to)| text.replace(from, to));
+
+    assert_eq!(
+        spec::generate(&builder, "tests/reply/lists.yaml", &text, Output::Reply)
+            .map_err(|e| e.to_string()),
+        Err(message.to_owned())
+    );
+}
+
 #[test]
 fn a_push_path_given_twice_is_a_push_path_given_once() {
     assert_eq!(

@@ -2,14 +2,14 @@ use crate::{
     Error,
     family::Family,
     place::Place,
-    reply::{Sent, stem},
+    reply::{Fill, Sent, stem},
     text::{Ident, Names},
 };
 use genco::{lang::c, prelude::*};
 
 struct Record {
     tag: Ident,
-    put: Ident,
+    fill: Fill,
 }
 
 type Body = Sent<Record>;
@@ -27,11 +27,9 @@ impl Message {
         op: &str,
         (family, command): (&Ident, &Ident),
         sent: Sent<Ident>,
+        fill: Fill,
     ) -> Result<Self, Error> {
-        let body = sent.map(|tag| Record {
-            put: tag.between("", "_put"),
-            tag,
-        });
+        let body = sent.map(|tag| Record { tag, fill });
 
         let suffix = match body {
             Sent::Do(_) => "_do_reply",
@@ -65,7 +63,7 @@ impl Message {
                     return -ENOMEM;
 
                 hdr = genlmsg_put_reply(msg, info, &$family, 0, $command);
-                err = hdr ? $(&record.put)(msg, x) : -EMSGSIZE;
+                err = hdr ? $(&record.fill.put(&record.tag))(msg, x) : -EMSGSIZE;
 
                 if (err < 0) {
                     nlmsg_free(msg);
@@ -85,11 +83,10 @@ impl Message {
         let command = &self.command;
 
         let parameter = record.map(|x| quote!(, const struct $(&x.tag) *x));
-
         let put = record.map(|x| {
             quote! {
                 $['\n']
-                err = $(&x.put)(skb, x);
+                err = $(&x.fill.put(&x.tag))(skb, x);
 
                 if (err < 0) {
                     genlmsg_cancel(skb, hdr);
@@ -111,7 +108,10 @@ impl Message {
 
                 genlmsg_end(skb, hdr);
 
-                return 0;
+                return $(match record.map(|x| x.fill) {
+                    Some(Fill::Partial) => err,
+                    Some(Fill::Whole) | None => 0,
+                });
             }
         }
     }

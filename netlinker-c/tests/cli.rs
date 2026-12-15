@@ -398,6 +398,29 @@ fn the_reply_header_writes_each_list_of_the_push_flags_as_a_pushed_list() {
 }
 
 #[test]
+fn the_reply_header_writes_the_partial_put_of_each_list_of_the_partial_flags() {
+    let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-partial").join("lists_nl_reply.h");
+
+    Command::new(env!("CARGO_BIN_EXE_netlinker-c"))
+        .arg(LISTS)
+        .arg("--reply")
+        .arg(&path)
+        .args(["--partial", "walk.shelf"])
+        .output()
+        .expect("the tool runs");
+
+    let expected = netlinker_c::configure()
+        .partial("walk.shelf")
+        .generate(
+            &netlinker_c::Source::read(LISTS).unwrap(),
+            netlinker_c::Output::Reply,
+        )
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
 fn the_policy_header_flag_writes_the_family_header_that_includes_the_policy_header() {
     let path = scratch(env!("CARGO_TARGET_TMPDIR"), "cli-policy-header").join("relay_nl_family.h");
 

@@ -27,6 +27,7 @@ c:
   kernel-doc: true
   push: [lists.tag]
   push-values: [counters.counter]
+  partial: [get.tag]
   outputs:
     uapi: stock.h
     policy: stock_nl_policy.h

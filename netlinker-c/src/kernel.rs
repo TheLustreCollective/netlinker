@@ -449,7 +449,11 @@ impl family::Header for Header<'_> {
     }
 }
 
-pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Error> {
+pub(crate) fn render(
+    x: &Family<'_>,
+    settings: &Settings,
+    replied: &[(String, reply::Setting)],
+) -> Result<String, Error> {
     let guards = guards(settings)?;
     let include = settings.uapi(x)?;
 
@@ -505,7 +509,7 @@ pub(crate) fn render(x: &Family<'_>, settings: &Settings) -> Result<String, Erro
         .map(|path| {
             Ok::<_, Error>((
                 Include::setting("reply_header", path.clone())?,
-                reply::messages(x, &record)?,
+                reply::messages(x, &record, replied)?,
             ))
         })
         .transpose()?;
