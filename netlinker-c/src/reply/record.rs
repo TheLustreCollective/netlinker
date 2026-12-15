@@ -21,11 +21,6 @@ const KIND: &str = "kind";
 
 enum Body {
     Plain(Vec<Field>),
-    Partial {
-        fields: Vec<Field>,
-        list: Box<Field>,
-        put: Ident,
-    },
     Choice {
         kind: Ident,
         variants: Vec<(Ident, Field)>,
@@ -40,7 +35,7 @@ pub(super) enum Part {
 pub(super) struct Record {
     set: String,
     tag: Ident,
-    put: Ident,
+    fills: BTreeSet<Fill>,
     nest: Option<Ident>,
     values: Option<Values>,
     body: Body,
@@ -65,6 +60,29 @@ fn fields<'a, 's: 'a>(
             set: set.spec.name.clone(),
         }),
         false => Ok(out),
+    }
+}
+
+fn statements(fields: &[Field], fill: Fill) -> c::Tokens {
+    match (fill, fields.split_last()) {
+        (Fill::Partial, Some((list, fields))) => quote! {
+            unsigned int start;
+            int err;
+
+            $(for x in fields => $(x.statement())$['\n'])
+            start = msg->len;
+
+            $(list.partial())
+
+            return 0;
+        },
+        (Fill::Whole | Fill::Partial, _) => quote! {
+            int err;
+
+            $(for x in fields join ($['\n']) => $(x.statement()))
+
+            return 0;
+        },
     }
 }
 
@@ -119,7 +137,7 @@ impl Record {
 
         Ok(Self {
             set: name.clone(),
-            put: tag.between("", "_put"),
+            fills: BTreeSet::from([Fill::Whole]),
             nest: Some(tag.between("", "_nest")),
             values,
             tag,
@@ -131,30 +149,19 @@ impl Record {
         x: &Family<'s>,
         settings: &Settings<'_>,
         (op, tag): (&str, Ident),
-        (set, fill): (&Set<'s, Strict>, Fill),
+        (set, fills): (&Set<'s, Strict>, BTreeSet<Fill>),
         attributes: impl IntoIterator<Item = &'a Attr<'s, Strict>>,
     ) -> Result<Self, Error> {
         let name = &set.spec.name;
-        let mut fields = fields(x, (&tag, set), attributes, |a| settings.reply(op, name, a))?;
-
-        let body = match (fill, fields.pop()) {
-            (Fill::Partial, Some(list)) => Body::Partial {
-                fields,
-                list: Box::new(list),
-                put: tag.between("", "_put_partial"),
-            },
-            (Fill::Whole | Fill::Partial, list) => {
-                Body::Plain(fields.into_iter().chain(list).collect())
-            }
-        };
+        let fields = fields(x, (&tag, set), attributes, |a| settings.reply(op, name, a))?;
 
         Ok(Self {
             set: name.clone(),
-            put: tag.between("", "_put"),
+            fills,
             nest: None,
             values: None,
             tag,
-            body,
+            body: Body::Plain(fields),
         })
     }
 
@@ -174,22 +181,20 @@ impl Record {
     fn tags(&self) -> impl Iterator<Item = Ident> {
         let kind = match &self.body {
             Body::Choice { kind, .. } => Some(kind.clone()),
-            Body::Plain(_) | Body::Partial { .. } => None,
+            Body::Plain(_) => None,
         };
 
         [self.tag.clone()].into_iter().chain(kind)
     }
 
     fn fields(&self) -> impl Iterator<Item = &Field> {
-        let (plain, list, choice) = match &self.body {
-            Body::Plain(xs) => (xs.as_slice(), None, None),
-            Body::Partial { fields, list, .. } => (fields.as_slice(), Some(list.as_ref()), None),
-            Body::Choice { variants, .. } => (&[][..], None, Some(variants)),
+        let (plain, choice) = match &self.body {
+            Body::Plain(xs) => (xs.as_slice(), None),
+            Body::Choice { variants, .. } => (&[][..], Some(variants)),
         };
 
         plain
             .iter()
-            .chain(list)
             .chain(choice.into_iter().flatten().map(|(_, f)| f))
     }
 
@@ -197,9 +202,8 @@ impl Record {
         let tag = &self.tag;
 
         Ok(match &self.body {
-            Body::Plain(_) | Body::Partial { .. } => {
-                let fields: Vec<&Field> = self.fields().collect();
-                let present: Vec<&Field> = fields.iter().copied().filter(|x| x.present()).collect();
+            Body::Plain(fields) => {
+                let present: Vec<&Field> = fields.iter().filter(|x| x.present()).collect();
 
                 let presence = match present.is_empty() {
                     true => None,
@@ -239,15 +243,9 @@ impl Record {
         })
     }
 
-    fn put(&self) -> c::Tokens {
+    fn put(&self, fill: Fill) -> c::Tokens {
         let body = match &self.body {
-            Body::Plain(_) | Body::Partial { .. } => quote! {
-                int err;
-
-                $(for x in self.fields() join ($['\n']) => $(x.statement()))
-
-                return 0;
-            },
+            Body::Plain(fields) => statements(fields, fill),
             Body::Choice { variants, .. } => quote! {
                 switch (x->$KIND) {
                 $(for (variant, x) in variants join ($['\r']) =>
@@ -260,32 +258,11 @@ impl Record {
         };
 
         quote! {
-            static inline int $(&self.put)(struct sk_buff *msg, const struct $(&self.tag) *x)
+            static inline int $(&fill.put(&self.tag))(struct sk_buff *msg, const struct $(&self.tag) *x)
             {
                 $body
             }
         }
-    }
-
-    fn partial(&self) -> Option<c::Tokens> {
-        let Body::Partial { fields, list, put } = &self.body else {
-            return None;
-        };
-
-        Some(quote! {
-            static inline int $put(struct sk_buff *msg, const struct $(&self.tag) *x)
-            {
-                unsigned int start;
-                int err;
-
-                $(for x in fields => $(x.statement())$['\n'])
-                start = msg->len;
-
-                $(list.partial())
-
-                return 0;
-            }
-        })
     }
 
     fn nest(&self) -> Option<c::Tokens> {
@@ -300,7 +277,7 @@ impl Record {
                 if (!nest)
                     return -EMSGSIZE;
 
-                err = $(&self.put)(msg, x);
+                err = $(&Fill::Whole.put(&self.tag))(msg, x);
 
                 if (err < 0) {
                     nla_nest_cancel(msg, nest);
@@ -322,8 +299,7 @@ impl Record {
             $(self.declare()?)
 
             $(for x in before => $x$['\n'])
-            $(self.put())
-            $(if let Some(partial) = self.partial() => $['\n']$partial)
+            $(for fill in &self.fills join ($['\n']) => $(self.put(*fill)))
             $(if let Some(nest) = self.nest() => $['\n']$nest)
             $(if let Some(values) = &self.values => $['\n']$(values.render()))
         })
@@ -334,17 +310,12 @@ impl Names for Record {
     fn names(&self) -> impl Iterator<Item = Ident> {
         let variants = match &self.body {
             Body::Choice { variants, .. } => variants.iter().map(|(v, _)| v.clone()).collect(),
-            Body::Plain(_) | Body::Partial { .. } => vec![],
+            Body::Plain(_) => vec![],
         };
 
-        let partial = match &self.body {
-            Body::Partial { put, .. } => Some(put.clone()),
-            Body::Plain(_) | Body::Choice { .. } => None,
-        };
-
-        [self.put.clone()]
-            .into_iter()
-            .chain(partial)
+        self.fills
+            .iter()
+            .map(|x| x.put(&self.tag))
             .chain(self.nest.clone())
             .chain(variants)
             .chain(self.fields().filter_map(Field::walker).cloned())

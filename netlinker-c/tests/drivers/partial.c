@@ -38,7 +38,11 @@ static int split(size_t limit)
 		if (!skb)
 			return 3;
 
-		err = stock_nl_counters_dump_reply(skb, &cb, &x);
+		err = round == 0 && is("behind") ? stock_nl_begin_event(skb, &cb) : 0;
+
+		if (!err)
+			err = stock_nl_counters_dump_reply(skb, &cb, &x);
+
 		show(err, skb);
 		nlmsg_free(skb);
 

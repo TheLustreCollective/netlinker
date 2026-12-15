@@ -329,7 +329,7 @@ record.
 | `event` with attributes                  | `struct <family>_nl_<op>_attrs`            | `<family>_nl_<op>_attrs_put(msg, x)`                                    |
 | attribute set that a reply nests         | `struct <family>_nl_<set>`                 | `<family>_nl_<set>_put(msg, x)`, `<family>_nl_<set>_nest(msg, type, x)` |
 | item set of a list put by value          | only if another use needs it, as above     | `<family>_nl_<set>_put_values(msg, …)`, `_nest_values(msg, type, …)`    |
-| `dump` reply with a partial list         | as above                                   | also `<family>_nl_<op>_attrs_put_partial(msg, x)`                       |
+| `dump` reply with a partial list         | as above                                   | `<family>_nl_<op>_attrs_put_partial(msg, x)`; `_put` only for a `do`    |
 
 A record of an operation holds the attributes of its reply list. A record of
 a nested set holds each attribute of the set, other than `pad` and `unused`.
@@ -516,9 +516,10 @@ in a nested set has the set as `<owner>`.
 buffer. With `partial("<op>.<attr>")`, the step list `<attr>` of the dump
 reply of `<op>` can stop at an item that does not fit. The list must be the
 last attribute of the dump reply, and a step: not `push` and not
-`push_values`. The reply header then has a second put function for the
-record, `<family>_nl_<op>_attrs_put_partial(msg, x)`, and the dump reply
-function returns:
+`push_values`. The dump reply function then puts the record with
+`<family>_nl_<op>_attrs_put_partial(msg, x)`. The reply header has the
+plain put function of the record only when the do reply puts the same record.
+The dump reply function returns:
 
 | Return           | Meaning                                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -526,22 +527,20 @@ function returns:
 | 1                | the message is in the buffer and ended, but its list stopped early: the item that `next` gave last is not in the message |
 | a negative error | the buffer is as it was before the call                                                                                  |
 
-The dump reply returns 1 only when both conditions are true:
-
-- the buffer was empty when you called the function: an entry after other
-  entries goes whole to the next buffer;
-- at least one item of the list is in the message: a message with no item
-  makes no progress.
-
-In each other case, an item that does not fit gives `-EMSGSIZE` and cancels
-the message, as without the setting. Only `-EMSGSIZE` from the put of an item
+The dump reply returns 1 only when at least one item of the list is in the
+message: a message with no item makes no progress. When no item is in the
+message, an item that does not fit gives `-EMSGSIZE` and cancels the message,
+as without the setting: behind other messages, return `skb->len` and start the
+entry again in the next buffer; in an empty buffer, it is the error of the
+dump. Only `-EMSGSIZE` from the put of an item
 stops the list early; an error of `next` or `-EINVAL` is returned as before.
 The do reply of the same operation does not change.
 
 Your handler owns the cursor. When the dump reply returns 1, move the cursor
 back to the item that `next` gave last, return `skb->len`, and start the next
-message of the entry at that item. A reader then gets one entry in more than
-one message, and must join the lists of these messages.
+message of the entry at that item. Thus each entry at the end of a buffer is
+split, also when it is small. A reader of a large dump gets one entry in more
+than one message, and must join the lists of these messages.
 
 The generated code waits on no lock: it calls only the attribute and message
 functions of the kernel and your `next`, `each` and `_each` functions. A function of

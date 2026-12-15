@@ -146,7 +146,7 @@ struct Args {
         long,
         value_name = "PATH",
         requires = "reply",
-        help = "Let the dump reply of `<op>` stop its last list `<op>.<attribute>` at an item that does not fit: the message keeps each item before it and the dump reply function returns 1; repeat it for more lists"
+        help = "Let the dump reply of `<op>` stop its last list `<op>.<attribute>` at an item that does not fit: the message keeps each item before it and the dump reply function returns 1 when at least one item is in the message; repeat it for more lists"
     )]
     partial: Vec<String>,
     #[arg(

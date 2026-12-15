@@ -6,6 +6,7 @@ use crate::{
     family::{Family, unsupported},
     nest::Shape,
     place::Place,
+    text::Ident,
 };
 use netlinker_build::{
     resolve::{Attr, Set},
@@ -31,10 +32,19 @@ pub(crate) enum Setting {
     Partial,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Fill {
     Whole,
     Partial,
+}
+
+impl Fill {
+    pub(crate) fn put(self, tag: &Ident) -> Ident {
+        match self {
+            Self::Whole => tag.between("", "_put"),
+            Self::Partial => tag.between("", "_put_partial"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -147,31 +147,38 @@ fn a_values_list_in_the_item_of_a_pulled_nest_list() {
     assert_snapshot!(values(&configure().push_values("shelf.counter")));
 }
 
-fn partial(x: Output) -> String {
-    let text = LISTS.replace(
-        "      dump:\n",
-        "      do:\n        reply:\n          attributes: [ tag, label, owner, shelf ]\n      dump:\n",
-    );
-
+fn partial(text: &str, x: Output) -> String {
     spec::generate(
         &configure()
             .partial("walk.shelf")
             .reply_header("lists_nl_reply.h"),
         "tests/reply/lists.yaml",
-        &text,
+        text,
         x,
     )
     .expect("a header")
 }
 
+fn done() -> String {
+    LISTS.replace(
+        "      dump:\n",
+        "      do:\n        reply:\n          attributes: [ tag, label, owner, shelf ]\n      dump:\n",
+    )
+}
+
 #[test]
 fn the_reply_header_of_a_partial_list() {
-    assert_snapshot!(partial(Output::Reply));
+    assert_snapshot!(partial(&done(), Output::Reply));
+}
+
+#[test]
+fn the_reply_header_of_a_partial_list_that_only_the_dump_reply_puts() {
+    assert_snapshot!(partial(LISTS, Output::Reply));
 }
 
 #[test]
 fn the_family_header_of_a_partial_list() {
-    assert_snapshot!(partial(Output::Family));
+    assert_snapshot!(partial(&done(), Output::Family));
 }
 
 #[test_case(configure().partial("item.shelf"), LISTS, &[], "setting `item.shelf`: no operation `item`" ; "a path of a set")]

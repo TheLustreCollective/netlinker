@@ -1,6 +1,6 @@
 ---
 source: netlinker-c/tests/reply.rs
-expression: "partial(Output::Reply)"
+expression: "partial(&done(), Output::Reply)"
 ---
 /* SPDX-License-Identifier: MIT */
 /* Generated from tests/reply/lists.yaml by netlinker-c. Do not edit. */

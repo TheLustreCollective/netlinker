@@ -1,6 +1,6 @@
 ---
 source: netlinker-c/tests/reply.rs
-expression: "partial(Output::Family)"
+expression: "partial(&done(), Output::Family)"
 ---
 /* SPDX-License-Identifier: MIT */
 /* Generated from tests/reply/lists.yaml by netlinker-c. Do not edit. */
@@ -61,14 +61,13 @@ static inline int lists_nl_walk_do_reply(struct genl_info *info, const struct li
 
 static inline int lists_nl_walk_dump_reply(struct sk_buff *skb, struct netlink_callback *cb, const struct lists_nl_walk_attrs *x)
 {
-	bool first = skb->len == 0;
 	void *hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &lists_nl_family, NLM_F_MULTI, LISTS_CMD_WALK);
 	int err;
 
 	if (!hdr)
 		return -EMSGSIZE;
 
-	err = first ? lists_nl_walk_attrs_put_partial(skb, x) : lists_nl_walk_attrs_put(skb, x);
+	err = lists_nl_walk_attrs_put_partial(skb, x);
 
 	if (err < 0) {
 		genlmsg_cancel(skb, hdr);

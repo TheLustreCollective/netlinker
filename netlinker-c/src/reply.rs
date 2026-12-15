@@ -42,6 +42,21 @@ impl<T> Sent<T> {
         }
     }
 
+    const fn as_ref(&self) -> Sent<&T> {
+        match self {
+            Self::Do(x) => Sent::Do(x),
+            Self::Dump(x) => Sent::Dump(x),
+            Self::Event(x) => Sent::Event(x.as_ref()),
+        }
+    }
+
+    const fn fill(&self, dump: Fill) -> Fill {
+        match self {
+            Self::Dump(_) => dump,
+            Self::Do(_) | Self::Event(_) => Fill::Whole,
+        }
+    }
+
     fn map<U>(self, f: impl FnOnce(T) -> U) -> Sent<U> {
         match self {
             Self::Do(x) => Sent::Do(f(x)),
@@ -150,10 +165,7 @@ pub(crate) fn messages(
         let command = x.commands().name(Place::Operation(op.clone()), op)?;
 
         for sent in plan.sent {
-            let fill = match sent {
-                Sent::Dump(_) => settings.fill(op),
-                Sent::Do(_) | Sent::Event(_) => Fill::Whole,
-            };
+            let fill = sent.fill(settings.fill(op));
 
             out.push(Message::new(
                 x,
@@ -224,7 +236,7 @@ struct Replied<'s> {
 
 struct Tree<'s> {
     operations: Vec<Replied<'s>>,
-    dumps: BTreeSet<String>,
+    sent: Vec<Sent<String>>,
     nested: OrderMap<&'s str, nest::Nest<'s>>,
 }
 
@@ -276,19 +288,16 @@ impl<'s> Tree<'s> {
             .flat_map(|o| o.attributes.iter().filter_map(|a| nest::nested(o.set, a)))
             .collect::<Vec<_>>();
 
-        let dumps = plans
+        let sent = plans
             .iter()
             .flat_map(|x| &x.sent)
-            .filter_map(|x| match x {
-                Sent::Dump(target) => Some(target.tag.to_string()),
-                Sent::Do(_) | Sent::Event(_) => None,
-            })
+            .map(|x| x.as_ref().map(|x| x.tag.to_string()))
             .collect();
 
         Ok(Self {
             nested: nest::sets(x, roots)?,
             operations,
-            dumps,
+            sent,
         })
     }
 
@@ -310,16 +319,20 @@ impl<'s> Tree<'s> {
             .operations
             .iter()
             .map(|o| {
-                let fill = match self.dumps.contains(&o.tag.to_string()) {
-                    true => settings.fill(o.op),
-                    false => Fill::Whole,
-                };
+                let tag = o.tag.to_string();
+
+                let fills = self
+                    .sent
+                    .iter()
+                    .filter(|x| x.target() == Some(&tag))
+                    .map(|x| x.fill(settings.fill(o.op)))
+                    .collect();
 
                 Record::operation(
                     x,
                     settings,
                     (o.op, o.tag.clone()),
-                    (o.set, fill),
+                    (o.set, fills),
                     o.attributes.iter().copied(),
                 )
             })
